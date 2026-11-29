@@ -531,27 +531,27 @@ final class CommentsPanelView extends FrameLayout {
                 tinted(context, R.drawable.ic_location, NativeTheme.tertiary(context)),
                 null, null, null);
             LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 48), LayoutParams.WRAP_CONTENT);
-            locationParams.leftMargin = NativeTheme.dp(context, 3);
+                NativeTheme.dp(context, 44), LayoutParams.WRAP_CONTENT);
+            locationParams.leftMargin = NativeTheme.dp(context, 2);
             titleRow.addView(location, locationParams);
 
             likes = metric(context);
             LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 50), LayoutParams.WRAP_CONTENT);
-            likeParams.leftMargin = NativeTheme.dp(context, 3);
+                NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
+            likeParams.leftMargin = NativeTheme.dp(context, 2);
             titleRow.addView(likes, likeParams);
 
             replyCount = metric(context);
             LinearLayout.LayoutParams replyParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 44), LayoutParams.WRAP_CONTENT);
-            replyParams.leftMargin = NativeTheme.dp(context, 3);
+                NativeTheme.dp(context, 40), LayoutParams.WRAP_CONTENT);
+            replyParams.leftMargin = NativeTheme.dp(context, 2);
             titleRow.addView(replyCount, replyParams);
 
             time = metric(context);
             time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 54), LayoutParams.WRAP_CONTENT);
-            timeParams.leftMargin = NativeTheme.dp(context, 3);
+                NativeTheme.dp(context, 68), LayoutParams.WRAP_CONTENT);
+            timeParams.leftMargin = NativeTheme.dp(context, 2);
             titleRow.addView(time, timeParams);
 
             LinearLayout body = new LinearLayout(context);
@@ -741,8 +741,8 @@ final class CommentsPanelView extends FrameLayout {
                 null, null, null);
             location.setText(normalizeLocation(item.location));
             LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
-            locationParams.leftMargin = NativeTheme.dp(context, 3);
+                NativeTheme.dp(context, 44), LayoutParams.WRAP_CONTENT);
+            locationParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(location, locationParams);
 
             TextView likes = metric(context);
@@ -752,8 +752,8 @@ final class CommentsPanelView extends FrameLayout {
                 tinted(context, R.drawable.ic_heart, NativeTheme.ACCENT),
                 null, null, null);
             LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 44), LayoutParams.WRAP_CONTENT);
-            likeParams.leftMargin = NativeTheme.dp(context, 3);
+                NativeTheme.dp(context, 40), LayoutParams.WRAP_CONTENT);
+            likeParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(likes, likeParams);
 
             TextView time = metric(context);
@@ -765,8 +765,8 @@ final class CommentsPanelView extends FrameLayout {
                 tinted(context, R.drawable.ic_clock,
                     NativeTheme.freshnessColor(item.time)), null, null, null);
             LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 50), LayoutParams.WRAP_CONTENT);
-            timeParams.leftMargin = NativeTheme.dp(context, 3);
+                NativeTheme.dp(context, 64), LayoutParams.WRAP_CONTENT);
+            timeParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(time, timeParams);
 
             TextView message = new TextView(context);

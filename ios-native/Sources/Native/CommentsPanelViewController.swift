@@ -702,11 +702,11 @@ private final class PanelCommentCell: UITableViewCell {
     time.setContentHuggingPriority(.required, for: .horizontal)
     time.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-    locationLabel.widthAnchor.constraint(equalToConstant: 48).isActive = true
-    likes.widthAnchor.constraint(equalToConstant: 50).isActive = true
-    repliesCount.widthAnchor.constraint(equalToConstant: 44).isActive = true
-    time.widthAnchor.constraint(equalToConstant: 54).isActive = true
-    let nameFloor = name.widthAnchor.constraint(greaterThanOrEqualToConstant: 30)
+    locationLabel.widthAnchor.constraint(equalToConstant: 44).isActive = true
+    likes.widthAnchor.constraint(equalToConstant: 46).isActive = true
+    repliesCount.widthAnchor.constraint(equalToConstant: 40).isActive = true
+    time.widthAnchor.constraint(equalToConstant: 68).isActive = true
+    let nameFloor = name.widthAnchor.constraint(greaterThanOrEqualToConstant: 28)
     nameFloor.priority = .defaultHigh
     nameFloor.isActive = true
 
@@ -717,13 +717,14 @@ private final class PanelCommentCell: UITableViewCell {
       arrangedSubviews: [avatar, name, locationLabel, likes, repliesCount, time])
     titleRow.axis = .horizontal
     titleRow.alignment = .center
-    titleRow.spacing = 3
+    titleRow.spacing = 2
     titleRow.distribution = .fill
     contentView.addSubview(titleRow)
     titleRow.translatesAutoresizingMaskIntoConstraints = false
 
     message.font = UIFont.systemFont(ofSize: 16.5, weight: .regular)
     message.textColor = NativeTheme.foreground.withAlphaComponent(0.9)
+    message.textAlignment = .left
     message.numberOfLines = 0
     message.lineBreakMode = .byWordWrapping
 
@@ -981,9 +982,9 @@ private final class PanelCommentCell: UITableViewCell {
     replyTime.numberOfLines = 1
     replyTime.lineBreakMode = .byTruncatingTail
 
-    replyLocation.widthAnchor.constraint(equalToConstant: 46).isActive = true
-    replyLikes.widthAnchor.constraint(equalToConstant: 44).isActive = true
-    replyTime.widthAnchor.constraint(equalToConstant: 50).isActive = true
+    replyLocation.widthAnchor.constraint(equalToConstant: 44).isActive = true
+    replyLikes.widthAnchor.constraint(equalToConstant: 40).isActive = true
+    replyTime.widthAnchor.constraint(equalToConstant: 64).isActive = true
     let replyNameFloor = replyName.widthAnchor.constraint(
       greaterThanOrEqualToConstant: 24)
     replyNameFloor.priority = .defaultHigh
@@ -996,10 +997,11 @@ private final class PanelCommentCell: UITableViewCell {
       arrangedSubviews: [replyName, replyLocation, replyLikes, replyTime])
     header.axis = .horizontal
     header.alignment = .center
-    header.spacing = 3
+    header.spacing = 2
     header.distribution = .fill
 
     let replyMessage = CommentMessageLabel()
+    replyMessage.textAlignment = .left
     replyMessage.configure(
       text: item.message,
       emotes: item.emotes,
