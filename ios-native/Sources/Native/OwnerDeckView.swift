@@ -37,6 +37,8 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
 
   var deckPan: UIPanGestureRecognizer { pan }
 
+  var isStacked: Bool { cards.count > 1 }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     let width = bounds.width
@@ -136,36 +138,36 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
 
   // MARK: - Deck motion
 
+  private var maxSteps: Int { max(1, cards.count / 2) }
+
   @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
     guard cards.count > 1, !isSnapping else { return }
     let width = max(1, bounds.width)
+    let limit = CGFloat(maxSteps) * width
     switch gesture.state {
     case .began:
       dragX = 0
       applyCardTransforms(drag: dragX)
     case .changed:
-      var translation = gesture.translation(in: self).x
-      if (currentIndex == 0 && translation > 0)
-        || (currentIndex == cards.count - 1 && translation < 0) {
-        translation *= 0.26
-      }
-      dragX = translation
+      let translation = gesture.translation(in: self).x
+      dragX = max(-limit, min(limit, translation))
       applyCardTransforms(drag: dragX)
     case .ended, .cancelled:
       let velocity = gesture.velocity(in: self).x
       let projected = dragX + velocity * 0.16
-      let steps = Int((-projected / width).rounded())
-      let target = max(0, min(cards.count - 1, currentIndex + steps))
-      snap(to: target, velocity: velocity)
+      var steps = Int((-projected / width).rounded())
+      steps = max(-maxSteps, min(maxSteps, steps))
+      snap(steps: steps, velocity: velocity)
     default:
       break
     }
   }
 
-  private func snap(to target: Int, velocity: CGFloat) {
+  private func snap(steps: Int, velocity: CGFloat) {
     let width = max(1, bounds.width)
-    let targetDrag = -CGFloat(target - currentIndex) * width
-    let changed = target != currentIndex
+    let targetDrag = -CGFloat(steps) * width
+    let count = cards.count
+    let target = ((currentIndex + steps) % count + count) % count
     isSnapping = true
     UIView.animate(
       withDuration: 0.34,
@@ -180,10 +182,20 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       self.dragX = 0
       self.isSnapping = false
       self.applyCardTransforms(drag: 0)
-      if changed {
+      if steps != 0 {
         UISelectionFeedbackGenerator().selectionChanged()
       }
     }
+  }
+
+  private func relativeOffset(index: Int, count: Int, drag: CGFloat) -> Int {
+    var relative = (index - currentIndex + count) % count
+    if relative > count / 2 {
+      relative -= count
+    } else if relative == count / 2, drag > 0 {
+      relative -= count
+    }
+    return relative
   }
 
   private func applyCardTransforms(drag: CGFloat) {
@@ -198,13 +210,19 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     let width = max(1, bounds.width)
     let spread = min(1, abs(drag) / (width * 0.30))
     for (index, card) in cards.enumerated() {
-      let relative = CGFloat(index - currentIndex)
-      let rowX = relative * width + drag
-      let x = index == currentIndex ? drag : rowX * spread
+      let relative = relativeOffset(index: index, count: count, drag: drag)
+      let rowX = CGFloat(relative) * width + drag
+      let x: CGFloat
+      if count == 2, index != currentIndex {
+        let entry = drag < 0 ? width : -width
+        x = (entry + drag) * spread
+      } else {
+        x = index == currentIndex ? drag : rowX * spread
+      }
       let order = (index - currentIndex + count) % count
       let depth = min(2, order)
-      let restScale = 1 - 0.030 * CGFloat(depth)
-      let restY = 3.0 * CGFloat(depth)
+      let restScale = 1 - 0.032 * CGFloat(depth)
+      let restY = 5.0 * CGFloat(depth)
       let scale = restScale + (1 - restScale) * spread
       let y = restY * (1 - spread)
       let rotation = index == currentIndex ? drag / width * 0.035 : 0
@@ -267,10 +285,6 @@ private final class OwnerCardView: UIView {
     backgroundColor = .clear
     layer.cornerRadius = NativeTheme.cornerRadius
     layer.cornerCurve = .continuous
-    layer.shadowColor = UIColor.black.cgColor
-    layer.shadowOpacity = 0.12
-    layer.shadowRadius = 18
-    layer.shadowOffset = CGSize(width: 0, height: 8)
     clipsToBounds = false
 
     hero.translatesAutoresizingMaskIntoConstraints = false
@@ -373,7 +387,6 @@ private final class OwnerCardView: UIView {
   }
 
   func refreshTheme() {
-    layer.shadowColor = UIColor.black.cgColor
     updateFollowStyle()
   }
 

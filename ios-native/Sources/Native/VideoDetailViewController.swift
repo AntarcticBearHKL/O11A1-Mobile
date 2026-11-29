@@ -1213,7 +1213,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   }
 
   func containsHorizontalVideoFeed(_ touched: UIView?) -> Bool {
-    guard let touched = touched else { return false }
+    guard ownerDeck.isStacked, let touched = touched else { return false }
     return touched === ownerDeck || touched.isDescendant(of: ownerDeck)
   }
 
