@@ -86,6 +86,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   private var detailMid: Int64 = 0
   private var dismissPan: UIPanGestureRecognizer?
   private var closeSwipePan: UIPanGestureRecognizer?
+  private weak var tabSwipeRecognizer: UIGestureRecognizer?
   private var closeSwipeStarted = false
   private var pullDownPan: UIPanGestureRecognizer?
   private var pullDownArmed = false
@@ -1213,8 +1214,28 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   }
 
   func containsHorizontalVideoFeed(_ touched: UIView?) -> Bool {
-    guard ownerDeck.isStacked, let touched = touched else { return false }
+    guard ownerDeck.isStacked else { return false }
+    return isInsideOwnerDeck(touched)
+  }
+
+  func isInsideOwnerDeck(_ touched: UIView?) -> Bool {
+    guard let touched = touched else { return false }
     return touched === ownerDeck || touched.isDescendant(of: ownerDeck)
+  }
+
+  /// Let the player's tab swipe win before the detail page's vertical scroll,
+  /// so a horizontal gesture on the owner card switches tabs instead of being
+  /// swallowed by the scroll view.
+  func requireTabSwipe(_ recognizer: UIGestureRecognizer) {
+    guard tabSwipeRecognizer !== recognizer else { return }
+    tabSwipeRecognizer = recognizer
+    scroll.panGestureRecognizer.require(toFail: recognizer)
+  }
+
+  /// The player's tab swipe owns horizontal gestures; disable the page scroll
+  /// while that gesture is active so a horizontal swipe cannot scroll.
+  func setScrollEnabled(_ enabled: Bool) {
+    scroll.isScrollEnabled = enabled
   }
 
   @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
@@ -1261,7 +1282,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                          shouldReceive touch: UITouch) -> Bool {
     if (gestureRecognizer === closeSwipePan || gestureRecognizer === dismissPan),
-       containsHorizontalVideoFeed(touch.view) {
+       isInsideOwnerDeck(touch.view) {
       return false
     }
     if gestureRecognizer === pullDownPan {

@@ -45,6 +45,7 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
   private var pagesToken = 0
   private var tabSwipePan: UIPanGestureRecognizer?
   private var tabSwipeStartX: CGFloat = 0
+  private var tabSwipeFromOwnerCard = false
   private var tabSwipeSuppressedUntil: CFTimeInterval = 0
   private var transitionToken = 0
   private var dockHidden = false
@@ -112,6 +113,7 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     swipe.cancelsTouchesInView = true
     view.addGestureRecognizer(swipe)
     tabSwipePan = swipe
+    detail?.requireTabSwipe(swipe)
   }
 
   override func viewDidLayoutSubviews() {
@@ -312,6 +314,9 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     host.addSubview(controller.view)
     controller.didMove(toParent: self)
     controller.view.isHidden = selected != .detail
+    if let tabSwipePan = tabSwipePan {
+      controller.requireTabSwipe(tabSwipePan)
+    }
     detail = controller
     return controller
   }
@@ -556,6 +561,10 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     }
   }
 
+  func isTouchInsideOwnerDeck(_ touched: UIView?) -> Bool {
+    return detail?.isInsideOwnerDeck(touched) == true
+  }
+
   @objc private func tabTapped(_ sender: UIButton) {
     guard let tab = Tab(rawValue: sender.tag) else { return }
     guard tab != selected else { return }
@@ -564,14 +573,23 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
   }
 
   @objc private func handleTabSwipe(_ gesture: UIPanGestureRecognizer) {
-    guard gesture.state == .ended || gesture.state == .cancelled else { return }
-    let translation = gesture.translation(in: view)
-    let velocity = gesture.velocity(in: view)
-    let horizontal = abs(translation.x) > abs(translation.y) * 1.4
-      || abs(velocity.x) > abs(velocity.y) * 1.5
-    guard horizontal,
-          abs(translation.x) > 55 || abs(velocity.x) > 420 else { return }
-    selectAdjacentTab(translation.x < 0 ? 1 : -1)
+    switch gesture.state {
+    case .began:
+      if selected == .detail {
+        detail?.setScrollEnabled(false)
+      }
+    case .ended, .cancelled:
+      detail?.setScrollEnabled(true)
+      let translation = gesture.translation(in: view)
+      let velocity = gesture.velocity(in: view)
+      let horizontal = abs(translation.x) > abs(translation.y) * 1.4
+        || abs(velocity.x) > abs(velocity.y) * 1.5
+      guard horizontal,
+            abs(translation.x) > 55 || abs(velocity.x) > 420 else { return }
+      selectAdjacentTab(translation.x < 0 ? 1 : -1)
+    default:
+      break
+    }
   }
 
   private func selectAdjacentTab(_ step: Int) {
@@ -587,6 +605,7 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                          shouldReceive touch: UITouch) -> Bool {
     if gestureRecognizer === tabSwipePan {
+      tabSwipeFromOwnerCard = false
       if touch.view?.isDescendant(of: tabDock) == true {
         return false
       }
@@ -594,8 +613,11 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
          touch.view?.isDescendant(of: comments.view) == true {
         return false
       }
-      if let detail = detail, detail.containsHorizontalVideoFeed(touch.view) {
-        return false
+      if let detail = detail {
+        if detail.containsHorizontalVideoFeed(touch.view) {
+          return false
+        }
+        tabSwipeFromOwnerCard = detail.isInsideOwnerDeck(touch.view)
       }
       tabSwipeStartX = touch.location(in: view).x
     }
@@ -605,8 +627,9 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
           pan === tabSwipePan else { return true }
-    guard tabSwipeStartX >= view.bounds.width / 6.0,
-          tabSwipeStartX < view.bounds.width * 5.0 / 6.0,
+    let middle = tabSwipeStartX >= view.bounds.width / 6.0
+      && tabSwipeStartX < view.bounds.width * 5.0 / 6.0
+    guard tabSwipeFromOwnerCard || middle,
           CACurrentMediaTime() >= tabSwipeSuppressedUntil else { return false }
     let translation = pan.translation(in: view)
     let velocity = pan.velocity(in: view)

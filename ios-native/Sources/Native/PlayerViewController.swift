@@ -2969,6 +2969,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                          shouldReceive touch: UITouch) -> Bool {
     if gestureRecognizer === contentClosePan {
       contentCloseStartX = touch.location(in: view).x
+      if let content = contentController,
+         content.isTouchInsideOwnerDeck(touch.view) {
+        return false
+      }
     }
     if gestureRecognizer === scrubPan {
       let x = touch.location(in: view).x

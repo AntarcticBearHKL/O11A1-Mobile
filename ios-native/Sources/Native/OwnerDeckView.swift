@@ -260,7 +260,11 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                          shouldReceive touch: UITouch) -> Bool {
     guard let touched = touch.view else { return true }
-    if cards.contains(where: { $0.ownsFollowControl(touched) }) {
+    // A tap on 关注/已关注 belongs to the button, but a horizontal drag that
+    // starts there must still cycle the stacked cards. The pan cancels the
+    // button touch once it recognizes, so following cannot fire by accident.
+    if gestureRecognizer === tap,
+       cards.contains(where: { $0.ownsFollowControl(touched) }) {
       return false
     }
     return true
