@@ -274,8 +274,46 @@ final class UpProfileViewController: UIViewController, UITableViewDataSource,
     table.panGestureRecognizer.require(toFail: sortPan)
     self.sortPan = sortPan
 
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(followStateChanged(_:)),
+      name: FollowStateStore.changed, object: nil)
     applyCachedProfile()
     load(reset: true)
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    refreshFollowState()
+  }
+
+  private func refreshFollowState() {
+    if let cached = FollowStateStore.cached(mid: mid) {
+      following = cached
+      updateFollowButton()
+    }
+    let token = FollowStateStore.beginRefresh(mid: mid)
+    BiliAPI.shared.followState(mid: mid) { [weak self] followed in
+      guard let self = self, let followed = followed else { return }
+      guard FollowStateStore.applyRemote(mid: self.mid, followed: followed,
+                                         token: token) else { return }
+      self.following = followed
+      self.updateFollowButton()
+    }
+  }
+
+  @objc private func followStateChanged(_ note: Notification) {
+    let changedMid = (note.userInfo?["mid"] as? Int64)
+      ?? (note.userInfo?["mid"] as? NSNumber)?.int64Value ?? 0
+    guard changedMid == mid, let raw = note.userInfo?["followed"] else { return }
+    let followed = (raw as? Bool) ?? ((raw as? NSNumber)?.boolValue)
+    guard let followed = followed else { return }
+    following = followed
+    updateFollowButton()
+    if var cached = cachedProfile {
+      cached.followed = followed
+      cachedProfile = cached
+      ProfileCache.saveUp(cached)
+    }
   }
 
   override func viewDidLayoutSubviews() {
@@ -355,7 +393,7 @@ final class UpProfileViewController: UIViewController, UITableViewDataSource,
       face: up.face,
       sign: up.sign,
       follower: up.follower,
-      followed: up.followed,
+      followed: FollowStateStore.cached(mid: mid) ?? following,
       updatedAt: Date().timeIntervalSince1970
     )
     ProfileCache.saveUp(cached)
@@ -377,7 +415,9 @@ final class UpProfileViewController: UIViewController, UITableViewDataSource,
       fansLabel.text = nil
       fansLabel.isHidden = true
     }
-    following = cached.followed
+    if let stored = FollowStateStore.cached(mid: mid) {
+      following = stored
+    }
     updateFollowButton()
   }
 
@@ -424,13 +464,9 @@ final class UpProfileViewController: UIViewController, UITableViewDataSource,
       guard let self = self else { return }
       self.followButton.isEnabled = true
       if ok {
+        FollowStateStore.set(mid: self.mid, followed: next)
         self.following = next
         self.updateFollowButton()
-        if var cached = self.cachedProfile {
-          cached.followed = next
-          self.cachedProfile = cached
-          ProfileCache.saveUp(cached)
-        }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
       }
     }

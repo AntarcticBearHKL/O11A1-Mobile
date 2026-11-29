@@ -693,6 +693,23 @@ final class BiliAPI {
     }
   }
 
+  /// Current relation to a UP. `nil` means the state could not be fetched
+  /// (offline, logged out, risk control), so callers keep their cached value.
+  func followState(mid: Int64, completion: @escaping (Bool?) -> Void) {
+    guard mid > 0 else {
+      DispatchQueue.main.async { completion(nil) }
+      return
+    }
+    run({ self.client.relationState(mid: mid) }) { result in
+      switch result {
+      case .failure:
+        completion(nil)
+      case .success(let json):
+        completion(o11a1Bool(json["followed"]))
+      }
+    }
+  }
+
   func sendComment(aid: Int64, message: String, completion: ((Bool) -> Void)? = nil) {
     run({ self.client.sendComment(aid: aid, message: message) }) { result in
       if case .failure = result {
@@ -705,6 +722,7 @@ final class BiliAPI {
   }
 
   func logout() {
+    FollowStateStore.clear()
     queue.async { _ = self.client.logout() }
   }
 }

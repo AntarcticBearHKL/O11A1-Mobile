@@ -1426,7 +1426,14 @@ final class O11A1BiliClient {
         output["face"] = o11a1HTTPS(o11a1String(card["face"]))
         output["sign"] = o11a1StripHTML(o11a1String(card["sign"]))
         output["follower"] = o11a1Int64(card["fans"])
-        output["followed"] = o11a1Bool(card["attention"])
+      }
+      if let statePayload = json(
+        base: Self.apiBase,
+        path: "/x/relation",
+        query: ["fid": "\(mid)"]
+      ), let state = statePayload["data"] as? [String: Any] {
+        let attribute = o11a1Int(state["attribute"])
+        output["followed"] = attribute == 1 || attribute == 2 || attribute == 6
       }
       if let relationPayload = json(
         base: Self.apiBase,
@@ -1910,6 +1917,22 @@ final class O11A1BiliClient {
       "ok": true, "id": o11a1Int64(data["id"]),
       "title": name, "count": 0,
     ])
+  }
+
+  func relationState(mid: Int64) -> Data {
+    guard mid > 0 else { return o11a1Error("缺少用户 UID") }
+    guard canWrite() else { return needLogin("请先登录") }
+    guard let payload = json(base: Self.apiBase, path: "/x/relation",
+                             query: ["fid": "\(mid)"]) else {
+      return o11a1Error("关注状态获取失败")
+    }
+    let code = o11a1Int(payload["code"])
+    guard code == 0, let data = payload["data"] as? [String: Any] else {
+      return apiFailure(code == 0 ? -1 : code, o11a1String(payload["message"]))
+    }
+    let attribute = o11a1Int(data["attribute"])
+    let followed = attribute == 1 || attribute == 2 || attribute == 6
+    return o11a1Data(["ok": true, "followed": followed, "attribute": attribute])
   }
 
   func follow(mid: Int64, on: Bool) -> Data {

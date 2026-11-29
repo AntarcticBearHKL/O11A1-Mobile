@@ -45,8 +45,8 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   private let followButton = UIButton(type: .custom)
   private var authorTap: UITapGestureRecognizer?
   private var following = false
-  private var followStateLoaded = false
   private var feedMid: Int64 = 0
+  private var followMid: Int64 = 0
   private var latestVideos: [VideoItem] = []
   private var popularRaw: [VideoItem] = []
   private var latestSection: UIView?
@@ -473,10 +473,43 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       dismissPan = pan
     }
 
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(followStateChanged(_:)),
+      name: FollowStateStore.changed, object: nil)
     loadDetail()
     if item.mid > 0 {
       loadOwnerFeed(item.mid)
+      refreshFollowState(mid: item.mid)
     }
+  }
+
+  private func refreshFollowState(mid: Int64) {
+    guard mid > 0 else { return }
+    followMid = mid
+    if let cached = FollowStateStore.cached(mid: mid) {
+      following = cached
+      updateFollowButton()
+    }
+    let token = FollowStateStore.beginRefresh(mid: mid)
+    BiliAPI.shared.followState(mid: mid) { [weak self] followed in
+      guard let self = self, let followed = followed,
+            self.followMid == mid else { return }
+      guard FollowStateStore.applyRemote(mid: mid, followed: followed,
+                                         token: token) else { return }
+      self.following = followed
+      self.updateFollowButton()
+    }
+  }
+
+  @objc private func followStateChanged(_ note: Notification) {
+    let changedMid = (note.userInfo?["mid"] as? Int64)
+      ?? (note.userInfo?["mid"] as? NSNumber)?.int64Value ?? 0
+    guard changedMid > 0, changedMid == followMid,
+          let raw = note.userInfo?["followed"] else { return }
+    let followed = (raw as? Bool) ?? ((raw as? NSNumber)?.boolValue)
+    guard let followed = followed else { return }
+    following = followed
+    updateFollowButton()
   }
 
   override func viewDidLayoutSubviews() {
@@ -1032,6 +1065,9 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       self.detailMid = o11a1Int64(json["mid"])
       if self.detailMid > 0 {
         self.loadOwnerFeed(self.detailMid)
+        if self.followMid != self.detailMid {
+          self.refreshFollowState(mid: self.detailMid)
+        }
       }
       self.detailAid = o11a1Int64(json["aid"])
       self.detailBvid = o11a1String(json["bvid"])
@@ -1174,11 +1210,6 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     } else if uid > 0 {
       ownerMeta.text = "UID \(uid)"
     }
-    if !followStateLoaded {
-      followStateLoaded = true
-      following = up.followed
-      updateFollowButton()
-    }
   }
 
   private func renderFeed() {
@@ -1225,15 +1256,15 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   }
 
   @objc private func followTapped() {
-    let mid = feedMid > 0 ? feedMid : detailMid
+    let mid = followMid > 0 ? followMid : (feedMid > 0 ? feedMid : detailMid)
     guard mid > 0, followButton.isEnabled else { return }
-    followStateLoaded = true
     let next = !following
     followButton.isEnabled = false
     BiliAPI.shared.follow(mid: mid, on: next) { [weak self] ok in
       guard let self = self else { return }
       self.followButton.isEnabled = true
       guard ok else { return }
+      FollowStateStore.set(mid: mid, followed: next)
       self.following = next
       self.updateFollowButton()
       UIImpactFeedbackGenerator(style: .light).impactOccurred()

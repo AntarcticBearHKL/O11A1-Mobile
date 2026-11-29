@@ -56,6 +56,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private let coinButton = UIButton(type: .system)
   private let favButton = UIButton(type: .system)
   private let followButton = UIButton(type: .system)
+  private var following = false
   private let danmakuToggle = UIButton(type: .system)
   private let danmakuSend = UIButton(type: .system)
   private let danmakuOverlay = DanmakuOverlayView()
@@ -666,6 +667,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     ) { [weak self] _ in
       self?.saveWatchProgress()
     }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(followStateChanged(_:)),
+      name: FollowStateStore.changed, object: nil)
+    refreshFollowState()
 
     topBar.isHidden = true
     playButton.isHidden = true
@@ -1961,11 +1966,54 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   @objc private func followTapped() {
-    guard item.mid > 0 else { return }
-    BiliAPI.shared.follow(mid: item.mid, on: true) { [weak self] ok in
-      self?.followButton.setTitle(ok ? "已关注" : "关注失败", for: .normal)
-      self?.followButton.alpha = ok ? 0.6 : 1
+    let mid = item.mid
+    guard mid > 0, followButton.isEnabled else { return }
+    let next = !following
+    followButton.isEnabled = false
+    BiliAPI.shared.follow(mid: mid, on: next) { [weak self] ok in
+      guard let self = self else { return }
+      self.followButton.isEnabled = true
+      guard ok else { return }
+      FollowStateStore.set(mid: mid, followed: next)
+      self.following = next
+      self.updateFollowButton()
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
+  }
+
+  private func refreshFollowState() {
+    let mid = item.mid
+    guard mid > 0 else { return }
+    if let cached = FollowStateStore.cached(mid: mid) {
+      following = cached
+      updateFollowButton()
+    }
+    let token = FollowStateStore.beginRefresh(mid: mid)
+    BiliAPI.shared.followState(mid: mid) { [weak self] followed in
+      guard let self = self, let followed = followed, self.item.mid == mid else {
+        return
+      }
+      guard FollowStateStore.applyRemote(mid: mid, followed: followed,
+                                         token: token) else { return }
+      self.following = followed
+      self.updateFollowButton()
+    }
+  }
+
+  private func updateFollowButton() {
+    followButton.setTitle(following ? "已关注" : "关注", for: .normal)
+    followButton.alpha = following ? 0.6 : 1
+  }
+
+  @objc private func followStateChanged(_ note: Notification) {
+    let changedMid = (note.userInfo?["mid"] as? Int64)
+      ?? (note.userInfo?["mid"] as? NSNumber)?.int64Value ?? 0
+    guard changedMid > 0, changedMid == item.mid,
+          let raw = note.userInfo?["followed"] else { return }
+    let followed = (raw as? Bool) ?? ((raw as? NSNumber)?.boolValue)
+    guard let followed = followed else { return }
+    following = followed
+    updateFollowButton()
   }
 
   @objc private func toggleDanmaku() {
@@ -2349,6 +2397,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     bottomPanel.transform = CGAffineTransform(translationX: 0, y: panelSlideDistance)
     bottomPanel.isUserInteractionEnabled = false
     item = value
+    following = false
+    updateFollowButton()
+    refreshFollowState()
     lastProgressSave = 0
     lastHistoryReport = 0
     userPaused = false
