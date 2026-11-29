@@ -497,28 +497,15 @@ final class CommentsPanelView extends FrameLayout {
             LinearLayout titleRow = new LinearLayout(context);
             titleRow.setOrientation(HORIZONTAL);
             titleRow.setGravity(Gravity.CENTER_VERTICAL);
+            titleRow.setMinimumHeight(NativeTheme.dp(context, 38));
             addView(titleRow, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-            LinearLayout left = new LinearLayout(context);
-            left.setOrientation(HORIZONTAL);
-            left.setGravity(Gravity.CENTER_VERTICAL);
-            left.setMinimumHeight(NativeTheme.dp(context, 38));
-            titleRow.addView(left, new LinearLayout.LayoutParams(0,
-                LayoutParams.WRAP_CONTENT, 1f));
 
             avatar = new ImageView(context);
             avatar.setBackgroundColor(NativeTheme.tertiary(context));
             avatar.setClipToOutline(true);
-            left.addView(avatar, new LinearLayout.LayoutParams(
+            titleRow.addView(avatar, new LinearLayout.LayoutParams(
                 NativeTheme.dp(context, 38), NativeTheme.dp(context, 38)));
-
-            LinearLayout userBox = new LinearLayout(context);
-            userBox.setOrientation(VERTICAL);
-            LinearLayout.LayoutParams userParams = new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1f);
-            userParams.leftMargin = NativeTheme.dp(context, 12);
-            left.addView(userBox, userParams);
 
             name = new TextView(context);
             name.setTextColor(NativeTheme.foreground(context));
@@ -526,49 +513,51 @@ final class CommentsPanelView extends FrameLayout {
             name.setTypeface(NativeTheme.titleTypeface());
             name.setSingleLine(true);
             name.setEllipsize(TextUtils.TruncateAt.END);
-            userBox.addView(name, new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            name.setMinWidth(0);
+            name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f);
+            nameParams.leftMargin = NativeTheme.dp(context, 10);
+            titleRow.addView(name, nameParams);
 
             location = new TextView(context);
             location.setTextColor(NativeTheme.tertiary(context));
             location.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             location.setSingleLine(true);
             location.setEllipsize(TextUtils.TruncateAt.END);
+            location.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             location.setCompoundDrawablePadding(NativeTheme.dp(context, 3));
             location.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 tinted(context, R.drawable.ic_location, NativeTheme.tertiary(context)),
                 null, null, null);
             LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            locationParams.topMargin = NativeTheme.dp(context, 2);
-            userBox.addView(location, locationParams);
-
-            View gap = new View(context);
-            titleRow.addView(gap, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 8), 1));
-
-            LinearLayout metaRow = new LinearLayout(context);
-            metaRow.setOrientation(HORIZONTAL);
-            metaRow.setGravity(Gravity.CENTER_VERTICAL);
-            titleRow.addView(metaRow, new LinearLayout.LayoutParams(0,
-                LayoutParams.WRAP_CONTENT, 1f));
+                NativeTheme.dp(context, 48), LayoutParams.WRAP_CONTENT);
+            locationParams.leftMargin = NativeTheme.dp(context, 3);
+            titleRow.addView(location, locationParams);
 
             likes = metric(context);
+            LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 50), LayoutParams.WRAP_CONTENT);
+            likeParams.leftMargin = NativeTheme.dp(context, 3);
+            titleRow.addView(likes, likeParams);
+
             replyCount = metric(context);
+            LinearLayout.LayoutParams replyParams = new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 44), LayoutParams.WRAP_CONTENT);
+            replyParams.leftMargin = NativeTheme.dp(context, 3);
+            titleRow.addView(replyCount, replyParams);
+
             time = metric(context);
-            metaRow.addView(likes, new LinearLayout.LayoutParams(0,
-                LayoutParams.WRAP_CONTENT, 0.30f));
-            metaRow.addView(replyCount, new LinearLayout.LayoutParams(0,
-                LayoutParams.WRAP_CONTENT, 0.30f));
             time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            metaRow.addView(time, new LinearLayout.LayoutParams(0,
-                LayoutParams.WRAP_CONTENT, 0.40f));
+            LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 54), LayoutParams.WRAP_CONTENT);
+            timeParams.leftMargin = NativeTheme.dp(context, 3);
+            titleRow.addView(time, timeParams);
 
             LinearLayout body = new LinearLayout(context);
             body.setOrientation(VERTICAL);
             LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            bodyParams.leftMargin = NativeTheme.dp(context, 50);
             bodyParams.topMargin = NativeTheme.dp(context, 12);
             addView(body, bodyParams);
 
@@ -729,60 +718,56 @@ final class CommentsPanelView extends FrameLayout {
             copy.addView(header, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-            LinearLayout info = new LinearLayout(context);
-            info.setOrientation(VERTICAL);
-            header.addView(info, new LinearLayout.LayoutParams(0,
-                LayoutParams.WRAP_CONTENT, 1f));
-
             TextView name = new TextView(context);
             name.setText(item.user == null || item.user.isEmpty() ? "用户" : item.user);
             name.setTextColor(NativeTheme.secondary(context));
             name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            info.addView(name, new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setMinWidth(0);
+            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f);
+            header.addView(name, nameParams);
 
             TextView location = new TextView(context);
             location.setTextColor(NativeTheme.tertiary(context));
             location.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
             location.setSingleLine(true);
             location.setEllipsize(TextUtils.TruncateAt.END);
+            location.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             location.setCompoundDrawablePadding(NativeTheme.dp(context, 3));
             location.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 tinted(context, R.drawable.ic_location, NativeTheme.tertiary(context)),
                 null, null, null);
             location.setText(normalizeLocation(item.location));
             LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            locationParams.topMargin = NativeTheme.dp(context, 2);
-            info.addView(location, locationParams);
-
-            View gap = new View(context);
-            header.addView(gap, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 8), 1));
-
-            LinearLayout stats = new LinearLayout(context);
-            stats.setOrientation(HORIZONTAL);
-            stats.setGravity(Gravity.CENTER_VERTICAL);
-            header.addView(stats, new LinearLayout.LayoutParams(0,
-                LayoutParams.WRAP_CONTENT, 1f));
+                NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
+            locationParams.leftMargin = NativeTheme.dp(context, 3);
+            header.addView(location, locationParams);
 
             TextView likes = metric(context);
+            likes.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             likes.setText(" " + NativeTheme.count(item.like));
             likes.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 tinted(context, R.drawable.ic_heart, NativeTheme.ACCENT),
                 null, null, null);
-            stats.addView(likes, new LinearLayout.LayoutParams(0,
-                LayoutParams.WRAP_CONTENT, 0.4f));
+            LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 44), LayoutParams.WRAP_CONTENT);
+            likeParams.leftMargin = NativeTheme.dp(context, 3);
+            header.addView(likes, likeParams);
 
             TextView time = metric(context);
+            time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             time.setText(NativeTheme.freshness(item.time));
             time.setTextColor(NativeTheme.freshnessColor(item.time));
             time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             time.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 tinted(context, R.drawable.ic_clock,
                     NativeTheme.freshnessColor(item.time)), null, null, null);
-            stats.addView(time, new LinearLayout.LayoutParams(0,
-                LayoutParams.WRAP_CONTENT, 0.6f));
+            LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 50), LayoutParams.WRAP_CONTENT);
+            timeParams.leftMargin = NativeTheme.dp(context, 3);
+            header.addView(time, timeParams);
 
             TextView message = new TextView(context);
             message.setText(item.message == null ? "" : item.message);

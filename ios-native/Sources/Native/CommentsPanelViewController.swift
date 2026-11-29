@@ -685,18 +685,6 @@ private final class PanelCommentCell: UITableViewCell {
     locationLabel.lineBreakMode = .byTruncatingTail
     locationLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-    let userInfo = UIStackView(arrangedSubviews: [name, locationLabel])
-    userInfo.axis = .vertical
-    userInfo.alignment = .leading
-    userInfo.spacing = 2
-    userInfo.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-    let leftStack = UIStackView(arrangedSubviews: [avatar, userInfo])
-    leftStack.axis = .horizontal
-    leftStack.alignment = .center
-    leftStack.spacing = 12
-    leftStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
     for metric in [likes, repliesCount] {
       metric.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
       metric.textAlignment = .left
@@ -714,22 +702,23 @@ private final class PanelCommentCell: UITableViewCell {
     time.setContentHuggingPriority(.required, for: .horizontal)
     time.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-    let metaRow = UIStackView(arrangedSubviews: [likes, repliesCount, time])
-    metaRow.axis = .horizontal
-    metaRow.alignment = .center
-    metaRow.spacing = 0
-    metaRow.distribution = .fill
-    metaRow.setContentHuggingPriority(.required, for: .horizontal)
-    metaRow.setContentCompressionResistancePriority(.required, for: .horizontal)
+    locationLabel.widthAnchor.constraint(equalToConstant: 48).isActive = true
+    likes.widthAnchor.constraint(equalToConstant: 50).isActive = true
+    repliesCount.widthAnchor.constraint(equalToConstant: 44).isActive = true
+    time.widthAnchor.constraint(equalToConstant: 54).isActive = true
+    let nameFloor = name.widthAnchor.constraint(greaterThanOrEqualToConstant: 30)
+    nameFloor.priority = .defaultHigh
+    nameFloor.isActive = true
 
-    let gap = UIView()
-    gap.setContentHuggingPriority(.required, for: .horizontal)
-    gap.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-    let titleRow = UIStackView(arrangedSubviews: [leftStack, gap, metaRow])
+    // One line: avatar, name, IP, likes, replies, publish time. Every item is
+    // vertically centred; IP and the two counters keep fixed left-aligned
+    // columns so rows line up across the panel.
+    let titleRow = UIStackView(
+      arrangedSubviews: [avatar, name, locationLabel, likes, repliesCount, time])
     titleRow.axis = .horizontal
     titleRow.alignment = .center
-    titleRow.spacing = 0
+    titleRow.spacing = 3
+    titleRow.distribution = .fill
     contentView.addSubview(titleRow)
     titleRow.translatesAutoresizingMaskIntoConstraints = false
 
@@ -758,16 +747,7 @@ private final class PanelCommentCell: UITableViewCell {
       titleRow.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
       titleRow.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 20),
 
-      leftStack.widthAnchor.constraint(equalTo: titleRow.widthAnchor,
-                                       multiplier: 0.5, constant: -4),
-      metaRow.widthAnchor.constraint(equalTo: titleRow.widthAnchor,
-                                     multiplier: 0.5, constant: -4),
-      gap.widthAnchor.constraint(equalToConstant: 8),
-      likes.widthAnchor.constraint(equalTo: metaRow.widthAnchor, multiplier: 0.30),
-      repliesCount.widthAnchor.constraint(equalTo: metaRow.widthAnchor, multiplier: 0.30),
-      time.widthAnchor.constraint(equalTo: metaRow.widthAnchor, multiplier: 0.40),
-
-      bodyStack.leadingAnchor.constraint(equalTo: titleRow.leadingAnchor, constant: 50),
+      bodyStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
       bodyStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
       bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 12),
       bodyStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -20),
@@ -976,17 +956,13 @@ private final class PanelCommentCell: UITableViewCell {
       ])
     replyName.numberOfLines = 1
     replyName.lineBreakMode = .byTruncatingTail
+    replyName.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    replyName.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
     let replyLocation = UILabel()
     replyLocation.attributedText = locationMetric(item.location, size: 9.5)
     replyLocation.numberOfLines = 1
     replyLocation.lineBreakMode = .byTruncatingTail
-
-    let replyInfo = UIStackView(arrangedSubviews: [replyName, replyLocation])
-    replyInfo.axis = .vertical
-    replyInfo.alignment = .leading
-    replyInfo.spacing = 2
-    replyInfo.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
     let replyLikes = UILabel()
     replyLikes.attributedText = metric(icon: "heart.fill",
@@ -1005,17 +981,23 @@ private final class PanelCommentCell: UITableViewCell {
     replyTime.numberOfLines = 1
     replyTime.lineBreakMode = .byTruncatingTail
 
-    let replyStats = UIStackView(arrangedSubviews: [replyLikes, replyTime])
-    replyStats.axis = .horizontal
-    replyStats.alignment = .center
-    replyStats.spacing = 0
-    replyStats.distribution = .fill
+    replyLocation.widthAnchor.constraint(equalToConstant: 46).isActive = true
+    replyLikes.widthAnchor.constraint(equalToConstant: 44).isActive = true
+    replyTime.widthAnchor.constraint(equalToConstant: 50).isActive = true
+    let replyNameFloor = replyName.widthAnchor.constraint(
+      greaterThanOrEqualToConstant: 24)
+    replyNameFloor.priority = .defaultHigh
+    replyNameFloor.isActive = true
 
-    let gap = UIView()
-    let header = UIStackView(arrangedSubviews: [replyInfo, gap, replyStats])
+    // Same single-line arrangement as the main comment: name, IP, likes, date.
+    // The content below starts at this header's leading edge (one indent from
+    // the reply avatar), never a second nesting level.
+    let header = UIStackView(
+      arrangedSubviews: [replyName, replyLocation, replyLikes, replyTime])
     header.axis = .horizontal
     header.alignment = .center
-    header.spacing = 0
+    header.spacing = 3
+    header.distribution = .fill
 
     let replyMessage = CommentMessageLabel()
     replyMessage.configure(
@@ -1042,15 +1024,6 @@ private final class PanelCommentCell: UITableViewCell {
     row.alignment = .top
     row.spacing = 10
 
-    NSLayoutConstraint.activate([
-      replyInfo.widthAnchor.constraint(equalTo: header.widthAnchor,
-                                       multiplier: 0.5, constant: -4),
-      replyStats.widthAnchor.constraint(equalTo: header.widthAnchor,
-                                        multiplier: 0.5, constant: -4),
-      gap.widthAnchor.constraint(equalToConstant: 8),
-      replyLikes.widthAnchor.constraint(equalTo: replyStats.widthAnchor, multiplier: 0.40),
-      replyTime.widthAnchor.constraint(equalTo: replyStats.widthAnchor, multiplier: 0.60),
-    ])
     return row
   }
 }
