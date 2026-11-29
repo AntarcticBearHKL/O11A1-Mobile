@@ -94,8 +94,8 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   var deckPan: UIPanGestureRecognizer { pan }
 
   override var intrinsicContentSize: CGSize {
-    let headerHeight = header.isHidden ? 0 : 13
-    let spacing = header.isHidden ? 0 : 6
+    let headerHeight: CGFloat = header.isHidden ? 0 : 13
+    let spacing: CGFloat = header.isHidden ? 0 : 6
     return CGSize(width: UIView.noIntrinsicMetric,
                   height: headerHeight + spacing + stageHeight.constant)
   }
@@ -299,7 +299,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     onOpenProfile?(mid)
   }
 
-  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     guard gestureRecognizer === pan else { return true }
     guard !isSnapping else { return false }
     let velocity = pan.velocity(in: stage)

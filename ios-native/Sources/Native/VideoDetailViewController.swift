@@ -1212,6 +1212,11 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     return selected.shuffled()
   }
 
+  func containsHorizontalVideoFeed(_ touched: UIView?) -> Bool {
+    guard let touched = touched else { return false }
+    return touched === ownerDeck || touched.isDescendant(of: ownerDeck)
+  }
+
   @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
     let width = max(1, view.bounds.width)
     let reference = view.superview ?? view
@@ -1256,8 +1261,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                          shouldReceive touch: UITouch) -> Bool {
     if (gestureRecognizer === closeSwipePan || gestureRecognizer === dismissPan),
-       let touched = touch.view,
-       touched === ownerDeck || touched.isDescendant(of: ownerDeck) {
+       containsHorizontalVideoFeed(touch.view) {
       return false
     }
     if gestureRecognizer === pullDownPan {
