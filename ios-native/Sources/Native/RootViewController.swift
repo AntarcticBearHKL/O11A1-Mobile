@@ -423,6 +423,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private func openPlayer(_ item: VideoItem, from source: UIView?,
                           startAt: Double = 0,
                           preview: PreviewHandoff? = nil) {
+    O11A1Trace.mark(
+      "open", "player bvid=\(item.bvid) cid=\(item.cid) room=\(item.roomId) start=\(String(format: "%.1f", startAt)) existing=\(player != nil) preview=\(preview != nil)")
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
     if let presented = presentedViewController {
       presented.dismiss(animated: false)

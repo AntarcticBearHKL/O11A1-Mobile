@@ -52,24 +52,33 @@ final class DanmakuOverlayView: UIView {
   }
 
   func load(cid: Int64) {
-    guard cid > 0 else {
-      self.cid = cid
+    if cid <= 0 {
+      self.cid = 0
       loadedCid = 0
       loadingCid = 0
       loadToken += 1
       items.removeAll()
       resetPlayback(clearLabels: true)
+      O11A1Trace.mark("danmaku", "load cleared (cid 0)")
       return
     }
-    guard cid != self.cid || loadedCid != cid else { return }
-    guard loadingCid != cid else { return }
-    let previousCid = self.cid
+    if cid == self.cid, loadedCid == cid { return }
+    if cid == self.cid, loadingCid == cid { return }
+    let changed = cid != self.cid
     self.cid = cid
     loadingCid = cid
     loadToken += 1
     let token = loadToken
+    if changed {
+      // Never let the previous video's comments run on top of the new one.
+      items.removeAll()
+      loadedCid = 0
+      resetPlayback(clearLabels: true)
+    }
+    O11A1Trace.mark(
+      "danmaku", "load cid=\(cid) changed=\(changed) token=\(token)")
     requestDanmaku(cid: cid, token: token, attempt: 0,
-                   clearOnSuccess: cid != previousCid)
+                   clearOnSuccess: true)
   }
 
   private func requestDanmaku(cid: Int64, token: Int, attempt: Int,
@@ -83,6 +92,8 @@ final class DanmakuOverlayView: UIView {
         let cleaned = values.filter {
           $0.time.isFinite && $0.time >= 0 && !$0.text.isEmpty
         }
+        O11A1Trace.mark(
+          "danmaku", "ok cid=\(cid) raw=\(values.count) clean=\(cleaned.count) attempt=\(attempt)")
         if cleaned.isEmpty, attempt < 2 {
           self.retryDanmaku(cid: cid, token: token, attempt: attempt + 1,
                             clearOnSuccess: clearOnSuccess)
@@ -101,7 +112,9 @@ final class DanmakuOverlayView: UIView {
         self.loadedCid = cid
         self.loadingCid = 0
         if self.enabled { self.pump() }
-      case .failure:
+      case .failure(let error):
+        O11A1Trace.mark(
+          "danmaku", "fail cid=\(cid) attempt=\(attempt) \(error.localizedDescription)")
         guard attempt < 2 else {
           self.loadingCid = 0
           return

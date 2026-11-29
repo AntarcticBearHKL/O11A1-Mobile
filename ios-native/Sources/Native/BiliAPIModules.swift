@@ -213,7 +213,9 @@ extension BiliAPI {
   func danmaku(cid: Int64, completion: @escaping (Result<[DanmakuItem], Error>) -> Void) {
     run({ self.client.danmaku(cid: cid) }) { result in
       switch result {
-      case .failure(let error): completion(.failure(error))
+      case .failure(let error):
+        O11A1Trace.mark("danmaku", "api fail cid=\(cid) \(error.localizedDescription)")
+        completion(.failure(error))
       case .success(let json):
         let rows = (json["items"] as? [[String: Any]]) ?? []
         let items = rows.map { row -> DanmakuItem in

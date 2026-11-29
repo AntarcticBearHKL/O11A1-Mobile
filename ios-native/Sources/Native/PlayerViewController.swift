@@ -763,7 +763,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     } else {
       loadQuality(ThemeManager.shared.quality)
     }
-    if item.roomId == 0, item.cid > 0 {
+    if item.roomId == 0 {
+      danmakuOverlay.isHidden = false
       danmakuOverlay.load(cid: item.cid)
     } else {
       danmakuOverlay.isHidden = true
@@ -1742,6 +1743,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           )
           if self.userPaused { self.engine.pause() }
         }
+        self.adoptPlaybackCid(source.cid)
       case .failure(let error):
         O11A1Trace.mark(
           "player",
@@ -2052,6 +2054,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     guard let followed = followed else { return }
     following = followed
     updateFollowButton()
+  }
+
+  private func adoptPlaybackCid(_ cid: Int64) {
+    guard item.roomId == 0, cid > 0 else { return }
+    if item.cid != cid {
+      O11A1Trace.mark(
+        "player", "cid \(item.cid) -> \(cid) bvid=\(item.bvid)")
+      item.cid = cid
+    }
+    danmakuOverlay.isHidden = false
+    danmakuOverlay.load(cid: cid)
   }
 
   @objc private func toggleDanmaku() {
@@ -2406,6 +2419,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     userPaused = false
     lastAppliedPlaying = false
     engine.stop()
+    danmakuOverlay.isHidden = false
     danmakuOverlay.load(cid: page.cid)
     contentController?.setCurrentPage(page)
     loadQuality(currentQuality)
@@ -2458,9 +2472,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     wheel.durationSeconds = 0
     liveChat.isHidden = true
     danmakuOverlay.isHidden = value.roomId > 0
-    if value.roomId == 0, value.cid > 0 {
+    if value.roomId == 0 {
       danmakuOverlay.load(cid: value.cid)
     }
+    O11A1Trace.mark(
+      "player", "replace bvid=\(value.bvid) cid=\(value.cid) room=\(value.roomId)")
     currentQuality = ThemeManager.shared.quality
     contentController?.update(
       item: value,

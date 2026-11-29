@@ -76,6 +76,11 @@ final class DanmakuView extends FrameLayout {
         this.cid = cid;
         loadToken += 1;
         loaded = false;
+        items.clear();
+        reset();
+        removeCallbacks(ticker);
+        ticking = false;
+        android.util.Log.i("O11A1", "danmaku load cid=" + cid + " token=" + loadToken);
         if (cid <= 0) return;
         loadAttempt(cid, loadToken, 0);
     }
@@ -108,10 +113,12 @@ final class DanmakuView extends FrameLayout {
                     }
                 }
                 if (count == 0 && attempt < 3) {
+                    android.util.Log.i("O11A1", "danmaku cid=" + targetCid + " empty attempt=" + attempt);
                     postDelayed(() -> loadAttempt(targetCid, token, attempt + 1),
                         500L * (attempt + 1));
                     return;
                 }
+                android.util.Log.i("O11A1", "danmaku cid=" + targetCid + " items=" + count);
                 loaded = true;
                 reset();
                 startTicker();

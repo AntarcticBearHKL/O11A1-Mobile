@@ -927,6 +927,9 @@ final class O11A1BiliClient {
       return o11a1Error("danmaku unavailable")
     }
     var data = result.0
+    O11A1Trace.mark(
+      "danmaku",
+      "http cid=\(cid) status=\(result.1.statusCode) enc=\(result.1.value(forHTTPHeaderField: "Content-Encoding") ?? "-") bytes=\(data.count)")
     if let encoding = result.1.value(forHTTPHeaderField: "Content-Encoding")?.lowercased(),
        encoding.contains("deflate"),
        !data.starts(with: Data("<?xml".utf8)),
@@ -934,6 +937,9 @@ final class O11A1BiliClient {
       data = inflated
     }
     guard let xml = String(data: data, encoding: .utf8), !xml.isEmpty else {
+      O11A1Trace.mark(
+        "danmaku",
+        "decode FAIL cid=\(cid) bytes=\(data.count) head=\(data.prefix(24).map { String(format: "%02x", $0) }.joined())")
       return o11a1Error("danmaku decode")
     }
     guard let regex = try? NSRegularExpression(
@@ -961,6 +967,9 @@ final class O11A1BiliClient {
       let message = o11a1DecodeEntities(plain)
       items.append(["t": time, "mode": mode, "color": color, "text": message])
     }
+    O11A1Trace.mark(
+      "danmaku",
+      "parsed cid=\(cid) xml=\(xml.count) matches=\(matches.count) items=\(items.count)")
     return o11a1Data(["ok": true, "items": items])
   }
 

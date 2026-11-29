@@ -544,7 +544,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             quality.setText("LIVE");
             startLiveChat();
         }
-        if (!live && item.cid > 0) danmaku.load(item.cid);
+        if (!live) danmaku.load(item.cid);
         if (item.mid > 0) {
             refreshFollow();
             FollowStore.addListener(this);
@@ -676,6 +676,15 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                     item.owner = value.optString("owner");
                 }
                 if (url.isEmpty()) return;
+                if (!liveRoom) {
+                    long playbackCid = value.optLong("cid", 0);
+                    if (playbackCid > 0 && playbackCid != item.cid) {
+                        android.util.Log.i("O11A1", "danmaku cid " + item.cid + " -> " + playbackCid
+                            + " bvid=" + item.bvid);
+                        item.cid = playbackCid;
+                    }
+                    danmaku.load(item.cid);
+                }
                 long startMs = initialStartMs;
                 if (started && engine.player().getDuration() > 0) {
                     startMs = engine.player().getCurrentPosition();
