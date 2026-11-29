@@ -1,42 +1,68 @@
 import UIKit
 
 final class VideoLoadingView: UIView {
+  private let blur = UIVisualEffectView(
+    effect: UIBlurEffect(style: .systemUltraThinMaterial))
   private let spinner = UIActivityIndicatorView(style: .medium)
   private let label = UILabel()
   private var pendingShow: DispatchWorkItem?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    backgroundColor = UIColor.black.withAlphaComponent(0.62)
-    layer.cornerRadius = 17
+    backgroundColor = .clear
+    layer.cornerRadius = 8
     layer.cornerCurve = .continuous
+    layer.borderWidth = 0.5
     clipsToBounds = true
     isHidden = true
     isUserInteractionEnabled = false
 
-    spinner.color = .white
-    spinner.hidesWhenStopped = true
-    label.font = UIFont.systemFont(ofSize: 11.5, weight: .medium)
-    label.textColor = .white
+    blur.isUserInteractionEnabled = false
+    addSubview(blur)
+
+    label.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
     label.numberOfLines = 1
 
     let row = UIStackView(arrangedSubviews: [spinner, label])
     row.axis = .horizontal
     row.alignment = .center
-    row.spacing = 6
+    row.spacing = 7
     addSubview(row)
-    row.translatesAutoresizingMaskIntoConstraints = false
+
+    [blur, row].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
     NSLayoutConstraint.activate([
-      row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-      row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+      blur.leadingAnchor.constraint(equalTo: leadingAnchor),
+      blur.trailingAnchor.constraint(equalTo: trailingAnchor),
+      blur.topAnchor.constraint(equalTo: topAnchor),
+      blur.bottomAnchor.constraint(equalTo: bottomAnchor),
+      row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+      row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
       row.topAnchor.constraint(equalTo: topAnchor),
       row.bottomAnchor.constraint(equalTo: bottomAnchor),
-      heightAnchor.constraint(equalToConstant: 34),
+      heightAnchor.constraint(equalToConstant: 46),
     ])
+
+    spinner.color = NativeTheme.navBlue
+    spinner.hidesWhenStopped = true
+    label.textColor = NativeTheme.foreground
+    applyChrome()
   }
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    applyChrome()
+  }
+
+  private func applyChrome() {
+    blur.effect = UIBlurEffect(style: .systemUltraThinMaterial)
+    blur.contentView.backgroundColor = NativeTheme.glassWhite
+    layer.borderColor = NativeTheme.hairline.cgColor
+    spinner.color = NativeTheme.navBlue
+    label.textColor = NativeTheme.foreground
   }
 
   func apply(_ status: VideoLoadStatus) {
