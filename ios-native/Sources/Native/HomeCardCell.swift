@@ -180,8 +180,6 @@ final class HomeCardCell: UITableViewCell {
     title.textColor = NativeTheme.foreground
     title.numberOfLines = 2
     title.lineBreakMode = .byTruncatingTail
-    copyView.addSubview(title)
-    title.translatesAutoresizingMaskIntoConstraints = false
 
     owner.font = UIFont.systemFont(ofSize: 11, weight: .medium)
     owner.textColor = NativeTheme.secondary
@@ -216,8 +214,15 @@ final class HomeCardCell: UITableViewCell {
     metaStack.addArrangedSubview(play)
     metaStack.addArrangedSubview(dot)
     metaStack.addArrangedSubview(time)
-    copyView.addSubview(metaStack)
-    metaStack.translatesAutoresizingMaskIntoConstraints = false
+
+    // Center the title/meta block when the title is only one line; a two-line
+    // title naturally fills the same 98pt card area.
+    let copyStack = UIStackView(arrangedSubviews: [title, metaStack])
+    copyStack.axis = .vertical
+    copyStack.alignment = .fill
+    copyStack.spacing = 5
+    copyView.addSubview(copyStack)
+    copyStack.translatesAutoresizingMaskIntoConstraints = false
 
     NSLayoutConstraint.activate([
       media.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
@@ -279,13 +284,11 @@ final class HomeCardCell: UITableViewCell {
       avatarButton.topAnchor.constraint(equalTo: avatar.topAnchor),
       avatarButton.bottomAnchor.constraint(equalTo: avatar.bottomAnchor),
 
-      title.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: 14),
-      title.trailingAnchor.constraint(equalTo: copyView.trailingAnchor, constant: -16),
-      title.topAnchor.constraint(equalTo: copyView.topAnchor, constant: 16),
-
-      metaStack.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-      metaStack.trailingAnchor.constraint(equalTo: title.trailingAnchor),
-      metaStack.bottomAnchor.constraint(equalTo: copyView.bottomAnchor, constant: -16),
+      copyStack.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: 14),
+      copyStack.trailingAnchor.constraint(equalTo: copyView.trailingAnchor, constant: -16),
+      copyStack.centerYAnchor.constraint(equalTo: copyView.centerYAnchor),
+      copyStack.topAnchor.constraint(greaterThanOrEqualTo: copyView.topAnchor, constant: 12),
+      copyStack.bottomAnchor.constraint(lessThanOrEqualTo: copyView.bottomAnchor, constant: -12),
     ])
     progressWidth = progressFill.widthAnchor.constraint(equalToConstant: 0)
     progressWidth?.isActive = true

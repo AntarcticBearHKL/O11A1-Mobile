@@ -111,7 +111,7 @@ final class HomeCardView extends LinearLayout {
         LinearLayout copy = new LinearLayout(context);
         copy.setOrientation(HORIZONTAL);
         copy.setGravity(Gravity.CENTER_VERTICAL);
-        copy.setPadding(NativeTheme.dp(context, 16), NativeTheme.dp(context, 13),
+        copy.setPadding(NativeTheme.dp(context, 16), NativeTheme.dp(context, 16),
             NativeTheme.dp(context, 16), NativeTheme.dp(context, 16));
         GradientDrawable copyBg = new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -124,7 +124,8 @@ final class HomeCardView extends LinearLayout {
             NativeTheme.isDark(context) ? 0x12FFFFFF : 0x75FFFFFF);
         copy.setBackground(copyBg);
         copy.setElevation(NativeTheme.dp(context, 3));
-        addView(copy, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        addView(copy, new LayoutParams(LayoutParams.MATCH_PARENT,
+            NativeTheme.dp(context, 98)));
 
         avatar = new ImageView(context);
         avatar.setBackgroundColor(0xFFF0F0F2);
