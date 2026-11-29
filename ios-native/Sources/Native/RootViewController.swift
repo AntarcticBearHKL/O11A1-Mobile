@@ -11,6 +11,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private var player: PlayerViewController?
   private var upProfile: UpProfileViewController?
   private var profileCoveredByPlayer = false
+  private var resumePlayerAfterProfile = false
   private var feed: FeedViewController?
   private var following: VideoListViewController?
   private var dynamic: DynamicViewController?
@@ -419,7 +420,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       self?.closePlayer()
     }
     controller.onProfile = { [weak self] mid in
-      self?.openProfile(mid)
+      self?.openProfile(mid, pausePlayer: true)
     }
     controller.onMinimize = { [weak self] in
       self?.playerDidMinimize()
@@ -575,8 +576,14 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
   }
 
-  private func openProfile(_ mid: Int64) {
+  private func openProfile(_ mid: Int64, pausePlayer: Bool = false) {
     guard mid > 0, upProfile == nil else { return }
+    if pausePlayer, let player = player,
+       !player.isMiniWindow, !player.isSystemPip {
+      resumePlayerAfterProfile = player.pauseForProfile()
+    } else {
+      resumePlayerAfterProfile = false
+    }
     let page = UpProfileViewController(mid: mid)
     page.onClose = { [weak self] in self?.closeProfile() }
     page.onCloseDirection = { [weak self] direction in
@@ -614,7 +621,13 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     } completion: { _ in
       page.view.removeFromSuperview()
       page.removeFromParent()
-      if self.player == nil {
+      let shouldResume = self.resumePlayerAfterProfile
+      self.resumePlayerAfterProfile = false
+      if let player = self.player {
+        if shouldResume {
+          player.resumeAfterProfile()
+        }
+      } else {
         self.feed?.resumePreviewAfterProfile()
       }
     }

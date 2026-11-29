@@ -2869,6 +2869,28 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     onProfile?(item.mid)
   }
 
+  /// Pause before covering the player with the UP page. Returns true only when
+  /// playback should continue after that page is dismissed. A video that was
+  /// already paused by the viewer stays paused.
+  @discardableResult
+  func pauseForProfile() -> Bool {
+    guard !closing, !isMiniWindow, !isSystemPip else { return false }
+    let duration = engine.duration
+    let atEnd = duration > 0 && engine.currentTime >= duration - 1
+    let shouldResume = !userPaused && !atEnd
+    userPaused = true
+    engine.pause()
+    applyPlaying(false)
+    return shouldResume
+  }
+
+  func resumeAfterProfile() {
+    guard !closing, !isMiniWindow, !isSystemPip else { return }
+    userPaused = false
+    engine.play()
+    applyPlaying(true)
+  }
+
   @objc private func openComments() {
     let comments = CommentsViewController(aid: item.aid)
     comments.modalPresentationStyle = .pageSheet
