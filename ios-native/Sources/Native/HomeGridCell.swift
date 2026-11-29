@@ -82,8 +82,8 @@ final class MiniVideoCardView: UIView {
     addSubview(info)
     info.translatesAutoresizingMaskIntoConstraints = false
 
-    title.font = UIFont.systemFont(ofSize: 14, weight: .regular)
-    title.textColor = NativeTheme.foreground
+    title.font = UIFont.systemFont(ofSize: 14, weight: .light)
+    title.textColor = NativeTheme.foreground.withAlphaComponent(0.72)
     title.numberOfLines = 2
     title.lineBreakMode = .byTruncatingTail
     title.heightAnchor.constraint(equalToConstant: 36).isActive = true
@@ -210,8 +210,8 @@ final class MiniVideoCardView: UIView {
     title.attributedText = NSAttributedString(
       string: item.title + "\n",
       attributes: [
-        .font: UIFont.systemFont(ofSize: 14, weight: .regular),
-        .foregroundColor: NativeTheme.foreground,
+        .font: UIFont.systemFont(ofSize: 14, weight: .light),
+        .foregroundColor: NativeTheme.foreground.withAlphaComponent(0.72),
         .paragraphStyle: paragraph,
       ])
     let season = item.seasonId > 0 || item.kind == "season"
