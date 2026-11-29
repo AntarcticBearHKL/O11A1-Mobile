@@ -41,6 +41,7 @@ final class DanmakuView extends FrameLayout {
     private final List<Item> items = new ArrayList<>();
     private final List<Active> active = new ArrayList<>();
     private long cid = 0;
+    private long loadingCid = 0;
     private long positionMs = 0;
     private long lastPositionMs = 0;
     private int spawnIndex = 0;
@@ -73,7 +74,21 @@ final class DanmakuView extends FrameLayout {
     }
 
     void load(long cid) {
+        if (cid <= 0) {
+            this.cid = 0;
+            loadingCid = 0;
+            loadToken += 1;
+            loaded = false;
+            items.clear();
+            reset();
+            removeCallbacks(ticker);
+            ticking = false;
+            android.util.Log.i("O11A1", "danmaku cleared");
+            return;
+        }
+        if (cid == this.cid && (loaded || loadingCid == cid)) return;
         this.cid = cid;
+        loadingCid = cid;
         loadToken += 1;
         loaded = false;
         items.clear();
@@ -81,7 +96,6 @@ final class DanmakuView extends FrameLayout {
         removeCallbacks(ticker);
         ticking = false;
         android.util.Log.i("O11A1", "danmaku load cid=" + cid + " token=" + loadToken);
-        if (cid <= 0) return;
         loadAttempt(cid, loadToken, 0);
     }
 
@@ -120,6 +134,7 @@ final class DanmakuView extends FrameLayout {
                 }
                 android.util.Log.i("O11A1", "danmaku cid=" + targetCid + " items=" + count);
                 loaded = true;
+                loadingCid = 0;
                 reset();
                 startTicker();
             });
