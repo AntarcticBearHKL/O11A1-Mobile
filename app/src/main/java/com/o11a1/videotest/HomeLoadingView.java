@@ -10,15 +10,18 @@ import android.graphics.RectF;
 import android.view.Gravity;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 
 /**
  * Flat line-drawn Bilibili splash used while the very first home feed page is
- * loading. The TV outline draws itself and the play glyph follows.
+ * loading. The TV outline draws itself, then the solid play glyph pops in as
+ * one piece.
  */
 final class HomeLoadingView extends FrameLayout {
     private final LineView lineView;
     private ValueAnimator drawAnimator;
+    private ValueAnimator playAnimator;
     private boolean finishing = false;
 
     HomeLoadingView(Context context) {
@@ -37,6 +40,14 @@ final class HomeLoadingView extends FrameLayout {
         drawAnimator.addUpdateListener(value ->
             lineView.setDrawProgress((float) value.getAnimatedValue()));
         drawAnimator.start();
+
+        playAnimator = ValueAnimator.ofFloat(0f, 1f);
+        playAnimator.setStartDelay(560);
+        playAnimator.setDuration(340);
+        playAnimator.setInterpolator(new OvershootInterpolator(1.6f));
+        playAnimator.addUpdateListener(value ->
+            lineView.setPlayProgress((float) value.getAnimatedValue()));
+        playAnimator.start();
     }
 
     void finish(Runnable completion) {
@@ -51,6 +62,10 @@ final class HomeLoadingView extends FrameLayout {
             drawAnimator.cancel();
             drawAnimator = null;
         }
+        if (playAnimator != null) {
+            playAnimator.cancel();
+            playAnimator = null;
+        }
     }
 
     private final class LineView extends View {
@@ -62,8 +77,11 @@ final class HomeLoadingView extends FrameLayout {
         private final Path segment = new Path();
         private PathMeasure bodyMeasure;
         private PathMeasure antennaMeasure;
-        private PathMeasure playMeasure;
         private float draw = 0f;
+        private float playScale = 0.55f;
+        private float playAlpha = 0f;
+        private float playCenterX = 0f;
+        private float playCenterY = 0f;
 
         LineView(Context context) {
             super(context);
@@ -79,6 +97,12 @@ final class HomeLoadingView extends FrameLayout {
 
         void setDrawProgress(float value) {
             draw = Math.max(0f, Math.min(1f, value));
+            invalidate();
+        }
+
+        void setPlayProgress(float value) {
+            playScale = 0.55f + 0.45f * value;
+            playAlpha = Math.max(0f, Math.min(1f, value * 3f));
             invalidate();
         }
 
@@ -108,7 +132,8 @@ final class HomeLoadingView extends FrameLayout {
             play.lineTo(cx - dp(8), tv.centerY() + dp(10));
             play.lineTo(cx + dp(11), tv.centerY());
             play.close();
-            playMeasure = new PathMeasure(play, false);
+            playCenterX = cx + dp(1.5f);
+            playCenterY = tv.centerY();
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -120,16 +145,17 @@ final class HomeLoadingView extends FrameLayout {
             // Antennae follow a little later.
             drawPart(canvas, antennaMeasure,
                 Math.max(0f, Math.min(1f, (draw - 0.22f) / 0.45f)), stroke);
-            // Play glyph, solid Bilibili blue, filling in as it draws.
-            float playProgress = Math.max(0f, Math.min(1f, (draw - 0.55f) / 0.4f));
-            Paint playPaint = new Paint(stroke);
-            playPaint.setColor(0xFF00AEEC);
-            playPaint.setStrokeWidth(dp(3f));
-            if (playProgress > 0f) {
-                playFill.setAlpha((int) (255 * playProgress));
+
+            // Solid play glyph pops in as one piece, no outline drawing.
+            if (playAlpha > 0f) {
+                playFill.setAlpha((int) (255 * playAlpha));
+                canvas.save();
+                canvas.translate(playCenterX, playCenterY);
+                canvas.scale(playScale, playScale);
+                canvas.translate(-playCenterX, -playCenterY);
                 canvas.drawPath(play, playFill);
+                canvas.restore();
             }
-            drawPart(canvas, playMeasure, playProgress, playPaint);
         }
 
         private void drawPart(Canvas canvas, PathMeasure measure, float progress, Paint paint) {

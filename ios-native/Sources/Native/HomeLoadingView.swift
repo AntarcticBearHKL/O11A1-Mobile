@@ -1,8 +1,8 @@
 import UIKit
 
 /// Flat, minimal line-drawing splash shown until the first home feed page is
-/// ready. The Bilibili television outline draws itself in pink and the play
-/// glyph follows in blue.
+/// ready. The Bilibili television outline draws itself in pink, then the solid
+/// blue play glyph pops in as one piece.
 final class HomeLoadingView: UIView {
   private let bodyLayer = CAShapeLayer()
   private let antennaLayer = CAShapeLayer()
@@ -29,8 +29,9 @@ final class HomeLoadingView: UIView {
     bodyLayer.lineWidth = 6
     antennaLayer.strokeColor = NativeTheme.accent.cgColor
     antennaLayer.lineWidth = 6
-    playLayer.strokeColor = UIColor(red: 0, green: 0.682, blue: 0.937, alpha: 1).cgColor
-    playLayer.lineWidth = 3
+    playLayer.fillColor = UIColor(red: 0, green: 0.682, blue: 0.937, alpha: 1).cgColor
+    playLayer.lineWidth = 0
+    playLayer.opacity = 0
   }
 
   required init?(coder: NSCoder) {
@@ -100,12 +101,14 @@ final class HomeLoadingView: UIView {
     antennaLayer.frame = bounds
     antennaLayer.path = antennas.cgPath
 
+    let playRect = CGRect(
+      x: cx - 8, y: tv.midY - 10, width: 19, height: 20)
     let play = UIBezierPath()
-    play.move(to: CGPoint(x: cx - 8, y: tv.midY - 10))
-    play.addLine(to: CGPoint(x: cx - 8, y: tv.midY + 10))
-    play.addLine(to: CGPoint(x: cx + 11, y: tv.midY))
+    play.move(to: CGPoint(x: 0, y: 0))
+    play.addLine(to: CGPoint(x: 0, y: playRect.height))
+    play.addLine(to: CGPoint(x: playRect.width, y: playRect.height / 2))
     play.close()
-    playLayer.frame = bounds
+    playLayer.frame = playRect
     playLayer.path = play.cgPath
   }
 
@@ -113,7 +116,6 @@ final class HomeLoadingView: UIView {
     guard !finishing else { return }
     bodyLayer.strokeEnd = 1
     antennaLayer.strokeEnd = 1
-    playLayer.strokeEnd = 1
 
     let body = CABasicAnimation(keyPath: "strokeEnd")
     body.fromValue = 0
@@ -130,21 +132,28 @@ final class HomeLoadingView: UIView {
     antennas.fillMode = .backwards
     antennaLayer.add(antennas, forKey: "draw")
 
-    let play = CABasicAnimation(keyPath: "strokeEnd")
-    play.fromValue = 0
-    play.toValue = 1
-    play.duration = 0.42
-    play.beginTime = CACurrentMediaTime() + 0.54
-    play.fillMode = .backwards
-    playLayer.add(play, forKey: "draw")
+    // The solid play glyph arrives as a whole: a quick spring pop with a
+    // short fade, no outline drawing.
+    let popStart = CACurrentMediaTime() + 0.56
+    let pop = CASpringAnimation(keyPath: "transform.scale")
+    pop.fromValue = 0.55
+    pop.toValue = 1
+    pop.mass = 1
+    pop.stiffness = 300
+    pop.damping = 20
+    pop.initialVelocity = 0
+    pop.duration = pop.settlingDuration
+    pop.beginTime = popStart
+    pop.fillMode = .backwards
+    playLayer.add(pop, forKey: "pop")
 
-    let playFill = CABasicAnimation(keyPath: "fillColor")
-    playFill.fromValue = UIColor.clear.cgColor
-    playFill.toValue = UIColor(red: 0, green: 0.682, blue: 0.937, alpha: 1).cgColor
-    playFill.duration = 0.42
-    playFill.beginTime = CACurrentMediaTime() + 0.54
-    playFill.fillMode = .backwards
-    playLayer.fillColor = UIColor(red: 0, green: 0.682, blue: 0.937, alpha: 1).cgColor
-    playLayer.add(playFill, forKey: "fill")
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = 0
+    fade.toValue = 1
+    fade.duration = 0.16
+    fade.beginTime = popStart
+    fade.fillMode = .backwards
+    playLayer.opacity = 1
+    playLayer.add(fade, forKey: "fade")
   }
 }
