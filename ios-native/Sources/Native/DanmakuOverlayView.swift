@@ -17,6 +17,7 @@ final class DanmakuOverlayView: UIView {
   private var laneLayoutStep = 1
   private var nextSpawnAt: CFTimeInterval = 0
   private var pumpTimer: Timer?
+  private var loggedSpawn = false
 
   private let laneGap: CGFloat = 18
   private let spawnInterval: CFTimeInterval = 0.075
@@ -73,6 +74,7 @@ final class DanmakuOverlayView: UIView {
       // Never let the previous video's comments run on top of the new one.
       items.removeAll()
       loadedCid = 0
+      loggedSpawn = false
       resetPlayback(clearLabels: true)
     }
     O11A1Trace.mark(
@@ -281,6 +283,11 @@ final class DanmakuOverlayView: UIView {
     label.frame = CGRect(x: startX, y: y,
                          width: label.bounds.width, height: label.bounds.height)
     addSubview(label)
+    if !loggedSpawn {
+      loggedSpawn = true
+      O11A1Trace.mark(
+        "danmaku", "spawn first cid=\(cid) at=\(String(format: "%.1f", item.time))")
+    }
 
     let pointsPerSecond = 105.0 * layout.speedFactor
     let distance = startX - endX

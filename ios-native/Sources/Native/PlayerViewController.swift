@@ -764,7 +764,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       loadQuality(ThemeManager.shared.quality)
     }
     if item.roomId == 0 {
-      danmakuOverlay.isHidden = false
+      danmakuOverlay.isHidden = !danmakuOverlay.enabled
       danmakuOverlay.load(cid: item.cid)
     } else {
       danmakuOverlay.isHidden = true
@@ -2063,7 +2063,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         "player", "cid \(item.cid) -> \(cid) bvid=\(item.bvid)")
       item.cid = cid
     }
-    danmakuOverlay.isHidden = false
+    danmakuOverlay.isHidden = !danmakuOverlay.enabled
     danmakuOverlay.load(cid: cid)
   }
 
@@ -2419,7 +2419,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     userPaused = false
     lastAppliedPlaying = false
     engine.stop()
-    danmakuOverlay.isHidden = false
+    danmakuOverlay.isHidden = !danmakuOverlay.enabled
     danmakuOverlay.load(cid: page.cid)
     contentController?.setCurrentPage(page)
     loadQuality(currentQuality)
@@ -2471,7 +2471,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     grid.progress = 0
     wheel.durationSeconds = 0
     liveChat.isHidden = true
-    danmakuOverlay.isHidden = value.roomId > 0
+    danmakuOverlay.isHidden = value.roomId > 0 || !danmakuOverlay.enabled
     if value.roomId == 0 {
       danmakuOverlay.load(cid: value.cid)
     }
