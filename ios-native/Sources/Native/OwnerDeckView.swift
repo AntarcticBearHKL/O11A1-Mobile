@@ -221,8 +221,8 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       }
       let order = (index - currentIndex + count) % count
       let depth = min(2, order)
-      let restScale = 1 - 0.032 * CGFloat(depth)
-      let restY = 5.0 * CGFloat(depth)
+      let restScale = 1 - 0.045 * CGFloat(depth)
+      let restY = 7.0 * CGFloat(depth)
       let scale = restScale + (1 - restScale) * spread
       let y = restY * (1 - spread)
       let rotation = index == currentIndex ? drag / width * 0.035 : 0
