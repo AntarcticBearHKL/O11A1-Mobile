@@ -18,6 +18,8 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
 
   private let head = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
   private let headMask = CAGradientLayer()
+  private let searchBackdrop = UIVisualEffectView(
+    effect: UIBlurEffect(style: .systemThinMaterial))
   private let fieldWrap = UIView()
   private let fieldBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let field = UITextField()
@@ -57,6 +59,15 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
                        UIColor.clear.cgColor]
     headMask.locations = [0, 0.5, 0.82]
     blur.layer.mask = headMask
+
+    searchBackdrop.layer.cornerRadius = 14
+    searchBackdrop.layer.cornerCurve = .continuous
+    searchBackdrop.layer.borderWidth = 0.5
+    searchBackdrop.clipsToBounds = true
+    searchBackdrop.isUserInteractionEnabled = false
+    view.addSubview(searchBackdrop)
+    searchBackdrop.translatesAutoresizingMaskIntoConstraints = false
+    applySearchGlass()
 
     fieldWrap.backgroundColor = .clear
     fieldWrap.layer.cornerRadius = 10
@@ -135,6 +146,11 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
       blur.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       blur.topAnchor.constraint(equalTo: view.topAnchor),
       blur.bottomAnchor.constraint(equalTo: fieldWrap.bottomAnchor, constant: 8),
+
+      searchBackdrop.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+      searchBackdrop.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+      searchBackdrop.topAnchor.constraint(equalTo: fieldWrap.topAnchor, constant: -6),
+      searchBackdrop.bottomAnchor.constraint(equalTo: fieldWrap.bottomAnchor, constant: 6),
 
       fieldWrap.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
       fieldWrap.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
@@ -255,7 +271,14 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     fieldWrap.layer.borderColor = UIColor.clear.cgColor
     fieldWrap.backgroundColor = .clear
     fieldBlur.contentView.backgroundColor = NativeTheme.inputGlass
+    applySearchGlass()
     updateTypeDock()
+  }
+
+  private func applySearchGlass() {
+    searchBackdrop.effect = UIBlurEffect(style: .systemThinMaterial)
+    searchBackdrop.contentView.backgroundColor = NativeTheme.glassWhite
+    searchBackdrop.layer.borderColor = NativeTheme.hairline.cgColor
   }
 
   private func loadHot() {
