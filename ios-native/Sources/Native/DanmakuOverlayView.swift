@@ -5,6 +5,9 @@ final class DanmakuOverlayView: UIView {
   private var index = 0
   private var lastTime: Double = -1
   private var cid: Int64 = 0
+  private var loadedCid: Int64 = 0
+  private var loadingCid: Int64 = 0
+  private var loadToken = 0
   private(set) var topInset: CGFloat = 76
   private(set) var enabled = true
 
@@ -49,23 +52,84 @@ final class DanmakuOverlayView: UIView {
   }
 
   func load(cid: Int64) {
+    guard cid > 0 else {
+      self.cid = cid
+      loadedCid = 0
+      loadingCid = 0
+      loadToken += 1
+      items.removeAll()
+      resetPlayback(clearLabels: true)
+      return
+    }
+    guard cid != self.cid || loadedCid != cid else { return }
+    guard loadingCid != cid else { return }
+    let previousCid = self.cid
     self.cid = cid
-    items.removeAll()
-    resetPlayback(clearLabels: true)
-    guard cid > 0 else { return }
+    loadingCid = cid
+    loadToken += 1
+    let token = loadToken
+    requestDanmaku(cid: cid, token: token, attempt: 0,
+                   clearOnSuccess: cid != previousCid)
+  }
+
+  private func requestDanmaku(cid: Int64, token: Int, attempt: Int,
+                              clearOnSuccess: Bool) {
     BiliAPI.shared.danmaku(cid: cid) { [weak self] result in
-      guard let self = self, self.cid == cid,
-            case .success(let values) = result else { return }
-      self.items = values.sorted { $0.time < $1.time }
-      self.index = 0
-      self.lastTime = -1
+      guard let self = self, self.loadToken == token, self.cid == cid else {
+        return
+      }
+      switch result {
+      case .success(let values):
+        let cleaned = values.filter {
+          $0.time.isFinite && $0.time >= 0 && !$0.text.isEmpty
+        }
+        if cleaned.isEmpty, attempt < 2 {
+          self.retryDanmaku(cid: cid, token: token, attempt: attempt + 1,
+                            clearOnSuccess: clearOnSuccess)
+          return
+        }
+        if clearOnSuccess {
+          self.subviews.forEach { $0.removeFromSuperview() }
+          self.laneFreeAt.removeAll()
+        }
+        self.items = cleaned.sorted { $0.time < $1.time }
+        self.index = 0
+        self.lastTime = -1
+        self.pending.removeAll()
+        self.nextSpawnAt = 0
+        self.stopPump()
+        self.loadedCid = cid
+        self.loadingCid = 0
+        if self.enabled { self.pump() }
+      case .failure:
+        guard attempt < 2 else {
+          self.loadingCid = 0
+          return
+        }
+        self.retryDanmaku(cid: cid, token: token, attempt: attempt + 1,
+                          clearOnSuccess: clearOnSuccess)
+      }
+    }
+  }
+
+  private func retryDanmaku(cid: Int64, token: Int, attempt: Int,
+                            clearOnSuccess: Bool) {
+    let delay = 0.6 * Double(attempt)
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+      guard let self = self, self.loadToken == token, self.cid == cid else {
+        return
+      }
+      self.requestDanmaku(cid: cid, token: token, attempt: attempt,
+                          clearOnSuccess: clearOnSuccess)
     }
   }
 
   func setTime(_ seconds: Double) {
-    guard enabled else { return }
-    if seconds + 1.2 < lastTime {
-      resetPlayback(clearLabels: true)
+    guard enabled, seconds.isFinite, seconds >= 0 else { return }
+    if lastTime.isFinite, lastTime >= 0, seconds + 1.2 < lastTime {
+      // Keep the labels that are already on screen; a transient backward time
+      // sample must not blank the whole overlay.
+      resetPlayback(clearLabels: false)
     }
     lastTime = seconds
     while index < items.count {
@@ -90,7 +154,25 @@ final class DanmakuOverlayView: UIView {
       nextSpawnAt = 0
       stopPump()
       subviews.forEach { $0.removeFromSuperview() }
+    } else {
+      alpha = 1
+      nextSpawnAt = 0
+      pump()
     }
+  }
+
+  /// Re-arm the overlay after returning from the background, mini-player or a
+  /// layout transition. It never clears time state, so danmaku resume exactly
+  /// where playback is.
+  func resume() {
+    guard enabled else { return }
+    isHidden = false
+    alpha = 1
+    if cid > 0, loadedCid != cid, loadingCid != cid {
+      load(cid: cid)
+      return
+    }
+    pump()
   }
 
   /// Changes the empty band above the first lane and carries any danmaku that
@@ -132,16 +214,17 @@ final class DanmakuOverlayView: UIView {
     }
     syncLaneCount(layout.lanes, laneHeight: layout.laneHeight,
                   step: layout.step)
+    pump()
   }
 
   private func resetPlayback(clearLabels: Bool) {
     index = 0
     lastTime = -1
     pending.removeAll()
-    laneFreeAt.removeAll()
     nextSpawnAt = 0
     stopPump()
     if clearLabels {
+      laneFreeAt.removeAll()
       subviews.forEach { $0.removeFromSuperview() }
     }
   }
@@ -231,8 +314,7 @@ final class DanmakuOverlayView: UIView {
     if laneHeight != laneLayoutHeight || step != laneLayoutStep {
       laneLayoutHeight = laneHeight
       laneLayoutStep = step
-      subviews.forEach { $0.removeFromSuperview() }
-      laneFreeAt = Array(repeating: 0, count: count)
+      laneFreeAt = Array(repeating: 0, count: max(1, count))
       return
     }
     if count > laneFreeAt.count {
@@ -267,11 +349,25 @@ final class DanmakuOverlayView: UIView {
       return
     }
     if now >= nextSpawnAt {
+      var spawned = false
       for position in pending.indices {
         if spawn(pending[position], now: now) {
           pending.remove(at: position)
           nextSpawnAt = now + spawnInterval
+          spawned = true
           break
+        }
+      }
+      if !spawned, subviews.isEmpty, !laneFreeAt.isEmpty {
+        // A background/layout transition can leave lane reservations without
+        // their labels. Recover instead of waiting forever for a free lane.
+        laneFreeAt = Array(repeating: 0, count: laneFreeAt.count)
+        for position in pending.indices {
+          if spawn(pending[position], now: now) {
+            pending.remove(at: position)
+            nextSpawnAt = now + spawnInterval
+            break
+          }
         }
       }
     }

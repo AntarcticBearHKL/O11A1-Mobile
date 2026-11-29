@@ -657,8 +657,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      guard let self = self, self.engine.isPipActive else { return }
-      self.engine.stopPipForRestore()
+      guard let self = self else { return }
+      if self.engine.isPipActive {
+        self.engine.stopPipForRestore()
+      }
+      if self.item.roomId == 0, !self.isMiniWindow {
+        self.danmakuOverlay.resume()
+        self.danmakuOverlay.setTime(self.engine.currentTime)
+      }
     }
     backgroundWatchObserver = NotificationCenter.default.addObserver(
       forName: UIApplication.didEnterBackgroundNotification,
@@ -769,6 +775,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     start()
+    if item.roomId == 0, !isMiniWindow {
+      danmakuOverlay.resume()
+    }
   }
 
   func start() {
@@ -878,6 +887,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     videoContainer.backgroundColor = .clear
     if playing {
       startProgressLink()
+      if item.roomId == 0, !isMiniWindow {
+        danmakuOverlay.resume()
+      }
     } else {
       stopProgressLink()
       progressTick()
@@ -947,6 +959,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     grid.progress = max(0, min(1, seconds / safeDuration))
     wheel.currentText = format(seconds)
     wheel.durationText = format(duration)
+    if item.roomId == 0 {
+      danmakuOverlay.setTime(seconds)
+    }
   }
 
   private func findVolumeSlider(in view: UIView) -> UISlider? {
@@ -1338,6 +1353,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     contentController?.view.isHidden = false
     danmakuOverlay.isHidden = item.roomId > 0
     danmakuOverlay.alpha = 1
+    if item.roomId == 0 {
+      danmakuOverlay.resume()
+      danmakuOverlay.setTime(engine.currentTime)
+    }
     playButton.isHidden = false
     playButton.alpha = engine.isPlaying ? 0 : 1
     miniDragProgress = 0
@@ -1403,6 +1422,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
     content.onDanmaku = { [weak self] on in
       self?.danmakuOverlay.setEnabled(on)
+      if on { self?.danmakuOverlay.setTime(self?.engine.currentTime ?? 0) }
       UserDefaults.standard.set(on, forKey: "danmaku_enabled")
       self?.danmakuToggle.alpha = on ? 1 : 0.45
     }
@@ -2020,6 +2040,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   @objc private func toggleDanmaku() {
     let enabled = !danmakuOverlay.enabled
     danmakuOverlay.setEnabled(enabled)
+    if enabled {
+      danmakuOverlay.setTime(engine.currentTime)
+    }
     UserDefaults.standard.set(enabled, forKey: "danmaku_enabled")
     danmakuToggle.alpha = enabled ? 1 : 0.45
   }
@@ -2505,6 +2528,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       label: "弹幕显示", detail: nil, isOn: danmakuOverlay.enabled) {
       [weak self] on in
       self?.danmakuOverlay.setEnabled(on)
+      if on { self?.danmakuOverlay.setTime(self?.engine.currentTime ?? 0) }
       UserDefaults.standard.set(on, forKey: "danmaku_enabled")
       self?.danmakuToggle.alpha = on ? 1 : 0.45
     })
