@@ -11,7 +11,6 @@ import android.graphics.RectF;
 import android.view.Gravity;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 
 /**
@@ -57,6 +56,7 @@ final class HomeLoadingView extends FrameLayout {
 
     private final class LineView extends View {
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint playFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint wordPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path body = new Path();
         private final Path antennae = new Path();
@@ -75,6 +75,9 @@ final class HomeLoadingView extends FrameLayout {
             stroke.setStrokeCap(Paint.Cap.ROUND);
             stroke.setStrokeJoin(Paint.Join.ROUND);
             stroke.setColor(NativeTheme.ACCENT);
+
+            playFill.setStyle(Paint.Style.FILL);
+            playFill.setColor(0xFF00AEEC);
 
             wordPaint.setAntiAlias(true);
             wordPaint.setTextAlign(Paint.Align.CENTER);
@@ -106,9 +109,9 @@ final class HomeLoadingView extends FrameLayout {
             bodyMeasure = new PathMeasure(body, false);
 
             antennae.reset();
-            antennae.moveTo(cx - dp(8), tv.top + 1);
+            antennae.moveTo(cx - dp(8), tv.top);
             antennae.lineTo(cx - dp(25), top + 1);
-            antennae.moveTo(cx + dp(8), tv.top + 1);
+            antennae.moveTo(cx + dp(8), tv.top);
             antennae.lineTo(cx + dp(25), top + 1);
             antennaMeasure = new PathMeasure(antennae, false);
 
@@ -133,11 +136,15 @@ final class HomeLoadingView extends FrameLayout {
             // Antennae follow a little later.
             drawPart(canvas, antennaMeasure,
                 Math.max(0f, Math.min(1f, (draw - 0.22f) / 0.45f)), stroke);
-            // Play glyph, in Bilibili blue.
+            // Play glyph, in Bilibili blue; fills in as the outline draws.
+            float playProgress = Math.max(0f, Math.min(1f, (draw - 0.55f) / 0.4f));
             Paint playPaint = new Paint(stroke);
             playPaint.setColor(0xFF00AEEC);
-            drawPart(canvas, playMeasure,
-                Math.max(0f, Math.min(1f, (draw - 0.55f) / 0.4f)), playPaint);
+            if (playProgress > 0f) {
+                playFill.setAlpha((int) (255 * playProgress));
+                canvas.drawPath(play, playFill);
+            }
+            drawPart(canvas, playMeasure, playProgress, playPaint);
 
             if (wordAlpha > 0f) {
                 canvas.drawText("bilibili", getWidth() / 2f, wordBaseline, wordPaint);

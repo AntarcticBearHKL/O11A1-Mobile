@@ -113,9 +113,9 @@ final class HomeLoadingView: UIView {
     bodyLayer.path = UIBezierPath(roundedRect: tv, cornerRadius: radius).cgPath
 
     let antennas = UIBezierPath()
-    antennas.move(to: CGPoint(x: cx - 8, y: tv.minY + 1))
+    antennas.move(to: CGPoint(x: cx - 8, y: tv.minY))
     antennas.addLine(to: CGPoint(x: cx - 25, y: top + 1))
-    antennas.move(to: CGPoint(x: cx + 8, y: tv.minY + 1))
+    antennas.move(to: CGPoint(x: cx + 8, y: tv.minY))
     antennas.addLine(to: CGPoint(x: cx + 25, y: top + 1))
     antennaLayer.frame = bounds
     antennaLayer.path = antennas.cgPath
@@ -160,6 +160,15 @@ final class HomeLoadingView: UIView {
     play.beginTime = CACurrentMediaTime() + 0.54
     play.fillMode = .backwards
     playLayer.add(play, forKey: "draw")
+
+    let playFill = CABasicAnimation(keyPath: "fillColor")
+    playFill.fromValue = UIColor.clear.cgColor
+    playFill.toValue = UIColor(red: 0, green: 0.682, blue: 0.937, alpha: 1).cgColor
+    playFill.duration = 0.42
+    playFill.beginTime = CACurrentMediaTime() + 0.54
+    playFill.fillMode = .backwards
+    playLayer.fillColor = UIColor(red: 0, green: 0.682, blue: 0.937, alpha: 1).cgColor
+    playLayer.add(playFill, forKey: "fill")
 
     wordmark.alpha = 0
     UIView.animate(
