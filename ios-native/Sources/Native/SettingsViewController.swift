@@ -44,7 +44,9 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   }
 
   @objc private func frictionlessChanged() {
-    table.reloadData()
+    DispatchQueue.main.async { [weak self] in
+      self?.table.reloadData()
+    }
   }
 
   @objc private func close() {

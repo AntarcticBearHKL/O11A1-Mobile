@@ -49,8 +49,9 @@ final class FeedViewController: UIViewController,
   private var frictionlessMonitoring = false
   private var frictionlessPending = false
   private var frictionlessLastTime: CFTimeInterval = 0
-  private var frictionlessLastOffset: CGFloat = 0
-  private var frictionlessSamples = 0
+  private var frictionlessWindowTime: CFTimeInterval = 0
+  private var frictionlessWindowOffset: CGFloat = 0
+  private var frictionlessWindows = 0
   private var frictionlessSpeed = FrictionlessSettings.cruiseSpeed
 
   private struct FeedAnchor {
@@ -895,10 +896,12 @@ final class FeedViewController: UIViewController,
           !frictionlessActive, !frictionlessMonitoring else { return }
     frictionlessMonitoring = true
     frictionlessPending = false
-    frictionlessSamples = 0
+    frictionlessWindows = 0
     frictionlessSpeed = FrictionlessSettings.cruiseSpeed
-    frictionlessLastTime = CACurrentMediaTime()
-    frictionlessLastOffset = scrollView.contentOffset.y
+    let now = CACurrentMediaTime()
+    frictionlessLastTime = now
+    frictionlessWindowTime = now
+    frictionlessWindowOffset = scrollView.contentOffset.y
     if previewCell != nil || previewEngine.player.currentItem != nil {
       unloadPreviewMedia()
     }
@@ -925,19 +928,21 @@ final class FeedViewController: UIViewController,
 
   private func frictionlessMonitorTick() {
     let now = CACurrentMediaTime()
-    let dt = now - frictionlessLastTime
-    guard dt > 0.001 else { return }
-    frictionlessLastTime = now
-    let offset = table.contentOffset.y
-    let delta = offset - frictionlessLastOffset
-    frictionlessLastOffset = offset
-    frictionlessSamples += 1
-    guard frictionlessSamples > 2 else { return }
+    let elapsed = now - frictionlessWindowTime
+    guard elapsed >= 0.04 else { return }
     guard table.isDecelerating else {
       stopFrictionlessScroll(restartPreview: true)
       return
     }
-    let speed = delta / CGFloat(dt)
+    let offset = table.contentOffset.y
+    let distance = offset - frictionlessWindowOffset
+    frictionlessWindowTime = now
+    frictionlessWindowOffset = offset
+    frictionlessWindows += 1
+    // Use a short averaging window instead of one frame so a display-link
+    // tick that lands between two scroll updates cannot look like zero speed.
+    guard frictionlessWindows > 1 else { return }
+    let speed = distance / CGFloat(elapsed)
     if speed <= frictionlessSpeed {
       lockFrictionlessScroll()
     }
@@ -986,7 +991,7 @@ final class FeedViewController: UIViewController,
     frictionlessActive = false
     frictionlessMonitoring = false
     frictionlessPending = false
-    frictionlessSamples = 0
+    frictionlessWindows = 0
     frictionlessLink?.invalidate()
     frictionlessLink = nil
     guard wasActive else { return }
