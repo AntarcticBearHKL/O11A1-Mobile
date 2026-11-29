@@ -1804,6 +1804,39 @@ final class O11A1BiliClient {
         "like": o11a1Int64(stat["like"])
       ]
     }
+    var ownerList: [[String: Any]] = []
+    if let owner = owner, o11a1Int64(owner["mid"]) > 0 {
+      ownerList.append([
+        "mid": o11a1Int64(owner["mid"]),
+        "name": o11a1StripHTML(o11a1String(owner["name"])),
+        "face": o11a1HTTPS(o11a1String(owner["face"])),
+        "role": ""
+      ])
+    }
+    if let staff = data["staff"] as? [[String: Any]] {
+      for member in staff {
+        let mid = o11a1Int64(member["mid"])
+        guard mid > 0 else { continue }
+        let name = o11a1StripHTML(o11a1String(member["name"]))
+        let face = o11a1HTTPS(o11a1String(member["face"]))
+        let role = o11a1String(member["title"])
+        if let index = ownerList.firstIndex(where: {
+          o11a1Int64($0["mid"]) == mid
+        }) {
+          if o11a1String(ownerList[index]["role"]).isEmpty, !role.isEmpty {
+            ownerList[index]["role"] = role
+          }
+          if o11a1String(ownerList[index]["face"]).isEmpty, !face.isEmpty {
+            ownerList[index]["face"] = face
+          }
+        } else {
+          ownerList.append([
+            "mid": mid, "name": name, "face": face, "role": role
+          ])
+        }
+      }
+    }
+    output["owners"] = ownerList
     output["pages"] = pages.enumerated().map { pair -> [String: Any] in
       let index = pair.offset
       let page = pair.element

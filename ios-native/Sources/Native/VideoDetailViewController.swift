@@ -37,24 +37,15 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   private let playLabel = UILabel()
   private let copyButton = UIButton(type: .system)
   private let timeLabel = UILabel()
-  private let avatar = UIImageView()
-  private let ownerName = UILabel()
-  private let ownerMeta = UILabel()
-  private let ownerHero = ProfileHeroBackground()
-  private let ownerRing = ProfileAvatarRing()
-  private let followButton = UIButton(type: .custom)
-  private var authorTap: UITapGestureRecognizer?
-  private var following = false
-  private var feedMid: Int64 = 0
-  private var followMid: Int64 = 0
-  private var latestVideos: [VideoItem] = []
-  private var popularRaw: [VideoItem] = []
-  private var latestSection: UIView?
-  private var popularSection: UIView?
-  private var latestStack: UIStackView?
-  private var popularStack: UIStackView?
-  private var latestScroll: UIScrollView?
-  private var popularScroll: UIScrollView?
+  private let ownerDeck = OwnerDeckView()
+  private var owners: [VideoOwner] = []
+  private var ownerFeedItems: [Int64: [VideoItem]] = [:]
+  private var requestedOwners = Set<Int64>()
+  private var pendingOwnerRequests = 0
+  private var requestedFollowStates = Set<Int64>()
+  private var recommendSection: UIView?
+  private var recommendStack: UIStackView?
+  private var recommendCaption = UILabel()
   private let likeValue = UILabel()
   private let favoriteValue = UILabel()
   private let coinValue = UILabel()
@@ -285,94 +276,14 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     }
     stack.addArrangedSubview(meta)
 
-    let author = UIView()
-    author.backgroundColor = .clear
-    author.layer.cornerRadius = NativeTheme.cornerRadius
-    author.layer.cornerCurve = .continuous
-    author.layer.shadowColor = UIColor.black.cgColor
-    author.layer.shadowOpacity = 0.12
-    author.layer.shadowRadius = 18
-    author.layer.shadowOffset = CGSize(width: 0, height: 8)
-    author.clipsToBounds = false
-    stack.addArrangedSubview(author)
-    author.heightAnchor.constraint(equalToConstant: 108).isActive = true
-
-    author.addSubview(ownerHero)
-    ownerHero.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      ownerHero.leadingAnchor.constraint(equalTo: author.leadingAnchor),
-      ownerHero.trailingAnchor.constraint(equalTo: author.trailingAnchor),
-      ownerHero.topAnchor.constraint(equalTo: author.topAnchor),
-      ownerHero.bottomAnchor.constraint(equalTo: author.bottomAnchor),
-    ])
-
-    ownerRing.isUserInteractionEnabled = false
-    author.addSubview(ownerRing)
-    ownerRing.translatesAutoresizingMaskIntoConstraints = false
-
-    avatar.contentMode = .scaleAspectFill
-    avatar.clipsToBounds = true
-    avatar.layer.cornerRadius = 27
-    avatar.layer.cornerCurve = .continuous
-    avatar.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.2)
-    ImageLoader.shared.load(item.ownerFace, into: avatar, placeholder: nil)
-    author.addSubview(avatar)
-    avatar.translatesAutoresizingMaskIntoConstraints = false
-
-    ownerName.text = item.owner
-    ownerName.font = UIFont.systemFont(ofSize: 18, weight: .bold)
-    ownerName.textColor = NativeTheme.foreground
-    ownerName.numberOfLines = 1
-    ownerName.lineBreakMode = .byTruncatingTail
-
-    ownerMeta.font = UIFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
-    ownerMeta.textColor = NativeTheme.secondary
-    ownerMeta.numberOfLines = 1
-    ownerMeta.lineBreakMode = .byTruncatingTail
-    ownerMeta.text = item.mid > 0 ? "UID \(item.mid)" : ""
-
-    let ownerInfo = UIStackView(arrangedSubviews: [ownerName, ownerMeta])
-    ownerInfo.axis = .vertical
-    ownerInfo.alignment = .leading
-    ownerInfo.spacing = 2
-    author.addSubview(ownerInfo)
-    ownerInfo.translatesAutoresizingMaskIntoConstraints = false
-
-    followButton.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
-    followButton.layer.cornerRadius = NativeTheme.cornerRadius
-    followButton.layer.cornerCurve = .continuous
-    followButton.layer.borderWidth = 0.5
-    followButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
-    followButton.addTarget(self, action: #selector(followTapped), for: .touchUpInside)
-    author.addSubview(followButton)
-    followButton.translatesAutoresizingMaskIntoConstraints = false
-    updateFollowButton()
-
-    let tap = UITapGestureRecognizer(target: self, action: #selector(authorTapped))
-    tap.delegate = self
-    author.addGestureRecognizer(tap)
-    authorTap = tap
-
-    NSLayoutConstraint.activate([
-      ownerRing.leadingAnchor.constraint(equalTo: author.leadingAnchor, constant: 16),
-      ownerRing.centerYAnchor.constraint(equalTo: author.centerYAnchor),
-      ownerRing.widthAnchor.constraint(equalToConstant: 60),
-      ownerRing.heightAnchor.constraint(equalToConstant: 60),
-
-      avatar.centerXAnchor.constraint(equalTo: ownerRing.centerXAnchor),
-      avatar.centerYAnchor.constraint(equalTo: ownerRing.centerYAnchor),
-      avatar.widthAnchor.constraint(equalToConstant: 54),
-      avatar.heightAnchor.constraint(equalToConstant: 54),
-
-      ownerInfo.leadingAnchor.constraint(equalTo: ownerRing.trailingAnchor, constant: 12),
-      ownerInfo.trailingAnchor.constraint(lessThanOrEqualTo: followButton.leadingAnchor,
-                                          constant: -10),
-      ownerInfo.centerYAnchor.constraint(equalTo: author.centerYAnchor),
-
-      followButton.trailingAnchor.constraint(equalTo: author.trailingAnchor, constant: -16),
-      followButton.centerYAnchor.constraint(equalTo: author.centerYAnchor),
-      followButton.heightAnchor.constraint(equalToConstant: 34),
-    ])
+    owners = resolvedOwners()
+    ownerDeck.onOpenProfile = { [weak self] mid in self?.onProfile?(mid) }
+    ownerDeck.onFollow = { [weak self] owner, next in
+      self?.follow(owner, on: next)
+    }
+    ownerDeck.setOwners(owners)
+    stack.addArrangedSubview(ownerDeck)
+    scroll.panGestureRecognizer.require(toFail: ownerDeck.deckPan)
 
     let actions = UIStackView()
     actions.axis = .horizontal
@@ -426,19 +337,12 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     ])
     setDescription(item.desc)
 
-    let latest = makeMiniSection(title: "最近发布")
-    latestSection = latest.container
-    latestStack = latest.stack
-    latestScroll = latest.scroll
-    latest.container.isHidden = true
-    stack.addArrangedSubview(latest.container)
-
-    let popular = makeMiniSection(title: "最多播放")
-    popularSection = popular.container
-    popularStack = popular.stack
-    popularScroll = popular.scroll
-    popular.container.isHidden = true
-    stack.addArrangedSubview(popular.container)
+    let recommend = makeRecommendSection()
+    recommendSection = recommend.container
+    recommendStack = recommend.stack
+    recommendCaption = recommend.caption
+    recommend.container.isHidden = true
+    stack.addArrangedSubview(recommend.container)
 
     qualityValue = initialQuality
     danmakuOn = initialDanmakuOn
@@ -477,39 +381,108 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       self, selector: #selector(followStateChanged(_:)),
       name: FollowStateStore.changed, object: nil)
     loadDetail()
-    if item.mid > 0 {
-      loadOwnerFeed(item.mid)
-      refreshFollowState(mid: item.mid)
+    loadOwnerData(owners)
+    refreshFollowStates()
+  }
+
+  private func resolvedOwners() -> [VideoOwner] {
+    if !item.owners.isEmpty {
+      return item.owners.filter { $0.mid > 0 || !$0.name.isEmpty }
+    }
+    if item.mid > 0 || !item.owner.isEmpty {
+      return [VideoOwner(mid: item.mid, name: item.owner, face: item.ownerFace)]
+    }
+    return []
+  }
+
+  private func applyOwners(_ newOwners: [VideoOwner]) {
+    let filtered = newOwners.filter { $0.mid > 0 || !$0.name.isEmpty }
+    guard !filtered.isEmpty else { return }
+    var merged = filtered
+    for index in merged.indices {
+      if let old = owners.first(where: { $0.mid == merged[index].mid }) {
+        if merged[index].name.isEmpty { merged[index].name = old.name }
+        if merged[index].face.isEmpty { merged[index].face = old.face }
+        if merged[index].role.isEmpty { merged[index].role = old.role }
+        if merged[index].follower == 0 { merged[index].follower = old.follower }
+      }
+    }
+    owners = merged
+    ownerDeck.setOwners(merged)
+    loadOwnerData(merged)
+    refreshFollowStates()
+  }
+
+  private func loadOwnerData(_ list: [VideoOwner]) {
+    var started = false
+    for owner in list where owner.mid > 0 {
+      guard !requestedOwners.contains(owner.mid) else { continue }
+      requestedOwners.insert(owner.mid)
+      pendingOwnerRequests += 1
+      started = true
+      BiliAPI.shared.upPage(mid: owner.mid, page: 1, order: "pubdate") {
+        [weak self] result in
+        guard let self = self else { return }
+        self.pendingOwnerRequests = max(0, self.pendingOwnerRequests - 1)
+        if case .success(let up) = result {
+          var updated = self.owners.first(where: { $0.mid == owner.mid })
+            ?? VideoOwner(mid: owner.mid, name: owner.name, face: owner.face)
+          if !up.name.isEmpty { updated.name = up.name }
+          if !up.face.isEmpty { updated.face = up.face }
+          if up.follower > 0 { updated.follower = up.follower }
+          self.ownerFeedItems[owner.mid] = up.items
+          self.ownerDeck.updateOwner(updated)
+          if let index = self.owners.firstIndex(where: { $0.mid == owner.mid }) {
+            self.owners[index] = updated
+          }
+        }
+        if self.pendingOwnerRequests == 0 {
+          self.renderRecommendations()
+        }
+      }
+    }
+    if !started, pendingOwnerRequests == 0 {
+      renderRecommendations()
     }
   }
 
-  private func refreshFollowState(mid: Int64) {
-    guard mid > 0 else { return }
-    followMid = mid
-    if let cached = FollowStateStore.cached(mid: mid) {
-      following = cached
-      updateFollowButton()
-    }
-    let token = FollowStateStore.beginRefresh(mid: mid)
-    BiliAPI.shared.followState(mid: mid) { [weak self] followed in
-      guard let self = self, let followed = followed,
-            self.followMid == mid else { return }
-      guard FollowStateStore.applyRemote(mid: mid, followed: followed,
-                                         token: token) else { return }
-      self.following = followed
-      self.updateFollowButton()
+  private func refreshFollowStates() {
+    for owner in owners where owner.mid > 0 {
+      guard !requestedFollowStates.contains(owner.mid) else { continue }
+      requestedFollowStates.insert(owner.mid)
+      if let cached = FollowStateStore.cached(mid: owner.mid) {
+        ownerDeck.setFollowState(mid: owner.mid, followed: cached)
+      }
+      let token = FollowStateStore.beginRefresh(mid: owner.mid)
+      BiliAPI.shared.followState(mid: owner.mid) { [weak self] followed in
+        guard let self = self, let followed = followed else { return }
+        guard FollowStateStore.applyRemote(mid: owner.mid, followed: followed,
+                                           token: token) else { return }
+        self.ownerDeck.setFollowState(mid: owner.mid, followed: followed)
+      }
     }
   }
 
   @objc private func followStateChanged(_ note: Notification) {
     let changedMid = (note.userInfo?["mid"] as? Int64)
       ?? (note.userInfo?["mid"] as? NSNumber)?.int64Value ?? 0
-    guard changedMid > 0, changedMid == followMid,
-          let raw = note.userInfo?["followed"] else { return }
+    guard changedMid > 0, let raw = note.userInfo?["followed"] else { return }
     let followed = (raw as? Bool) ?? ((raw as? NSNumber)?.boolValue)
     guard let followed = followed else { return }
-    following = followed
-    updateFollowButton()
+    ownerDeck.setFollowState(mid: changedMid, followed: followed)
+  }
+
+  private func follow(_ owner: VideoOwner, on: Bool) {
+    guard owner.mid > 0 else { return }
+    ownerDeck.setFollowBusy(mid: owner.mid, busy: true)
+    BiliAPI.shared.follow(mid: owner.mid, on: on) { [weak self] ok in
+      guard let self = self else { return }
+      self.ownerDeck.setFollowBusy(mid: owner.mid, busy: false)
+      guard ok else { return }
+      FollowStateStore.set(mid: owner.mid, followed: on)
+      self.ownerDeck.setFollowState(mid: owner.mid, followed: on)
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
   }
 
   override func viewDidLayoutSubviews() {
@@ -1059,15 +1032,15 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       let pic = o11a1HTTPS(o11a1String(json["pic"]))
       if !pic.isEmpty { ImageLoader.shared.load(pic, into: self.cover) }
       let owner = o11a1String(json["owner"])
-      if !owner.isEmpty { self.ownerName.text = owner }
       let face = o11a1HTTPS(o11a1String(json["ownerFace"]))
-      if !face.isEmpty { ImageLoader.shared.load(face, into: self.avatar, placeholder: nil) }
       self.detailMid = o11a1Int64(json["mid"])
-      if self.detailMid > 0 {
-        self.loadOwnerFeed(self.detailMid)
-        if self.followMid != self.detailMid {
-          self.refreshFollowState(mid: self.detailMid)
+      if let list = json["owners"] as? [[String: Any]] {
+        let parsed = list.map { VideoOwner(json: $0) }
+        if !parsed.isEmpty {
+          self.applyOwners(parsed)
         }
+      } else if self.owners.isEmpty, self.detailMid > 0 {
+        self.applyOwners([VideoOwner(mid: self.detailMid, name: owner, face: face)])
       }
       self.detailAid = o11a1Int64(json["aid"])
       self.detailBvid = o11a1String(json["bvid"])
@@ -1111,12 +1084,6 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     return formatter.string(from: date)
   }
 
-  @objc private func authorTapped() {
-    let mid = detailMid > 0 ? detailMid : item.mid
-    guard mid > 0 else { return }
-    onProfile?(mid)
-  }
-
   @objc private func copyBvid() {
     let bvid = detailBvid.isEmpty ? item.bvid : detailBvid
     guard !bvid.isEmpty else { return }
@@ -1144,139 +1111,105 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       ])
   }
 
-  private func makeMiniSection(
-    title: String
-  ) -> (container: UIView, scroll: UIScrollView, stack: UIStackView) {
+  private func makeRecommendSection()
+    -> (container: UIView, stack: UIStackView, caption: UILabel) {
     let container = UIStackView()
     container.axis = .vertical
     container.alignment = .fill
-    container.spacing = 8
+    container.spacing = 10
 
-    let header = UILabel()
-    header.text = title
-    header.font = UIFont.systemFont(ofSize: 13, weight: .bold)
-    header.textColor = NativeTheme.foreground
+    let title = UILabel()
+    title.text = "推荐视频"
+    title.font = UIFont.systemFont(ofSize: 13, weight: .bold)
+    title.textColor = NativeTheme.foreground
+
+    let caption = UILabel()
+    caption.font = NativeTheme.numberFont(10)
+    caption.textColor = NativeTheme.tertiary
+    caption.textAlignment = .right
+    caption.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    let spacer = UIView()
+    spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    let header = UIStackView(arrangedSubviews: [title, spacer, caption])
+    header.axis = .horizontal
+    header.alignment = .center
+    header.spacing = 8
     container.addArrangedSubview(header)
 
-    let scroll = UIScrollView()
-    scroll.showsHorizontalScrollIndicator = false
-    scroll.showsVerticalScrollIndicator = false
-    scroll.alwaysBounceHorizontal = true
-    scroll.clipsToBounds = true
-
-    let row = UIStackView()
-    row.axis = .horizontal
-    row.alignment = .top
-    row.spacing = 10
-    scroll.addSubview(row)
-    row.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      row.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
-      row.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
-      row.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-      row.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-      row.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
-      scroll.heightAnchor.constraint(equalToConstant: 146),
-    ])
-    container.addArrangedSubview(scroll)
-    return (container, scroll, row)
+    let rows = UIStackView()
+    rows.axis = .vertical
+    rows.alignment = .fill
+    rows.spacing = 0
+    container.addArrangedSubview(rows)
+    return (container, rows, caption)
   }
 
-  private func loadOwnerFeed(_ mid: Int64) {
-    guard mid > 0, feedMid == 0 else { return }
-    feedMid = mid
-    BiliAPI.shared.upPage(mid: mid, page: 1, order: "pubdate") { [weak self] result in
-      guard let self = self, case .success(let up) = result else { return }
-      self.applyOwner(up)
-      self.latestVideos = Array(up.items.prefix(5))
-      self.renderFeed()
-    }
-    BiliAPI.shared.spaceVideos(mid: mid, page: 1, order: "click") {
-      [weak self] result in
-      guard let self = self, case .success(let items) = result else { return }
-      self.popularRaw = items
-      self.renderFeed()
-    }
-  }
-
-  private func applyOwner(_ up: BiliAPI.UpProfilePage) {
-    if !up.name.isEmpty { ownerName.text = up.name }
-    if !up.face.isEmpty {
-      ImageLoader.shared.load(up.face, into: avatar, placeholder: nil)
-    }
-    let uid = feedMid > 0 ? feedMid : detailMid
-    if up.follower > 0, uid > 0 {
-      ownerMeta.text = "UID \(uid) · \(o11a1Count(up.follower)) 粉丝"
-    } else if uid > 0 {
-      ownerMeta.text = "UID \(uid)"
-    }
-  }
-
-  private func renderFeed() {
-    let latest = Array(latestVideos.prefix(5))
-    let latestKeys = Set(latest.map { $0.bvid })
-    let popular = Array(popularRaw.filter {
-      !$0.bvid.isEmpty && !latestKeys.contains($0.bvid)
-    }.prefix(5))
-    populateFeed(section: latestSection, stack: latestStack, items: latest)
-    populateFeed(section: popularSection, stack: popularStack, items: popular)
-  }
-
-  private func populateFeed(section: UIView?, stack: UIStackView?, items: [VideoItem]) {
-    guard let section = section, let stack = stack else { return }
-    for view in stack.arrangedSubviews {
-      stack.removeArrangedSubview(view)
+  private func renderRecommendations() {
+    guard let rows = recommendStack else { return }
+    let picked = pickRecommended()
+    for view in rows.arrangedSubviews {
+      rows.removeArrangedSubview(view)
       view.removeFromSuperview()
     }
-    for item in items {
-      let card = MiniUpVideoCard(item: item)
-      card.onTap = { [weak self] in self?.onOpenVideo?(item) }
-      card.translatesAutoresizingMaskIntoConstraints = false
-      stack.addArrangedSubview(card)
+    for video in picked {
+      let row = VideoRowView(horizontalInset: -4)
+      row.configureUp(video)
+      let button = UIButton(type: .custom)
+      button.backgroundColor = .clear
+      button.addAction(UIAction { [weak self] _ in
+        self?.onOpenVideo?(video)
+      }, for: .touchUpInside)
+      row.addSubview(button)
+      button.translatesAutoresizingMaskIntoConstraints = false
       NSLayoutConstraint.activate([
-        card.widthAnchor.constraint(equalToConstant: 150),
-        card.heightAnchor.constraint(equalToConstant: 146),
+        button.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+        button.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+        button.topAnchor.constraint(equalTo: row.topAnchor),
+        button.bottomAnchor.constraint(equalTo: row.bottomAnchor),
       ])
+      rows.addArrangedSubview(row)
     }
-    section.isHidden = items.isEmpty
+    recommendSection?.isHidden = picked.isEmpty
+    recommendCaption.text = owners.count > 1
+      ? "来自 \(owners.count) 位 UP 主" : "该 UP 主的视频"
   }
 
-  private func updateFollowButton() {
-    if following {
-      followButton.setTitle("已关注", for: .normal)
-      followButton.setTitleColor(NativeTheme.navBlue, for: .normal)
-      followButton.backgroundColor = NativeTheme.navBlue.withAlphaComponent(0.12)
-      followButton.layer.borderColor = NativeTheme.navBlue.withAlphaComponent(0.30).cgColor
-    } else {
-      followButton.setTitle("关注", for: .normal)
-      followButton.setTitleColor(NativeTheme.foreground, for: .normal)
-      followButton.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.06)
-      followButton.layer.borderColor = NativeTheme.hairline.cgColor
+  /// Round-robin over the owners so every collaborator can appear, then shuffle
+  /// the final five so the order still feels random.
+  private func pickRecommended() -> [VideoItem] {
+    var pools: [[VideoItem]] = []
+    for owner in owners {
+      guard let items = ownerFeedItems[owner.mid] else { continue }
+      let filtered = items.filter {
+        !$0.bvid.isEmpty && $0.bvid != item.bvid && $0.bvid != detailBvid
+      }
+      if !filtered.isEmpty {
+        pools.append(filtered.shuffled())
+      }
     }
-  }
+    guard !pools.isEmpty else { return [] }
 
-  @objc private func followTapped() {
-    let mid = followMid > 0 ? followMid : (feedMid > 0 ? feedMid : detailMid)
-    guard mid > 0, followButton.isEnabled else { return }
-    let next = !following
-    followButton.isEnabled = false
-    BiliAPI.shared.follow(mid: mid, on: next) { [weak self] ok in
-      guard let self = self else { return }
-      self.followButton.isEnabled = true
-      guard ok else { return }
-      FollowStateStore.set(mid: mid, followed: next)
-      self.following = next
-      self.updateFollowButton()
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    var selected: [VideoItem] = []
+    var seen = Set<String>()
+    var round = 0
+    while selected.count < 5 {
+      var progressed = false
+      for pool in pools {
+        guard round < pool.count else { continue }
+        progressed = true
+        let video = pool[round]
+        if seen.insert(video.bvid).inserted {
+          selected.append(video)
+          if selected.count == 5 { break }
+        }
+      }
+      if !progressed { break }
+      round += 1
     }
-  }
-
-  func containsHorizontalVideoFeed(_ touched: UIView?) -> Bool {
-    guard let touched = touched else { return false }
-    for scroll in [latestScroll, popularScroll].compactMap({ $0 }) {
-      if touched === scroll || touched.isDescendant(of: scroll) { return true }
-    }
-    return false
+    return selected.shuffled()
   }
 
   @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
@@ -1322,14 +1255,9 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                          shouldReceive touch: UITouch) -> Bool {
-    if gestureRecognizer === authorTap {
-      if let touched = touch.view,
-         touched === followButton || touched.isDescendant(of: followButton) {
-        return false
-      }
-    }
-    if gestureRecognizer === closeSwipePan,
-       containsHorizontalVideoFeed(touch.view) {
+    if (gestureRecognizer === closeSwipePan || gestureRecognizer === dismissPan),
+       let touched = touch.view,
+       touched === ownerDeck || touched.isDescendant(of: ownerDeck) {
       return false
     }
     if gestureRecognizer === pullDownPan {
@@ -1348,85 +1276,5 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     super.traitCollectionDidChange(previousTraitCollection)
     card.backgroundColor = NativeTheme.surface
     descLabel.textColor = NativeTheme.secondary
-    updateFollowButton()
-  }
-}
-
-private final class MiniUpVideoCard: UIControl {
-  private let cover = UIImageView()
-  private let duration = UILabel()
-  private let title = UILabel()
-  private let meta = UILabel()
-  var onTap: (() -> Void)?
-
-  init(item: VideoItem) {
-    super.init(frame: .zero)
-    backgroundColor = NativeTheme.background
-    layer.cornerRadius = NativeTheme.cornerRadius
-    layer.cornerCurve = .continuous
-    clipsToBounds = true
-
-    cover.contentMode = .scaleAspectFill
-    cover.clipsToBounds = true
-    cover.layer.cornerRadius = 10
-    cover.layer.cornerCurve = .continuous
-    cover.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.15)
-    ImageLoader.shared.load(item.pic, into: cover)
-    addSubview(cover)
-
-    duration.text = item.duration
-    duration.font = NativeTheme.numberFont(9)
-    duration.textColor = .white
-    duration.textAlignment = .center
-    duration.backgroundColor = UIColor.black.withAlphaComponent(0.72)
-    duration.layer.cornerRadius = 4
-    duration.clipsToBounds = true
-    addSubview(duration)
-
-    title.text = item.title
-    title.font = UIFont.systemFont(ofSize: 12.5, weight: .semibold)
-    title.textColor = NativeTheme.foreground
-    title.numberOfLines = 2
-    title.lineBreakMode = .byTruncatingTail
-    addSubview(title)
-
-    meta.text = (item.playText.isEmpty ? o11a1Count(item.play) : item.playText) + " 播放"
-    meta.font = NativeTheme.numberFont(9.5)
-    meta.textColor = NativeTheme.secondary
-    meta.numberOfLines = 1
-    addSubview(meta)
-
-    [cover, duration, title, meta].forEach {
-      $0.translatesAutoresizingMaskIntoConstraints = false
-    }
-    NSLayoutConstraint.activate([
-      cover.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-      cover.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-      cover.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-      cover.heightAnchor.constraint(equalToConstant: 78),
-
-      duration.trailingAnchor.constraint(equalTo: cover.trailingAnchor, constant: -4),
-      duration.bottomAnchor.constraint(equalTo: cover.bottomAnchor, constant: -4),
-      duration.heightAnchor.constraint(equalToConstant: 15),
-      duration.widthAnchor.constraint(greaterThanOrEqualToConstant: 32),
-
-      title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 9),
-      title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -9),
-      title.topAnchor.constraint(equalTo: cover.bottomAnchor, constant: 7),
-
-      meta.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-      meta.trailingAnchor.constraint(equalTo: title.trailingAnchor),
-      meta.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 3),
-    ])
-    title.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-    addTarget(self, action: #selector(tapped), for: .touchUpInside)
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) has not been implemented")
-  }
-
-  @objc private func tapped() {
-    onTap?()
   }
 }

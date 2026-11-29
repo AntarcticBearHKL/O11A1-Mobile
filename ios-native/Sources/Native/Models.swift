@@ -1,5 +1,32 @@
 import Foundation
 
+struct VideoOwner: Equatable {
+  var mid: Int64 = 0
+  var name = ""
+  var face = ""
+  var role = ""
+  var follower: Int64 = 0
+
+  init() {}
+
+  init(mid: Int64, name: String, face: String, role: String = "",
+       follower: Int64 = 0) {
+    self.mid = mid
+    self.name = name
+    self.face = face
+    self.role = role
+    self.follower = follower
+  }
+
+  init(json: [String: Any]) {
+    mid = o11a1Int64(json["mid"])
+    name = o11a1String(json["name"])
+    face = o11a1HTTPS(o11a1String(json["face"]))
+    role = o11a1String(json["role"])
+    follower = o11a1Int64(json["follower"])
+  }
+}
+
 struct VideoItem: Equatable {
   var bvid = ""
   var aid: Int64 = 0
@@ -9,6 +36,7 @@ struct VideoItem: Equatable {
   var pic = ""
   var owner = "UP 主"
   var ownerFace = ""
+  var owners: [VideoOwner] = []
   var duration = "00:00"
   var durationSec = 0
   var play: Int64 = 0
@@ -41,6 +69,9 @@ struct VideoItem: Equatable {
     pic = o11a1HTTPS(o11a1String(json["pic"]))
     owner = o11a1String(json["owner"])
     ownerFace = o11a1HTTPS(o11a1String(json["ownerFace"]))
+    if let list = json["owners"] as? [[String: Any]] {
+      owners = list.map { VideoOwner(json: $0) }.filter { $0.mid > 0 }
+    }
     duration = o11a1String(json["duration"])
     durationSec = o11a1Int(json["durationSec"])
     play = o11a1Int64(json["play"])
@@ -69,6 +100,9 @@ struct VideoItem: Equatable {
     if owner.isEmpty { owner = "UP 主" }
     if duration.isEmpty { duration = "00:00" }
     if playText.isEmpty { playText = "0" }
+    if owners.isEmpty, mid > 0 || !owner.isEmpty {
+      owners = [VideoOwner(mid: mid, name: owner, face: ownerFace)]
+    }
   }
 }
 

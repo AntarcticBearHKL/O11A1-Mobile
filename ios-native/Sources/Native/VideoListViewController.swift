@@ -159,8 +159,9 @@ final class VideoListViewController: UIViewController, UITableViewDataSource, UI
   }
 }
 
-final class VideoRowCell: UITableViewCell {
-  static let reuseID = "VideoRowCell"
+/// Shared row for the UP page, related lists and the detail recommendation
+/// stream. Keeping one view guarantees the detail feed matches the UP rows.
+final class VideoRowView: UIView {
   let cover = UIImageView()
   private let title = UILabel()
   private let metaLeft = UILabel()
@@ -168,21 +169,20 @@ final class VideoRowCell: UITableViewCell {
   private let metaStack = UIStackView()
   private let duration = UILabel()
 
-  override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-    super.init(style: style, reuseIdentifier: reuseIdentifier)
+  init(horizontalInset: CGFloat = 16) {
+    super.init(frame: .zero)
     backgroundColor = .clear
-    selectionStyle = .none
 
     cover.contentMode = .scaleAspectFill
     cover.clipsToBounds = true
     cover.layer.cornerRadius = NativeTheme.cornerRadius
     cover.backgroundColor = UIColor(white: 0.12, alpha: 1)
-    contentView.addSubview(cover)
+    addSubview(cover)
 
     title.font = NativeTheme.titleFont(14)
     title.textColor = NativeTheme.foreground
     title.numberOfLines = 2
-    contentView.addSubview(title)
+    addSubview(title)
 
     metaLeft.font = NativeTheme.bodyFont(12)
     metaLeft.textColor = NativeTheme.secondary
@@ -203,7 +203,7 @@ final class VideoRowCell: UITableViewCell {
     metaStack.spacing = 8
     metaStack.addArrangedSubview(metaLeft)
     metaStack.addArrangedSubview(metaRight)
-    contentView.addSubview(metaStack)
+    addSubview(metaStack)
 
     duration.font = NativeTheme.numberFont(11)
     duration.textColor = .white
@@ -211,18 +211,18 @@ final class VideoRowCell: UITableViewCell {
     duration.layer.cornerRadius = NativeTheme.cornerRadius
     duration.clipsToBounds = true
     duration.textAlignment = .center
-    contentView.addSubview(duration)
+    addSubview(duration)
 
     [cover, title, metaStack, duration].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
     NSLayoutConstraint.activate([
-      cover.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-      cover.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
-      cover.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
+      cover.leadingAnchor.constraint(equalTo: leadingAnchor, constant: horizontalInset),
+      cover.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+      cover.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
       cover.widthAnchor.constraint(equalToConstant: 146),
       cover.heightAnchor.constraint(equalToConstant: 86),
 
       title.leadingAnchor.constraint(equalTo: cover.trailingAnchor, constant: 12),
-      title.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+      title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -horizontalInset),
       title.topAnchor.constraint(equalTo: cover.topAnchor, constant: 2),
 
       metaStack.leadingAnchor.constraint(equalTo: title.leadingAnchor),
@@ -233,8 +233,9 @@ final class VideoRowCell: UITableViewCell {
       duration.bottomAnchor.constraint(equalTo: cover.bottomAnchor, constant: -4),
       duration.widthAnchor.constraint(greaterThanOrEqualToConstant: 38),
       duration.heightAnchor.constraint(equalToConstant: 17),
+
+      heightAnchor.constraint(equalToConstant: 102),
     ])
-    contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 102).isActive = true
   }
 
   required init?(coder: NSCoder) {
@@ -271,5 +272,41 @@ final class VideoRowCell: UITableViewCell {
     metaRight.isHidden = false
     duration.text = item.duration
     ImageLoader.shared.load(item.pic, into: cover)
+  }
+}
+
+final class VideoRowCell: UITableViewCell {
+  static let reuseID = "VideoRowCell"
+  private let row = VideoRowView()
+  var cover: UIImageView { row.cover }
+
+  override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+    super.init(style: style, reuseIdentifier: reuseIdentifier)
+    backgroundColor = .clear
+    selectionStyle = .none
+    contentView.addSubview(row)
+    row.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+      row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      row.topAnchor.constraint(equalTo: contentView.topAnchor),
+      row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+    ])
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  func configure(_ item: VideoItem) {
+    row.configure(item)
+  }
+
+  func configureUp(_ item: VideoItem) {
+    row.configureUp(item)
+  }
+
+  func configureSearch(_ item: VideoItem) {
+    row.configureSearch(item)
   }
 }
