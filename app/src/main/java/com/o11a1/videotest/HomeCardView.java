@@ -141,9 +141,8 @@ final class HomeCardView extends LinearLayout {
 
         title = new TextView(context);
         title.setTextColor(NativeTheme.foreground(context));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        title.setTypeface(android.graphics.Typeface.create(
-            "sans-serif-light", android.graphics.Typeface.NORMAL));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        title.setTypeface(NativeTheme.titleTypeface(), android.graphics.Typeface.BOLD);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setLineSpacing(0, 1.2f);
@@ -160,19 +159,15 @@ final class HomeCardView extends LinearLayout {
 
         owner = new TextView(context);
         owner.setTextColor(NativeTheme.secondary(context));
-        owner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        owner.setTypeface(android.graphics.Typeface.create(
-            "sans-serif-light", android.graphics.Typeface.NORMAL));
+        owner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         owner.setSingleLine(true);
         owner.setEllipsize(TextUtils.TruncateAt.END);
         meta.addView(owner, new LinearLayout.LayoutParams(0,
             LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         play = new TextView(context);
-        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        play.setTypeface(android.graphics.Typeface.create(
-            "sans-serif-light", android.graphics.Typeface.NORMAL));
-        play.setFontFeatureSettings("'tnum' 1");
+        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        play.setTypeface(NativeTheme.numberTypeface());
         play.setGravity(Gravity.CENTER);
         play.setSingleLine(true);
         meta.addView(play, new LinearLayout.LayoutParams(0,
@@ -180,10 +175,8 @@ final class HomeCardView extends LinearLayout {
 
         time = new TextView(context);
         time.setTextColor(NativeTheme.tertiary(context));
-        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        time.setTypeface(android.graphics.Typeface.create(
-            "sans-serif-light", android.graphics.Typeface.NORMAL));
-        time.setFontFeatureSettings("'tnum' 1");
+        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        time.setTypeface(NativeTheme.numberTypeface());
         time.setGravity(Gravity.END);
         time.setSingleLine(true);
         meta.addView(time, new LinearLayout.LayoutParams(0,

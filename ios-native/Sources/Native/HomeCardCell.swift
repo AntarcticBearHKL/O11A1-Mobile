@@ -176,31 +176,31 @@ final class HomeCardCell: UITableViewCell {
     copyView.addSubview(avatarButton)
     avatarButton.translatesAutoresizingMaskIntoConstraints = false
 
-    title.font = UIFont.systemFont(ofSize: 17, weight: .light)
+    title.font = UIFont.systemFont(ofSize: 15, weight: .bold)
     title.textColor = NativeTheme.foreground
     title.numberOfLines = 2
     title.lineBreakMode = .byTruncatingTail
     copyView.addSubview(title)
     title.translatesAutoresizingMaskIntoConstraints = false
 
-    owner.font = UIFont.systemFont(ofSize: 12, weight: .light)
+    owner.font = UIFont.systemFont(ofSize: 11, weight: .medium)
     owner.textColor = NativeTheme.secondary
     owner.numberOfLines = 1
     owner.lineBreakMode = .byTruncatingTail
     owner.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    play.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .light)
+    play.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     play.textAlignment = .right
     play.numberOfLines = 1
     play.setContentHuggingPriority(.required, for: .horizontal)
     play.setContentCompressionResistancePriority(.required, for: .horizontal)
-    time.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .light)
+    time.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     time.textColor = NativeTheme.tertiary
     time.textAlignment = .right
     time.numberOfLines = 1
     time.setContentHuggingPriority(.required, for: .horizontal)
     time.setContentCompressionResistancePriority(.required, for: .horizontal)
     dot.text = "·"
-    dot.font = UIFont.systemFont(ofSize: 12, weight: .light)
+    dot.font = UIFont.systemFont(ofSize: 11, weight: .medium)
     dot.textColor = NativeTheme.tertiary
     dot.setContentHuggingPriority(.required, for: .horizontal)
     dot.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -376,13 +376,13 @@ final class HomeCardCell: UITableViewCell {
     self.item = item
     hidePreviewLoading()
     let paragraph = NSMutableParagraphStyle()
-    paragraph.minimumLineHeight = 23.5
-    paragraph.maximumLineHeight = 23.5
+    paragraph.minimumLineHeight = 21
+    paragraph.maximumLineHeight = 21
     paragraph.lineBreakMode = .byTruncatingTail
     title.attributedText = NSAttributedString(
       string: item.title,
       attributes: [
-        .font: UIFont.systemFont(ofSize: 17, weight: .light),
+        .font: UIFont.systemFont(ofSize: 15, weight: .bold),
         .foregroundColor: NativeTheme.foreground,
         .paragraphStyle: paragraph,
       ])
