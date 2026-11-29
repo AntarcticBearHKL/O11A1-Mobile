@@ -176,31 +176,31 @@ final class HomeCardCell: UITableViewCell {
     copyView.addSubview(avatarButton)
     avatarButton.translatesAutoresizingMaskIntoConstraints = false
 
-    title.font = UIFont.systemFont(ofSize: 17, weight: .bold)
+    title.font = UIFont.systemFont(ofSize: 17, weight: .light)
     title.textColor = NativeTheme.foreground
     title.numberOfLines = 2
     title.lineBreakMode = .byTruncatingTail
     copyView.addSubview(title)
     title.translatesAutoresizingMaskIntoConstraints = false
 
-    owner.font = UIFont.systemFont(ofSize: 12, weight: .medium)
+    owner.font = UIFont.systemFont(ofSize: 12, weight: .light)
     owner.textColor = NativeTheme.secondary
     owner.numberOfLines = 1
     owner.lineBreakMode = .byTruncatingTail
     owner.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    play.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+    play.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .light)
     play.textAlignment = .right
     play.numberOfLines = 1
     play.setContentHuggingPriority(.required, for: .horizontal)
     play.setContentCompressionResistancePriority(.required, for: .horizontal)
-    time.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+    time.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .light)
     time.textColor = NativeTheme.tertiary
     time.textAlignment = .right
     time.numberOfLines = 1
     time.setContentHuggingPriority(.required, for: .horizontal)
     time.setContentCompressionResistancePriority(.required, for: .horizontal)
     dot.text = "·"
-    dot.font = UIFont.systemFont(ofSize: 12, weight: .medium)
+    dot.font = UIFont.systemFont(ofSize: 12, weight: .light)
     dot.textColor = NativeTheme.tertiary
     dot.setContentHuggingPriority(.required, for: .horizontal)
     dot.setContentCompressionResistancePriority(.required, for: .horizontal)
