@@ -700,21 +700,38 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       if !handoff.qualityLabel.isEmpty {
         qualityLabel.text = handoff.qualityLabel
       }
-      poster.isHidden = true
-      pausedVeil.isHidden = true
-      errorLabel.isHidden = true
-      backdropVideo.alpha = 1
       let handoffDuration = handoff.duration > 0 ? handoff.duration : adopted.duration
-      if handoffDuration > 0, adopted.currentTime >= handoffDuration - 3 {
-        adopted.seek(to: 0, resume: false) { [weak self] in
-          guard let self = self else { return }
-          self.applyPlaying(true)
-          adopted.play()
+      let presentHandoff = { [weak self, weak adopted] in
+        guard let self = self, let adopted = adopted,
+              self.engine === adopted else { return }
+        self.handoffLowReady = true
+        self.poster.isHidden = true
+        self.pausedVeil.isHidden = true
+        self.errorLabel.isHidden = true
+        self.backdropVideo.alpha = 1
+        if handoffDuration > 0, adopted.currentTime >= handoffDuration - 3 {
+          adopted.seek(to: 0, resume: false) { [weak self] in
+            guard let self = self, self.engine === adopted else { return }
+            self.applyPlaying(!self.userPaused)
+            if self.userPaused {
+              adopted.pause()
+            } else {
+              adopted.play()
+            }
+          }
+        } else {
+          self.applyPlaying(!self.userPaused)
+          if self.userPaused {
+            adopted.pause()
+          } else {
+            adopted.play()
+          }
         }
-      } else {
-        applyPlaying(true)
-        adopted.play()
       }
+      // A preview can be adopted while its own saved-position seek is still
+      // pending. Wait for that seek before showing/playing it so the first
+      // visible frame is the history point, never 0:00.
+      adopted.whenPrepared(presentHandoff)
     } else if let handoff = previewHandoff, !handoff.url.isEmpty, item.roomId == 0 {
       handoffLowReady = false
       let local = WatchProgressStore.shared.position(for: item.bvid)

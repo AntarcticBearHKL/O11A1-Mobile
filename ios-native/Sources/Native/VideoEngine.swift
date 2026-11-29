@@ -54,6 +54,8 @@ final class VideoEngine: NSObject {
   private var shouldAutoplay = false
   private var userPaused = false
   private var startAt: Double = 0
+  private(set) var isPreparingStart = false
+  private var onPreparedForPlayback: (() -> Void)?
   private var headers: [String: String] = [:]
   private var restoringFromPip = false
   private var loadPhase: VideoLoadStatus.Phase = .idle
@@ -136,6 +138,8 @@ final class VideoEngine: NSObject {
     self.shouldAutoplay = autoplay
     self.userPaused = false
     self.startAt = max(0, startAt)
+    isPreparingStart = self.startAt > 0.01
+    onPreparedForPlayback = nil
     var chain: [String] = []
     for value in ([backup] + backups) where !value.isEmpty && value != url
       && !chain.contains(value) {
@@ -182,6 +186,8 @@ final class VideoEngine: NSObject {
         let next = self.backupURLs.removeFirst()
         self.install(url: next)
       } else {
+        self.isPreparingStart = false
+        self.onPreparedForPlayback = nil
         self.onError?("连接超时，请重试")
       }
     }
@@ -210,6 +216,10 @@ final class VideoEngine: NSObject {
           self.startAt = 0
           let finish = {
             guard self.player.currentItem === item else { return }
+            self.isPreparingStart = false
+            let prepared = self.onPreparedForPlayback
+            self.onPreparedForPlayback = nil
+            prepared?()
             self.onReady?()
             if self.userPaused {
               self.player.pause()
@@ -243,6 +253,8 @@ final class VideoEngine: NSObject {
             O11A1Trace.mark("media", "\(self.traceName) retry backup host=\(URL(string: next)?.host ?? "?")")
             self.install(url: next)
           } else {
+            self.isPreparingStart = false
+            self.onPreparedForPlayback = nil
             self.onError?(observed.error?.localizedDescription ?? "播放失败")
           }
         }
@@ -288,7 +300,12 @@ final class VideoEngine: NSObject {
       }
     }
     player.replaceCurrentItem(with: item)
-    player.playImmediately(atRate: 1)
+    if shouldAutoplay, startAt <= 0.01 {
+      player.playImmediately(atRate: 1)
+    } else {
+      // Never let AVPlayer run from zero while a resume seek is pending.
+      player.pause()
+    }
     player.isMuted = player.isMuted
     if !shouldAutoplay {
       player.pause()
@@ -411,6 +428,17 @@ final class VideoEngine: NSObject {
     player.play()
   }
 
+  /// Runs immediately when no resume seek is pending, otherwise after the
+  /// initial seek has landed. Used by the handoff player so it never starts
+  /// from zero before the saved position is applied.
+  func whenPrepared(_ completion: @escaping () -> Void) {
+    if isPreparingStart {
+      onPreparedForPlayback = completion
+    } else {
+      completion()
+    }
+  }
+
   func pause() {
     userPaused = true
     shouldAutoplay = false
@@ -494,6 +522,8 @@ final class VideoEngine: NSObject {
     player.pause()
     player.replaceCurrentItem(with: nil)
     shouldAutoplay = false
+    isPreparingStart = false
+    onPreparedForPlayback = nil
     resetSpeed()
     publish(.idle)
   }
