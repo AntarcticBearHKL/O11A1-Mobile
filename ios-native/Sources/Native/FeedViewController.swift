@@ -498,7 +498,7 @@ final class FeedViewController: UIViewController,
   /// content; the anchor item is restored to the same screen y after reload.
   private func trimIfNeeded() {
     guard items.count > maxFeedItems, !loading,
-          !table.isDragging, !table.isDecelerating,
+          !table.isDragging, !table.isDecelerating, !table.isTracking,
           !isFrictionlessScrolling,
           table.window != nil else { return }
     guard let anchor = captureFeedAnchor(),
@@ -895,9 +895,9 @@ final class FeedViewController: UIViewController,
   }
 
   private func cancelSystemDeceleration() {
+    // setContentOffset alone cancels UIScrollView deceleration without toggling
+    // isScrollEnabled, which would cancel the very pan the user is starting.
     let offset = table.contentOffset
-    table.isScrollEnabled = false
-    table.isScrollEnabled = true
     table.setContentOffset(offset, animated: false)
   }
 
@@ -1019,13 +1019,29 @@ final class FeedViewController: UIViewController,
     frictionlessLink = nil
     guard wasActive else { return }
     if restartPreview {
-      startPreviewIfNeeded()
-      prefetchGridPlayURLs()
-      trimIfNeeded()
+      resumeAfterFrictionless()
     }
     O11A1Trace.mark(
       "feed",
       "frictionless stop offset=\(String(format: "%.0f", table.contentOffset.y))")
+  }
+
+  /// A touch that stops a cruise must remain a scroll gesture. Do not reload
+  /// the table, trim rows or attach a preview until the finger has lifted and
+  /// any resulting deceleration has settled, otherwise the same drag loses
+  /// tracking and only "stops" the feed.
+  private func resumeAfterFrictionless(attempt: Int = 0) {
+    guard attempt < 40 else { return }
+    if table.isTracking || table.isDragging || table.isDecelerating {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+        self?.resumeAfterFrictionless(attempt: attempt + 1)
+      }
+      return
+    }
+    startPreviewIfNeeded()
+    prefetchGridPlayURLs()
+    trimIfNeeded()
+    loadMoreIfNeeded()
   }
 
   // MARK: - preview
@@ -1107,6 +1123,7 @@ final class FeedViewController: UIViewController,
       return
     }
     guard !frictionlessActive, !frictionlessMonitoring else { return }
+    guard !table.isTracking, !table.isDragging, !table.isDecelerating else { return }
     guard !previewSuspended, !searchOpen, !items.isEmpty else { return }
     if HomeFeedLayout.isGrid {
       unloadPreviewMedia()

@@ -67,6 +67,7 @@ final class FeedView extends FrameLayout {
     private boolean grid = false;
     private boolean feedMovingAtTouch = false;
     private boolean suppressCardTapForTouch = false;
+    private boolean touching = false;
     private boolean frictionlessPending = false;
     private boolean frictionlessMonitoring = false;
     private boolean frictionlessActive = false;
@@ -103,11 +104,8 @@ final class FeedView extends FrameLayout {
                     // even when frictionless browsing is disabled and only the
                     // native RecyclerView fling is running. The next touch,
                     // starting from rest, clears the flag and taps normally.
+                    touching = true;
                     suppressCardTapForTouch = isFeedMoving();
-                    if (suppressCardTapForTouch
-                        && getScrollState() != RecyclerView.SCROLL_STATE_IDLE) {
-                        stopScroll();
-                    }
                     stopFrictionless(false);
                 }
                 if (FrictionlessSettings.enabled(context)) {
@@ -146,6 +144,8 @@ final class FeedView extends FrameLayout {
                 }
                 if (event.getActionMasked() == MotionEvent.ACTION_UP
                     || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    touching = false;
+                    if (!isFeedMoving()) schedulePreview();
                     if (!deferredRows.isEmpty()) {
                         main.postDelayed(FeedView.this::flushDeferredRows, 120);
                     }
@@ -291,7 +291,8 @@ final class FeedView extends FrameLayout {
     private final Runnable previewRunnable = this::startPreview;
 
     private void startPreview() {
-        if (searchOpen || grid || adapter.getItemCount() == 0) return;
+        if (searchOpen || grid || touching || isFeedMoving()
+            || adapter.getItemCount() == 0) return;
         int first = layoutManager.findFirstVisibleItemPosition();
         int last = layoutManager.findLastVisibleItemPosition();
         if (first < 0) return;
@@ -601,7 +602,7 @@ final class FeedView extends FrameLayout {
 
     private void maybeLoadMore() {
         if (adapter == null || layoutManager == null) return;
-        if (isFeedMoving() || !deferredRows.isEmpty()) return;
+        if (touching || isFeedMoving() || !deferredRows.isEmpty()) return;
         if (layoutManager.findLastVisibleItemPosition() >= adapter.getItemCount() - 3) {
             load(false);
         }
@@ -609,7 +610,7 @@ final class FeedView extends FrameLayout {
 
     private void flushDeferredRows() {
         if (deferredRows.isEmpty()) return;
-        if (isFeedMoving()) {
+        if (touching || isFeedMoving()) {
             main.postDelayed(this::flushDeferredRows, 220);
             return;
         }
