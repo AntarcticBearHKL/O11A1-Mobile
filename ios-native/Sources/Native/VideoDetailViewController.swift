@@ -40,12 +40,15 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   private let ownerDeck = OwnerDeckView()
   private var owners: [VideoOwner] = []
   private var ownerFeedItems: [Int64: [VideoItem]] = [:]
+  private var ownerPopularItems: [Int64: [VideoItem]] = [:]
   private var requestedOwners = Set<Int64>()
+  private var requestedPopularOwners = Set<Int64>()
   private var pendingOwnerRequests = 0
   private var requestedFollowStates = Set<Int64>()
-  private var recommendSection: UIView?
-  private var recommendStack: UIStackView?
-  private var recommendCaption = UILabel()
+  private var latestSection: UIView?
+  private var latestStack: UIStackView?
+  private var popularSection: UIView?
+  private var popularStack: UIStackView?
   private let likeValue = UILabel()
   private let favoriteValue = UILabel()
   private let coinValue = UILabel()
@@ -184,12 +187,12 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     scroll.addSubview(stack)
     stack.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
-      stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20),
-      stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
+      stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 16),
+      stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),
       stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor,
                                  constant: embedded ? 12 : view.safeAreaInsets.top + 16),
       stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -32),
-      stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40),
+      stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32),
     ])
 
     cover.contentMode = .scaleAspectFill
@@ -338,12 +341,17 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     ])
     setDescription(item.desc)
 
-    let recommend = makeRecommendSection()
-    recommendSection = recommend.container
-    recommendStack = recommend.stack
-    recommendCaption = recommend.caption
-    recommend.container.isHidden = true
-    stack.addArrangedSubview(recommend.container)
+    let latest = makeRecommendSection(title: "UP最新视频")
+    latestSection = latest.container
+    latestStack = latest.stack
+    latest.container.isHidden = true
+    stack.addArrangedSubview(latest.container)
+
+    let popular = makeRecommendSection(title: "UP最赞视频")
+    popularSection = popular.container
+    popularStack = popular.stack
+    popular.container.isHidden = true
+    stack.addArrangedSubview(popular.container)
 
     qualityValue = initialQuality
     danmakuOn = initialDanmakuOn
@@ -417,34 +425,52 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   private func loadOwnerData(_ list: [VideoOwner]) {
     var started = false
     for owner in list where owner.mid > 0 {
-      guard !requestedOwners.contains(owner.mid) else { continue }
-      requestedOwners.insert(owner.mid)
-      pendingOwnerRequests += 1
-      started = true
-      BiliAPI.shared.upPage(mid: owner.mid, page: 1, order: "pubdate") {
-        [weak self] result in
-        guard let self = self else { return }
-        self.pendingOwnerRequests = max(0, self.pendingOwnerRequests - 1)
-        if case .success(let up) = result {
-          var updated = self.owners.first(where: { $0.mid == owner.mid })
-            ?? VideoOwner(mid: owner.mid, name: owner.name, face: owner.face)
-          if !up.name.isEmpty { updated.name = up.name }
-          if !up.face.isEmpty { updated.face = up.face }
-          if up.follower > 0 { updated.follower = up.follower }
-          self.ownerFeedItems[owner.mid] = up.items
-          self.ownerDeck.updateOwner(updated)
-          if let index = self.owners.firstIndex(where: { $0.mid == owner.mid }) {
-            self.owners[index] = updated
+      if !requestedOwners.contains(owner.mid) {
+        requestedOwners.insert(owner.mid)
+        pendingOwnerRequests += 1
+        started = true
+        BiliAPI.shared.upPage(mid: owner.mid, page: 1, order: "pubdate") {
+          [weak self] result in
+          guard let self = self else { return }
+          self.pendingOwnerRequests = max(0, self.pendingOwnerRequests - 1)
+          if case .success(let up) = result {
+            var updated = self.owners.first(where: { $0.mid == owner.mid })
+              ?? VideoOwner(mid: owner.mid, name: owner.name, face: owner.face)
+            if !up.name.isEmpty { updated.name = up.name }
+            if !up.face.isEmpty { updated.face = up.face }
+            if up.follower > 0 { updated.follower = up.follower }
+            self.ownerFeedItems[owner.mid] = up.items
+            self.ownerDeck.updateOwner(updated)
+            if let index = self.owners.firstIndex(where: { $0.mid == owner.mid }) {
+              self.owners[index] = updated
+            }
           }
+          self.renderRecommendationsIfSettled()
         }
-        if self.pendingOwnerRequests == 0 {
-          self.renderRecommendations()
+      }
+      if !requestedPopularOwners.contains(owner.mid) {
+        requestedPopularOwners.insert(owner.mid)
+        pendingOwnerRequests += 1
+        started = true
+        BiliAPI.shared.spaceVideos(mid: owner.mid, page: 1, order: "click") {
+          [weak self] result in
+          guard let self = self else { return }
+          self.pendingOwnerRequests = max(0, self.pendingOwnerRequests - 1)
+          if case .success(let items) = result {
+            self.ownerPopularItems[owner.mid] = items
+          }
+          self.renderRecommendationsIfSettled()
         }
       }
     }
     if !started, pendingOwnerRequests == 0 {
       renderRecommendations()
     }
+  }
+
+  private func renderRecommendationsIfSettled() {
+    guard pendingOwnerRequests == 0 else { return }
+    renderRecommendations()
   }
 
   private func refreshFollowStates() {
@@ -1112,51 +1138,44 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       ])
   }
 
-  private func makeRecommendSection()
-    -> (container: UIView, stack: UIStackView, caption: UILabel) {
+  private func makeRecommendSection(title text: String)
+    -> (container: UIView, stack: UIStackView) {
     let container = UIStackView()
     container.axis = .vertical
     container.alignment = .fill
     container.spacing = 10
 
     let title = UILabel()
-    title.text = "推荐视频"
+    title.text = text
     title.font = UIFont.systemFont(ofSize: 13, weight: .bold)
     title.textColor = NativeTheme.foreground
-
-    let caption = UILabel()
-    caption.font = NativeTheme.numberFont(10)
-    caption.textColor = NativeTheme.tertiary
-    caption.textAlignment = .right
-    caption.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-    let spacer = UIView()
-    spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-    let header = UIStackView(arrangedSubviews: [title, spacer, caption])
-    header.axis = .horizontal
-    header.alignment = .center
-    header.spacing = 8
-    container.addArrangedSubview(header)
+    container.addArrangedSubview(title)
 
     let rows = UIStackView()
     rows.axis = .vertical
     rows.alignment = .fill
     rows.spacing = 0
     container.addArrangedSubview(rows)
-    return (container, rows, caption)
+    return (container, rows)
   }
 
   private func renderRecommendations() {
-    guard let rows = recommendStack else { return }
-    let picked = pickRecommended()
+    let latest = pickLatest()
+    let popular = pickPopular(excluding: Set(latest.map { $0.bvid }))
+    populateRecommendations(latestStack, videos: latest)
+    populateRecommendations(popularStack, videos: popular)
+    latestSection?.isHidden = latest.isEmpty
+    popularSection?.isHidden = popular.isEmpty
+  }
+
+  private func populateRecommendations(_ rows: UIStackView?, videos: [VideoItem]) {
+    guard let rows = rows else { return }
     for view in rows.arrangedSubviews {
       rows.removeArrangedSubview(view)
       view.removeFromSuperview()
     }
-    for video in picked {
-      let row = VideoRowView(horizontalInset: -4)
+    for video in videos {
+      let row = VideoRowView(horizontalInset: 0)
       row.configureUp(video)
       let button = UIButton(type: .custom)
       button.backgroundColor = .clear
@@ -1173,44 +1192,72 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       ])
       rows.addArrangedSubview(row)
     }
-    recommendSection?.isHidden = picked.isEmpty
-    recommendCaption.text = owners.count > 1
-      ? "来自 \(owners.count) 位 UP 主" : "该 UP 主的视频"
   }
 
-  /// Round-robin over the owners so every collaborator can appear, then shuffle
-  /// the final five so the order still feels random.
-  private func pickRecommended() -> [VideoItem] {
-    var pools: [[VideoItem]] = []
-    for owner in owners {
-      guard let items = ownerFeedItems[owner.mid] else { continue }
-      let filtered = items.filter {
-        !$0.bvid.isEmpty && $0.bvid != item.bvid && $0.bvid != detailBvid
-      }
-      if !filtered.isEmpty {
-        pools.append(filtered.shuffled())
+  private func pickLatest() -> [VideoItem] {
+    let pools = owners.compactMap { owner -> [VideoItem]? in
+      guard let items = ownerFeedItems[owner.mid] else { return nil }
+      let filtered = items.filter { isRecommendable($0) }
+        .sorted { $0.pubdate > $1.pubdate }
+      return filtered.isEmpty ? nil : filtered
+    }
+    var selected = roundRobin(pools, limit: 5, excluding: [])
+    selected.sort { $0.pubdate > $1.pubdate }
+    return selected
+  }
+
+  private func pickPopular(excluding: Set<String>) -> [VideoItem] {
+    let pools = owners.compactMap { owner -> [VideoItem]? in
+      let source = ownerPopularItems[owner.mid] ?? ownerFeedItems[owner.mid] ?? []
+      let filtered = source.filter { isRecommendable($0) }
+      guard !filtered.isEmpty else { return nil }
+      let usesLikes = filtered.contains { $0.like > 0 }
+      return filtered.sorted {
+        let lhs = usesLikes && $0.like > 0 ? $0.like : $0.play
+        let rhs = usesLikes && $1.like > 0 ? $1.like : $1.play
+        return lhs > rhs
       }
     }
-    guard !pools.isEmpty else { return [] }
+    var selected = roundRobin(pools, limit: 5, excluding: excluding)
+    if selected.count < 5 {
+      var seen = Set(selected.map { $0.bvid })
+      let rest = pools.flatMap { $0 }.sorted {
+        let lhs = $0.like > 0 ? $0.like : $0.play
+        let rhs = $1.like > 0 ? $1.like : $1.play
+        return lhs > rhs
+      }
+      for video in rest where selected.count < 5 {
+        if seen.insert(video.bvid).inserted {
+          selected.append(video)
+        }
+      }
+    }
+    return selected
+  }
 
+  private func roundRobin(_ pools: [[VideoItem]], limit: Int,
+                          excluding: Set<String>) -> [VideoItem] {
+    guard !pools.isEmpty else { return [] }
     var selected: [VideoItem] = []
-    var seen = Set<String>()
+    var seen = excluding
     var round = 0
-    while selected.count < 5 {
-      var progressed = false
-      for pool in pools {
-        guard round < pool.count else { continue }
-        progressed = true
+    let maxCount = pools.map { $0.count }.max() ?? 0
+    while selected.count < limit, round < maxCount {
+      for pool in pools where round < pool.count {
         let video = pool[round]
         if seen.insert(video.bvid).inserted {
           selected.append(video)
-          if selected.count == 5 { break }
+          if selected.count == limit { break }
         }
       }
-      if !progressed { break }
       round += 1
     }
-    return selected.shuffled()
+    return selected
+  }
+
+  private func isRecommendable(_ video: VideoItem) -> Bool {
+    return !video.bvid.isEmpty && video.bvid != item.bvid
+      && video.bvid != detailBvid
   }
 
   func containsHorizontalVideoFeed(_ touched: UIView?) -> Bool {

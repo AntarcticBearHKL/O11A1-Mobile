@@ -399,10 +399,13 @@ final class O11A1BiliClient {
     var duration = search ? o11a1String(item["duration"]) : o11a1Duration(durationSeconds)
     if duration.isEmpty { duration = "00:00" }
     var plays: Int64 = 0
+    var likes: Int64 = 0
     if search {
       plays = Int64(o11a1String(item["play"])) ?? 0
+      likes = o11a1Int64(item["like"])
     } else if let stat = item["stat"] as? [String: Any] {
       plays = o11a1Int64(stat["view"])
+      likes = o11a1Int64(stat["like"])
     }
     let playText = o11a1Count(plays)
     let aid = o11a1Int64(item["aid"]) != 0 ? o11a1Int64(item["aid"]) : o11a1Int64(item["id"])
@@ -425,6 +428,7 @@ final class O11A1BiliClient {
       "progress": o11a1Int64(item["progress"]),
       "play": plays,
       "playText": playText,
+      "like": likes,
       "desc": description,
       "meta": "\(owner) · \(playText) 播放"
     ]
@@ -1406,6 +1410,7 @@ final class O11A1BiliClient {
           ? o11a1Int64(row["pubdate"]) : o11a1Int64(row["created"]),
         "play": plays,
         "playText": o11a1Count(plays),
+        "like": o11a1Int64(row["like"]),
         "desc": o11a1StripHTML(o11a1String(row["description"])),
         "meta": "\(owner) · \(o11a1Count(plays)) 播放"
       ])
