@@ -303,7 +303,7 @@ final class BiliExtras {
     JSONObject comments(long aid, int page, int sort) {
         JSONObject out = new JSONObject();
         try {
-            int order = sort == 0 ? 0 : 2;
+            int order = sort == 0 ? 0 : 1;
             String raw = cookies.request("https://api.bilibili.com/x/v2/reply?type=1&oid=" + aid
                 + "&pn=" + Math.max(1, page) + "&sort=" + order, null, null);
             JSONObject data = new JSONObject(raw).optJSONObject("data");
@@ -375,8 +375,67 @@ final class BiliExtras {
             row.put("like", reply.optInt("like", 0));
             row.put("time", reply.optLong("ctime", 0));
             row.put("location", location);
+            JSONArray pictures = new JSONArray();
+            if (content != null) {
+                JSONArray rows = content.optJSONArray("pictures");
+                if (rows != null) {
+                    for (int i = 0; i < rows.length(); i += 1) {
+                        JSONObject picture = rows.optJSONObject(i);
+                        if (picture == null) continue;
+                        String raw = picture.optString("img_src", "");
+                        if (raw.isEmpty()) raw = picture.optString("img_url", "");
+                        if (raw.isEmpty()) raw = picture.optString("url", "");
+                        if (!raw.isEmpty()) pictures.put(https(raw));
+                    }
+                }
+                JSONObject single = content.optJSONObject("picture");
+                if (single != null) {
+                    String raw = single.optString("img_src", "");
+                    if (raw.isEmpty()) raw = single.optString("img_url", "");
+                    if (!raw.isEmpty()) pictures.put(https(raw));
+                }
+            }
+            row.put("images", pictures);
         } catch (Throwable ignored) {}
         return row;
+    }
+
+    /** Follow state for an arbitrary UP, used by the owner deck. */
+    JSONObject relation(long mid) {
+        JSONObject out = new JSONObject();
+        try {
+            if (!canWrite()) return needLogin("请先登录");
+            JSONObject json = fetch("https://api.bilibili.com/x/relation?fid=" + mid);
+            JSONObject data = json.optJSONObject("data");
+            if (json.optInt("code", -1) != 0 || data == null) {
+                return apiFailure(json.optInt("code", -1),
+                    json.optString("message", "关注状态加载失败"));
+            }
+            int attribute = data.optInt("attribute", 0);
+            out.put("ok", true);
+            out.put("followed", attribute == 2 || attribute == 6 || attribute == 128);
+        } catch (Throwable error) {
+            out = error(error);
+        }
+        return out;
+    }
+
+    /** Public fan count used by the owner deck when the space API is limited. */
+    JSONObject fans(long mid) {
+        JSONObject out = new JSONObject();
+        try {
+            JSONObject json = fetch("https://api.bilibili.com/x/relation/stat?mid=" + mid);
+            JSONObject data = json.optJSONObject("data");
+            if (json.optInt("code", -1) != 0 || data == null) {
+                return apiFailure(json.optInt("code", -1),
+                    json.optString("message", "粉丝数加载失败"));
+            }
+            out.put("ok", true);
+            out.put("follower", data.optLong("follower", 0));
+        } catch (Throwable error) {
+            out = error(error);
+        }
+        return out;
     }
 
     /* ---------- UP space ---------- */
@@ -443,6 +502,7 @@ final class BiliExtras {
                     JSONObject video = vlist.optJSONObject(index);
                     if (video == null) continue;
                     String durationText = video.optString("duration", "");
+                    if (durationText.isEmpty()) durationText = video.optString("length", "");
                     int durationSec = durationSeconds(durationText);
                     JSONObject row = new JSONObject();
                     row.put("bvid", video.optString("bvid", ""));
@@ -968,6 +1028,60 @@ final class BiliExtras {
                 row.put("mid", owner.optLong("mid", 0));
                 row.put("owner", strip(owner.optString("name", "UP 主")));
                 row.put("ownerFace", https(owner.optString("face", "")));
+            }
+            JSONArray ownerList = new JSONArray();
+            if (owner != null && owner.optLong("mid", 0) > 0) {
+                JSONObject first = new JSONObject();
+                first.put("mid", owner.optLong("mid", 0));
+                first.put("name", strip(owner.optString("name", "UP 主")));
+                first.put("face", https(owner.optString("face", "")));
+                first.put("role", "UP主");
+                first.put("follower", 0);
+                ownerList.put(first);
+            }
+            JSONArray staff = data.optJSONArray("staff");
+            if (staff != null) {
+                for (int i = 0; i < staff.length(); i += 1) {
+                    JSONObject member = staff.optJSONObject(i);
+                    if (member == null) continue;
+                    long staffMid = member.optLong("mid", 0);
+                    if (staffMid <= 0) continue;
+                    JSONObject person = new JSONObject();
+                    person.put("mid", staffMid);
+                    person.put("name", strip(member.optString("name", "UP 主")));
+                    person.put("face", https(member.optString("face", "")));
+                    person.put("role", strip(member.optString("title", "联合投稿")));
+                    person.put("follower", 0);
+                    boolean merged = false;
+                    for (int j = 0; j < ownerList.length(); j += 1) {
+                        JSONObject existing = ownerList.optJSONObject(j);
+                        if (existing != null && existing.optLong("mid", 0) == staffMid) {
+                            existing.put("role", person.optString("role"));
+                            if (existing.optString("name").isEmpty()) {
+                                existing.put("name", person.optString("name"));
+                            }
+                            if (existing.optString("face").isEmpty()) {
+                                existing.put("face", person.optString("face"));
+                            }
+                            merged = true;
+                            break;
+                        }
+                    }
+                    if (!merged) ownerList.put(person);
+                }
+            }
+            row.put("owners", ownerList);
+            row.put("like", stat == null ? 0 : stat.optLong("like", 0));
+            if (cookies.loggedIn()) {
+                try {
+                    JSONObject relation = fetch("https://api.bilibili.com/x/relation?fid="
+                        + (owner == null ? 0 : owner.optLong("mid", 0))).optJSONObject("data");
+                    if (relation != null) {
+                        int attribute = relation.optInt("attribute", 0);
+                        row.put("followed",
+                            attribute == 2 || attribute == 6 || attribute == 128);
+                    }
+                } catch (Throwable ignored) {}
             }
             if (stat != null) {
                 JSONObject s = new JSONObject();

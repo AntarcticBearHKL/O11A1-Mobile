@@ -45,8 +45,11 @@ final class DanmakuView extends FrameLayout {
     private long lastPositionMs = 0;
     private int spawnIndex = 0;
     private int lane = 0;
+    private int loadToken = 0;
     private boolean enabled = true;
     private boolean loaded = false;
+    private boolean ticking = false;
+    private boolean destroyed = false;
     private final Runnable ticker = this::tick;
 
     DanmakuView(Context context, BiliApi api, BiliExtras extras) {
@@ -60,54 +63,100 @@ final class DanmakuView extends FrameLayout {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (loaded && enabled) postOnAnimation(ticker);
+        if (loaded && enabled) startTicker();
     }
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(ticker);
+        ticking = false;
         super.onDetachedFromWindow();
     }
 
     void load(long cid) {
         this.cid = cid;
+        loadToken += 1;
+        loaded = false;
         if (cid <= 0) return;
+        loadAttempt(cid, loadToken, 0);
+    }
+
+    private void loadAttempt(long targetCid, int token, int attempt) {
         pool.execute(() -> {
-            JSONObject result = api.danmaku(cid);
+            JSONObject result = api.danmaku(targetCid);
             post(() -> {
-                if (result == null || !result.optBoolean("ok", false)) return;
-                JSONArray array = result.optJSONArray("items");
-                if (array == null) return;
-                items.clear();
-                for (int i = 0; i < array.length(); i++) {
-                    JSONObject row = array.optJSONObject(i);
-                    if (row == null) continue;
-                    Item item = new Item();
-                    item.time = row.optDouble("t", 0);
-                    item.text = row.optString("text", "");
-                    item.color = row.optInt("color", 0xFFFFFF);
-                    if (item.text.isEmpty()) continue;
-                    items.add(item);
+                if (cid != targetCid || loadToken != token || destroyed()) return;
+                JSONArray array = result == null || !result.optBoolean("ok", false)
+                    ? null : result.optJSONArray("items");
+                int count = 0;
+                if (array != null) {
+                    List<Item> parsed = new ArrayList<>();
+                    for (int i = 0; i < array.length(); i++) {
+                        JSONObject row = array.optJSONObject(i);
+                        if (row == null) continue;
+                        Item item = new Item();
+                        item.time = row.optDouble("t", 0);
+                        item.text = row.optString("text", "");
+                        item.color = row.optInt("color", 0xFFFFFF);
+                        if (item.text.isEmpty()) continue;
+                        parsed.add(item);
+                        count += 1;
+                    }
+                    if (count > 0) {
+                        items.clear();
+                        items.addAll(parsed);
+                        items.sort((a, b) -> Double.compare(a.time, b.time));
+                    }
                 }
-                items.sort((a, b) -> Double.compare(a.time, b.time));
+                if (count == 0 && attempt < 3) {
+                    postDelayed(() -> loadAttempt(targetCid, token, attempt + 1),
+                        500L * (attempt + 1));
+                    return;
+                }
                 loaded = true;
                 reset();
-                postOnAnimation(ticker);
+                startTicker();
             });
         });
     }
 
+    private boolean destroyed() {
+        return destroyed;
+    }
+
     void setPosition(long ms) {
         if (ms < 0) ms = 0;
-        if (ms + 1500 < lastPositionMs) reset();
+        if (lastPositionMs - ms > 3000) {
+            // A transient backwards sample (seek buffer, live catch-up) must not
+            // wipe the screen. Rewind the spawn cursor and keep active items.
+            spawnIndex = lowerBound(ms - 500);
+            for (Item item : items) item.spawned = item.time * 1000.0 >= ms - 500;
+        }
         positionMs = ms;
         lastPositionMs = ms;
+        if (loaded && enabled) startTicker();
+    }
+
+    private int lowerBound(double timeMs) {
+        int low = 0;
+        int high = items.size();
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (items.get(mid).time * 1000.0 < timeMs) low = mid + 1;
+            else high = mid;
+        }
+        return low;
     }
 
     void setDanmakuEnabled(boolean value) {
         enabled = value;
         setVisibility(value ? View.VISIBLE : View.GONE);
-        if (!value) clearActive();
-        else if (loaded && isAttachedToWindow()) postOnAnimation(ticker);
+        if (!value) {
+            clearActive();
+            removeCallbacks(ticker);
+            ticking = false;
+        } else if (loaded && isAttachedToWindow()) {
+            startTicker();
+        }
     }
 
     boolean isDanmakuEnabled() {
@@ -126,7 +175,8 @@ final class DanmakuView extends FrameLayout {
     }
 
     private void tick() {
-        if (!enabled || !isAttachedToWindow()) return;
+        ticking = false;
+        if (!enabled || !isAttachedToWindow() || !loaded) return;
         long now = System.currentTimeMillis();
         while (spawnIndex < items.size()) {
             Item item = items.get(spawnIndex);
@@ -149,6 +199,12 @@ final class DanmakuView extends FrameLayout {
                 active.remove(i);
             }
         }
+        startTicker();
+    }
+
+    private void startTicker() {
+        if (ticking || !enabled || !loaded || !isAttachedToWindow() || destroyed()) return;
+        ticking = true;
         postOnAnimation(ticker);
     }
 
@@ -169,8 +225,8 @@ final class DanmakuView extends FrameLayout {
         view.setMaxWidth(maxWidth);
         addView(view, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         float laneHeight = NativeTheme.dp(context, 24);
-        int lanes = Math.max(1, (int) ((getHeight() * 0.45f) / laneHeight));
-        float y = NativeTheme.dp(context, 100) + (lane % lanes) * laneHeight;
+        int lanes = Math.max(1, (int) ((getHeight() * 0.55f) / laneHeight));
+        float y = NativeTheme.dp(context, 12) + (lane % lanes) * laneHeight;
         lane += 1;
         view.setY(y);
         view.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
@@ -204,8 +260,11 @@ final class DanmakuView extends FrameLayout {
     }
 
     void destroy() {
+        destroyed = true;
+        loaded = false;
         pool.shutdownNow();
         removeCallbacks(ticker);
+        ticking = false;
         clearActive();
     }
 }

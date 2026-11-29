@@ -44,6 +44,8 @@ final class VideoEngine {
     private String backupUrl = "";
     private boolean retriedBackup = false;
     private boolean released = false;
+    private long pendingStartMs = 0;
+    private boolean wantPlay = false;
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -91,8 +93,13 @@ final class VideoEngine {
         player.setVolume(preview ? 0f : 1f);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_READY && listener != null) {
-                    listener.onReady();
+                if (state == Player.STATE_READY) {
+                    if (pendingStartMs > 0) {
+                        player.seekTo(pendingStartMs);
+                        pendingStartMs = 0;
+                    }
+                    if (wantPlay) player.setPlayWhenReady(true);
+                    if (listener != null) listener.onReady();
                 }
             }
 
@@ -139,11 +146,11 @@ final class VideoEngine {
         currentUrl = url == null ? "" : url;
         backupUrl = backup == null ? "" : backup;
         retriedBackup = false;
-        loadInternal(currentUrl, backupUrl, autoplay);
+        pendingStartMs = Math.max(0, startMs);
+        wantPlay = autoplay;
+        loadInternal(currentUrl, backupUrl, false);
         player.setRepeatMode(loop ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
         player.setVolume(muted ? 0f : 1f);
-        if (startMs > 0) player.seekTo(startMs);
-        player.setPlayWhenReady(autoplay);
         main.removeCallbacks(ticker);
         main.postDelayed(ticker, 250);
     }
@@ -183,10 +190,12 @@ final class VideoEngine {
     }
 
     void play() {
+        wantPlay = true;
         player.setPlayWhenReady(true);
     }
 
     void pause() {
+        wantPlay = false;
         player.setPlayWhenReady(false);
     }
 
@@ -195,6 +204,7 @@ final class VideoEngine {
     }
 
     void seekTo(long positionMs) {
+        pendingStartMs = 0;
         player.seekTo(Math.max(0, positionMs));
     }
 

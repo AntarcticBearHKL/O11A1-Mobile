@@ -35,6 +35,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private SidebarView sidebarView;
     private View currentView;
     private PlayerOverlay overlay;
+    private android.app.Dialog profileDialog;
     private boolean toolbarHidden;
     private boolean searchVisible;
 
@@ -202,22 +203,22 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     private void openPlayer(VideoItem item, View source) {
-        if (overlay != null || item == null) return;
+        if (item == null) return;
+        if (profileDialog != null && profileDialog.isShowing()) {
+            profileDialog.dismiss();
+        }
+        if (overlay != null) {
+            closeOverlay();
+        }
         if (feed != null) feed.onPauseFeed();
         tabBar.setHidden(true, true);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-        if (Build.VERSION.SDK_INT >= 30) {
-            android.view.WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) controller.hide(android.view.WindowInsets.Type.systemBars());
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    | View.SYSTEM_UI_FLAG_FULLSCREEN
-                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
-        }
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         PlayerOverlay view = new PlayerOverlay(this, api, cookies, item, source,
             () -> closeOverlay(), this::openProfile);
+        view.setOnOpenVideo(value -> {
+            closeOverlay();
+            openPlayer(value, null);
+        });
         overlay = view;
         root.addView(view, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -246,9 +247,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     private void openProfile(long mid) {
         if (mid <= 0) return;
-        if (overlay != null) {
-            overlay.close();
-        }
+        if (overlay != null) overlay.pauseForProfile();
         VideoListView view = new VideoListView(this, extras, VideoListView.Mode.SPACE, mid,
             (item, source) -> openPlayer(item, source), this::showLogin);
         FrameLayout holder = new FrameLayout(this);
@@ -256,10 +255,17 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         holder.addView(view, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         android.app.Dialog dialog = new android.app.Dialog(this,
-            android.R.style.Theme_Material_Light_NoActionBar_Fullscreen);
+            android.R.style.Theme_Material_NoActionBar_Fullscreen);
         dialog.setContentView(holder);
+        profileDialog = dialog;
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(
+                new android.graphics.drawable.ColorDrawable(NativeTheme.background(this)));
+        }
         dialog.setOnDismissListener(d -> {
             if (view != null) view.destroy();
+            if (profileDialog == dialog) profileDialog = null;
+            if (overlay != null) overlay.resumeAfterProfile();
         });
         dialog.show();
     }
@@ -356,9 +362,14 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private void showSettings() {
         String theme = NativeTheme.themeMode(this);
         boolean loggedIn = cookies.loggedIn();
+        boolean frictionless = FrictionlessSettings.enabled(this);
+        boolean grid = NativeTheme.prefs(this).getBoolean("home_grid", false);
         String[] items = {
             "外观：" + ("dark".equals(theme) ? "深色" : "light".equals(theme) ? "浅色" : "跟随系统"),
             "默认清晰度：" + qualityLabel(NativeTheme.quality(this)),
+            "首页布局：" + (grid ? "双列" : "单列"),
+            "流畅滚动：" + (frictionless ? "开" : "关"),
+            "流畅滚动速度：" + speedLabel(FrictionlessSettings.multiplier(this)),
             loggedIn ? "退出登录" : "扫码登录",
             "关于 O11A1"
         };
@@ -369,8 +380,23 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                     if (which == 0) chooseTheme();
                     else if (which == 1) chooseQuality();
                     else if (which == 2) {
+                        boolean next = !NativeTheme.prefs(this)
+                            .getBoolean("home_grid", false);
+                        NativeTheme.prefs(this).edit().putBoolean("home_grid", next).apply();
+                        if (feed != null) feed.setGrid(next);
+                        Toast.makeText(this, next ? "已切换为双列" : "已切换为单列",
+                            Toast.LENGTH_SHORT).show();
+                    } else if (which == 3) {
+                        boolean next = !FrictionlessSettings.enabled(this);
+                        FrictionlessSettings.setEnabled(this, next);
+                        Toast.makeText(this, next ? "流畅滚动已开启" : "流畅滚动已关闭",
+                            Toast.LENGTH_SHORT).show();
+                    } else if (which == 4) {
+                        chooseFrictionlessSpeed();
+                    } else if (which == 5) {
                         if (loggedIn) {
                             cookies.clear();
+                            FollowStore.clear();
                             Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
                         } else {
                             showLogin();
@@ -382,6 +408,31 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                             .show();
                     }
                 }, 150))
+            .show();
+    }
+
+    private static String speedLabel(float value) {
+        String text = String.format(java.util.Locale.CHINA, "%.2f", value);
+        text = text.replaceAll("0+$", "").replaceAll("\\.$", "");
+        return text + "x";
+    }
+
+    private void chooseFrictionlessSpeed() {
+        float[] values = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f};
+        String[] labels = new String[values.length];
+        int checked = 0;
+        float current = FrictionlessSettings.multiplier(this);
+        for (int i = 0; i < values.length; i++) {
+            labels[i] = speedLabel(values[i]);
+            if (Math.abs(values[i] - current) < 0.001f) checked = i;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("流畅滚动速度")
+            .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                FrictionlessSettings.setMultiplier(this, values[which]);
+                dialog.dismiss();
+                Toast.makeText(this, "已设为 " + labels[which], Toast.LENGTH_SHORT).show();
+            })
             .show();
     }
 
@@ -470,6 +521,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     @Override public void onBackPressed() {
+        if (profileDialog != null && profileDialog.isShowing()) {
+            profileDialog.dismiss();
+            return;
+        }
         if (myView != null) {
             closeMyView();
             return;
@@ -490,6 +545,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     @Override protected void onDestroy() {
+        if (profileDialog != null) {
+            profileDialog.dismiss();
+            profileDialog = null;
+        }
         if (feed != null) feed.destroy();
         if (fish != null) fish.destroy();
         if (myView != null) {

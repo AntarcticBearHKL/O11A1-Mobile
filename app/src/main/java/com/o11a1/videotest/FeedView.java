@@ -4,12 +4,16 @@ import android.content.Context;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Choreographer;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -40,7 +44,7 @@ final class FeedView extends FrameLayout {
     private final CookieStore cookies;
     private final Host host;
     private final RecyclerView list;
-    private final LinearLayoutManager layoutManager;
+    private LinearLayoutManager layoutManager;
     private final CardAdapter adapter;
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -59,6 +63,20 @@ final class FeedView extends FrameLayout {
     private boolean searchDragging = false;
     private boolean sidebarGesture = false;
     private boolean toolbarHidden = false;
+    private boolean grid = false;
+    private boolean frictionlessPending = false;
+    private boolean frictionlessMonitoring = false;
+    private boolean frictionlessActive = false;
+    private boolean frictionlessLocked = false;
+    private long frictionlessStartAt = 0;
+    private long frictionlessLastAt = 0;
+    private int frictionlessLastOffset = 0;
+    private float frictionlessSpeed = 0;
+    private long frameLastNs = 0;
+    private VelocityTracker velocityTracker;
+    private final int frictionlessSlop;
+    private final Choreographer.FrameCallback driveFrame = this::driveFrictionless;
+    private final Runnable monitorTick = this::monitorFrictionless;
 
     FeedView(Context context, BiliApi api, BiliExtras extras, CookieStore cookies, Host host) {
         super(context);
@@ -67,15 +85,61 @@ final class FeedView extends FrameLayout {
         this.extras = extras;
         this.cookies = cookies;
         this.host = host;
+        frictionlessSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        grid = NativeTheme.prefs(context).getBoolean("home_grid", false);
         setBackgroundColor(NativeTheme.background(context));
         setClipChildren(true);
 
-        list = new RecyclerView(context);
-        layoutManager = new LinearLayoutManager(context);
+        list = new RecyclerView(context) {
+            private VelocityTracker touchTracker;
+
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                if (FrictionlessSettings.enabled(context)) {
+                    switch (event.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            stopFrictionless(false);
+                            if (touchTracker != null) touchTracker.recycle();
+                            touchTracker = VelocityTracker.obtain();
+                            touchTracker.addMovement(event);
+                            break;
+                        case MotionEvent.ACTION_MOVE:
+                            if (touchTracker != null) touchTracker.addMovement(event);
+                            break;
+                        case MotionEvent.ACTION_UP:
+                            if (touchTracker != null) {
+                                touchTracker.addMovement(event);
+                                touchTracker.computeCurrentVelocity(1000);
+                                float vy = touchTracker.getYVelocity();
+                                if (vy < -900f * context.getResources()
+                                    .getDisplayMetrics().density
+                                    && canScrollVertically(1)) {
+                                    frictionlessPending = true;
+                                }
+                                touchTracker.recycle();
+                                touchTracker = null;
+                            }
+                            break;
+                        case MotionEvent.ACTION_CANCEL:
+                            if (touchTracker != null) {
+                                touchTracker.recycle();
+                                touchTracker = null;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                return super.dispatchTouchEvent(event);
+            }
+        };
+        layoutManager = grid ? new GridLayoutManager(context, 2)
+            : new LinearLayoutManager(context);
         list.setLayoutManager(layoutManager);
         list.setBackgroundColor(NativeTheme.background(context));
         list.setClipToPadding(false);
-        list.setPadding(0, statusBar(), 0, NativeTheme.dp(context, 104) + bottomInset());
+        list.setPadding(grid ? NativeTheme.dp(context, 10) : 0, statusBar(),
+            grid ? NativeTheme.dp(context, 10) : 0,
+            NativeTheme.dp(context, 104) + bottomInset());
         adapter = new CardAdapter();
         list.setAdapter(adapter);
         addView(list, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -109,9 +173,17 @@ final class FeedView extends FrameLayout {
 
             @Override public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int state) {
                 if (state == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    stopFrictionless(false);
                     previewHidden(true);
                     if (previewEngine != null) previewEngine.pause();
+                } else if (state == RecyclerView.SCROLL_STATE_SETTLING) {
+                    if (frictionlessPending && FrictionlessSettings.enabled(context)) {
+                        frictionlessPending = false;
+                        beginFrictionlessMonitor();
+                    }
                 } else if (state == RecyclerView.SCROLL_STATE_IDLE) {
+                    frictionlessPending = false;
+                    if (frictionlessActive || frictionlessMonitoring) return;
                     schedulePreview();
                 }
             }
@@ -187,7 +259,7 @@ final class FeedView extends FrameLayout {
     private final Runnable previewRunnable = this::startPreview;
 
     private void startPreview() {
-        if (searchOpen || adapter.getItemCount() == 0) return;
+        if (searchOpen || grid || adapter.getItemCount() == 0) return;
         int first = layoutManager.findFirstVisibleItemPosition();
         int last = layoutManager.findLastVisibleItemPosition();
         if (first < 0) return;
@@ -391,6 +463,101 @@ final class FeedView extends FrameLayout {
         }
     }
 
+    private void beginFrictionlessMonitor() {
+        if (frictionlessActive || frictionlessMonitoring) return;
+        if (!FrictionlessSettings.enabled(context)) return;
+        frictionlessMonitoring = true;
+        frictionlessLocked = false;
+        long now = System.currentTimeMillis();
+        frictionlessStartAt = now;
+        frictionlessLastAt = now;
+        frictionlessLastOffset = list.computeVerticalScrollOffset();
+        frictionlessSpeed = 0;
+        previewHidden(true);
+        if (previewEngine != null) previewEngine.pause();
+        main.removeCallbacks(monitorTick);
+        main.postDelayed(monitorTick, 40);
+    }
+
+    private void monitorFrictionless() {
+        if (!frictionlessMonitoring) return;
+        if (!FrictionlessSettings.enabled(context)) {
+            stopFrictionless(true);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long elapsed = now - frictionlessLastAt;
+        int offset = list.computeVerticalScrollOffset();
+        if (elapsed >= 40) {
+            float speed = (offset - frictionlessLastOffset) * 1000f / elapsed;
+            frictionlessSpeed = speed;
+            frictionlessLastOffset = offset;
+            frictionlessLastAt = now;
+            float target = FrictionlessSettings.cruisePxPerSecond(context);
+            if (speed > 0 && speed <= target) {
+                lockFrictionless();
+                return;
+            }
+        }
+        if (list.getScrollState() == RecyclerView.SCROLL_STATE_IDLE
+            || !list.canScrollVertically(1)
+            || now - frictionlessStartAt > 2500) {
+            stopFrictionless(true);
+            return;
+        }
+        main.postDelayed(monitorTick, 40);
+    }
+
+    private void lockFrictionless() {
+        frictionlessMonitoring = false;
+        frictionlessLocked = true;
+        frictionlessActive = true;
+        list.stopScroll();
+        frameLastNs = 0;
+        Choreographer.getInstance().removeFrameCallback(driveFrame);
+        Choreographer.getInstance().postFrameCallback(driveFrame);
+    }
+
+    private void driveFrictionless(long frameTimeNanos) {
+        if (!frictionlessActive) return;
+        if (!FrictionlessSettings.enabled(context)) {
+            stopFrictionless(true);
+            return;
+        }
+        if (frameLastNs == 0) {
+            frameLastNs = frameTimeNanos;
+            Choreographer.getInstance().postFrameCallback(driveFrame);
+            return;
+        }
+        float dt = Math.min(0.05f,
+            Math.max(0f, (frameTimeNanos - frameLastNs) / 1_000_000_000f));
+        frameLastNs = frameTimeNanos;
+        if (dt <= 0) {
+            Choreographer.getInstance().postFrameCallback(driveFrame);
+            return;
+        }
+        if (!list.canScrollVertically(1)) {
+            stopFrictionless(true);
+            return;
+        }
+        int delta = Math.round(FrictionlessSettings.cruisePxPerSecond(context) * dt);
+        if (delta > 0) list.scrollBy(0, delta);
+        Choreographer.getInstance().postFrameCallback(driveFrame);
+    }
+
+    private void stopFrictionless(boolean restartPreview) {
+        boolean wasActive = frictionlessActive || frictionlessMonitoring
+            || frictionlessPending;
+        frictionlessActive = false;
+        frictionlessMonitoring = false;
+        frictionlessPending = false;
+        frictionlessLocked = false;
+        frictionlessSpeed = 0;
+        main.removeCallbacks(monitorTick);
+        Choreographer.getInstance().removeFrameCallback(driveFrame);
+        if (wasActive && restartPreview) schedulePreview();
+    }
+
     void onResumeFeed() {
         schedulePreview();
     }
@@ -400,6 +567,7 @@ final class FeedView extends FrameLayout {
     }
 
     void destroy() {
+        stopFrictionless(false);
         previewToken += 1;
         main.removeCallbacks(previewRunnable);
         pool.shutdownNow();
@@ -414,6 +582,31 @@ final class FeedView extends FrameLayout {
 
     boolean isSearchOpen() {
         return searchOpen;
+    }
+
+    boolean isGrid() {
+        return grid;
+    }
+
+    void setGrid(boolean value) {
+        if (grid == value) return;
+        grid = value;
+        NativeTheme.prefs(context).edit().putBoolean("home_grid", value).apply();
+        stopFrictionless(false);
+        previewHidden(true);
+        if (previewEngine != null) previewEngine.pause();
+        if (previewEngine != null && previewEngine.view().getParent() instanceof ViewGroup) {
+            ((ViewGroup) previewEngine.view().getParent()).removeView(previewEngine.view());
+        }
+        layoutManager = grid ? new GridLayoutManager(context, 2)
+            : new LinearLayoutManager(context);
+        list.setLayoutManager(layoutManager);
+        list.setPadding(grid ? NativeTheme.dp(context, 10) : 0, statusBar(),
+            grid ? NativeTheme.dp(context, 10) : 0,
+            NativeTheme.dp(context, 104) + bottomInset());
+        adapter.notifyDataSetChanged();
+        list.scrollToPosition(0);
+        schedulePreview();
     }
 
     void closeSearchFromHost() {
@@ -439,35 +632,57 @@ final class FeedView extends FrameLayout {
         @NonNull
         @Override
         public CardHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            if (grid) {
+                HomeGridCardView card = new HomeGridCardView(context);
+                int margin = NativeTheme.dp(context, 4);
+                RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+                params.setMargins(margin, 0, margin, NativeTheme.dp(context, 8));
+                card.setLayoutParams(params);
+                return new CardHolder(null, card);
+            }
             HomeCardView card = new HomeCardView(context);
             RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
             params.bottomMargin = NativeTheme.dp(context, 14);
             card.setLayoutParams(params);
-            return new CardHolder(card);
+            return new CardHolder(card, null);
         }
 
         @Override
         public void onBindViewHolder(@NonNull CardHolder holder, int position) {
             VideoItem item = items.get(position);
-            holder.card.setItem(item,
-                () -> host.onOpenProfile(item.mid),
-                () -> host.onOpenPlayer(item, holder.card.mediaHost()));
+            if (grid && holder.gridCard != null) {
+                holder.gridCard.setItem(item, () -> host.onOpenPlayer(item,
+                    holder.gridCard.mediaHost()));
+            } else if (holder.card != null) {
+                holder.card.setItem(item,
+                    () -> host.onOpenProfile(item.mid),
+                    () -> host.onOpenPlayer(item, holder.card.mediaHost()));
+            }
         }
 
         @Override
         public int getItemCount() {
             return items.size();
         }
+
+        @Override
+        public int getItemViewType(int position) {
+            return grid ? 1 : 0;
+        }
     }
 
     static final class CardHolder extends RecyclerView.ViewHolder {
         final HomeCardView card;
+        final HomeGridCardView gridCard;
 
-        CardHolder(HomeCardView card) {
-            super(card);
+        CardHolder(HomeCardView card, HomeGridCardView gridCard) {
+            super(card != null ? card : gridCard);
             this.card = card;
+            this.gridCard = gridCard;
         }
     }
 }

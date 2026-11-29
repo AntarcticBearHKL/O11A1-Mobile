@@ -45,7 +45,9 @@ final class ProgressWheelView extends View {
 
     @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
-        int height = NativeTheme.dp(getContext(), 48);
+        int height = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY
+            ? MeasureSpec.getSize(heightMeasureSpec)
+            : NativeTheme.dp(getContext(), 44);
         setMeasuredDimension(width, height);
     }
 
@@ -54,24 +56,32 @@ final class ProgressWheelView extends View {
         float left = NativeTheme.dp(getContext(), 2);
         float right = getWidth() - NativeTheme.dp(getContext(), 2);
         float usable = Math.max(1, right - left);
-        float bottom = NativeTheme.dp(getContext(), 28);
+        float bottom = Math.min(getHeight() - NativeTheme.dp(getContext(), 12),
+            getHeight() * 0.58f);
+        float fade = NativeTheme.dp(getContext(), 18);
         int count = 48;
+        boolean dark = NativeTheme.isDark(getContext());
         for (int i = 0; i <= count; i++) {
             float ratio = i / (float) count;
             float x = left + usable * ratio;
             boolean major = i % 6 == 0;
-            boolean dark = NativeTheme.isDark(getContext());
+            float edge = Math.min(1f, Math.min((x - left) / fade, (right - x) / fade));
+            int alpha = (int) (255 * Math.max(0f, Math.min(1f, edge)));
             if (major) {
                 tick.setColor(dark ? 0xF28BA0BA : 0xFF677D9A);
             } else {
                 tick.setColor(dark ? 0xAD7C828A : 0x9E9EA2A8);
             }
+            tick.setAlpha(alpha);
             tick.setStrokeWidth(NativeTheme.dp(getContext(), major ? 1.2f : 0.8f));
             float h = NativeTheme.dp(getContext(), major ? 11 : 6);
             canvas.drawLine(x, bottom - h, x, bottom, tick);
         }
         float x = left + usable * (float) progress;
+        float edge = Math.min(1f, Math.min((x - left) / fade, (right - x) / fade));
+        needle.setAlpha((int) (255 * Math.max(0f, Math.min(1f, edge))));
         canvas.drawLine(x, NativeTheme.dp(getContext(), 5), x, bottom + NativeTheme.dp(getContext(), 3), needle);
+        label.setAlpha(255);
         float labelY = bottom + NativeTheme.dp(getContext(), 15);
         canvas.drawText(current, left, labelY, label);
         float width = label.measureText(duration);

@@ -114,6 +114,34 @@ final class NativeTheme {
         return (age / (365 * 86400)) + "年前";
     }
 
+    static String count(long value) {
+        if (value >= 100_000_000L) {
+            double n = value / 100_000_000.0;
+            return trim(n) + "亿";
+        }
+        if (value >= 10_000L) {
+            double n = value / 10_000.0;
+            return trim(n) + "万";
+        }
+        return String.valueOf(value);
+    }
+
+    private static String trim(double value) {
+        if (value >= 100) return String.valueOf(Math.round(value));
+        if (value >= 10) return String.format(java.util.Locale.CHINA, "%.1f", value)
+            .replace(".0", "");
+        return String.format(java.util.Locale.CHINA, "%.1f", value)
+            .replace(".0", "");
+    }
+
+    static int surface(Context context) {
+        return isDark(context) ? 0xFF121216 : 0xFFF2F2F7;
+    }
+
+    static int card(Context context) {
+        return isDark(context) ? 0xFF1A1A1E : 0xFFFFFFFF;
+    }
+
     static int freshnessColor(long pubdate) {
         if (pubdate <= 0) return 0xFF8A909B;
         long seconds = pubdate > 100_000_000_000L ? pubdate / 1000 : pubdate;

@@ -44,11 +44,20 @@ the Bilibili Referer/Origin/User-Agent/Cookie headers. No proxy is used.
 ## Android
 
 - `MainActivity.java` — native root, tab switching, player overlay, PiP.
-- `FeedView.java` — `ViewPager2` feed, shared preview engine, horizontal search
-  drag, pagination.
-- `VideoPageView.java` — card layout, cover, dark glass panel, footer.
-- `PlayerOverlay.java` — full-screen player, pull-down window, long-press 2x,
-  48dp progress wheel, PiP mode.
+- `FeedView.java` — `ViewPager2`-free home `RecyclerView` (single column or
+  two-column grid), search drag, pagination, frictionless cruising.
+- `HomeCardView.java` / `HomeGridCardView.java` — large and compact cards.
+- `PlayerOverlay.java` — portrait player page with drag-anywhere scrubbing,
+  frosted seek bubble/loading pill, edge-faded wheel, history resume, and the
+  floating detail/comments/recommendations dock.
+- `PlayerDetailView.java` — cover/meta card, stacked owner deck, actions,
+  playback settings, description, `UP最新视频` / `UP最赞视频`.
+- `CommentsPanelView.java` — embedded comments with the 50/50 header, IP
+  location, inline replies, image strip and pinch/double-tap viewer.
+- `OwnerDeckView.java` — circular multi-UP card deck and follow controls.
+- `FollowStore.java` / `WatchStore.java` — shared follow and progress ledgers.
+- `RelatedView.java` — related-video page.
+- `FrictionlessSettings.java` — 150dp/s base cruise settings.
 - `VideoEngine.java` — ExoPlayer + Media3; direct CDN requests with headers.
 - `BiliApi.java` / `BiliExtras.java` / `CookieStore.java` — API and session.
 - `LoginDialog.java` — native QR login using ZXing.
@@ -59,17 +68,21 @@ the Bilibili Referer/Origin/User-Agent/Cookie headers. No proxy is used.
 
 1. Feed loads recommendation JSON from the native API client.
 2. The focused card resolves a 360P progressive URL (`qn=16`) and attaches a
-   native player view inside the card. Preview is muted and loops.
-3. Tapping the card resolves 720P/1080P progressive media and opens the native
-   player overlay/controller. The preview player stops.
-4. Pulling down shrinks the native video view into a window over the still
-   visible feed. Closing the window stops and releases playback; it never starts
-   PiP.
-5. Backgrounding while playing:
+   native player view inside the card. Preview is muted and loops. Grid mode
+   skips the inline preview.
+3. Tapping the card resolves 720P/1080P progressive media and opens the
+   portrait player page. Playback resumes from the saved position, or from the
+   last watched position carried by the feed item; the final three seconds
+   restart at the beginning.
+4. The page under the stage switches between detail, comments and related via
+   the glass dock; detail loads the owner deck and both UP recommendation
+   pools. Opening the UP profile pauses the player and returning resumes it.
+5. Pulling down (or the back key) saves progress and returns to the feed.
+6. Backgrounding while playing:
    - iOS AVKit starts PiP automatically from the inline layer.
    - Android `onUserLeaveHint` calls `enterPictureInPictureMode` only when the
      main player is playing.
-6. Restoring from PiP returns to the player. Closing PiP stops playback.
+7. Restoring from PiP returns to the player. Closing PiP stops playback.
 
 ## Theming
 

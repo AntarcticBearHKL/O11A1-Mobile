@@ -14,6 +14,7 @@ final class VideoItem {
     String duration = "00:00";
     int durationSec = 0;
     long play = 0;
+    long like = 0;
     String playText = "0";
     long pubdate = 0;
     String desc = "";
@@ -36,6 +37,7 @@ final class VideoItem {
         item.duration = json.optString("duration", "00:00");
         item.durationSec = json.optInt("durationSec", 0);
         item.play = json.optLong("play", 0);
+        item.like = json.optLong("like", 0);
         item.playText = json.optString("playText", String.valueOf(item.play));
         item.pubdate = json.optLong("pubdate", 0);
         item.desc = json.optString("desc", "");
