@@ -382,7 +382,7 @@ final class HomeCardCell: UITableViewCell {
     title.attributedText = NSAttributedString(
       string: item.title,
       attributes: [
-        .font: UIFont.systemFont(ofSize: 17, weight: .bold),
+        .font: UIFont.systemFont(ofSize: 17, weight: .light),
         .foregroundColor: NativeTheme.foreground,
         .paragraphStyle: paragraph,
       ])
