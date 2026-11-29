@@ -64,6 +64,8 @@ final class FeedView extends FrameLayout {
     private boolean sidebarGesture = false;
     private boolean toolbarHidden = false;
     private boolean grid = false;
+    private boolean feedMovingAtTouch = false;
+    private boolean suppressCardTapForTouch = false;
     private boolean frictionlessPending = false;
     private boolean frictionlessMonitoring = false;
     private boolean frictionlessActive = false;
@@ -94,10 +96,22 @@ final class FeedView extends FrameLayout {
             private VelocityTracker touchTracker;
 
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    // Any touch that lands on a moving feed is a stop gesture.
+                    // Cancel frictionless and suppress this touch's card tap,
+                    // even when frictionless browsing is disabled and only the
+                    // native RecyclerView fling is running. The next touch,
+                    // starting from rest, clears the flag and taps normally.
+                    suppressCardTapForTouch = isFeedMoving();
+                    if (suppressCardTapForTouch
+                        && getScrollState() != RecyclerView.SCROLL_STATE_IDLE) {
+                        stopScroll();
+                    }
+                    stopFrictionless(false);
+                }
                 if (FrictionlessSettings.enabled(context)) {
                     switch (event.getActionMasked()) {
                         case MotionEvent.ACTION_DOWN:
-                            stopFrictionless(false);
                             if (touchTracker != null) touchTracker.recycle();
                             touchTracker = VelocityTracker.obtain();
                             touchTracker.addMovement(event);
@@ -348,11 +362,12 @@ final class FeedView extends FrameLayout {
                 gestureStartAt = System.currentTimeMillis();
                 searchDragging = false;
                 sidebarGesture = false;
+                feedMovingAtTouch = isFeedMoving();
                 return false;
             case MotionEvent.ACTION_MOVE:
                 float dx = event.getX() - gestureDownX;
                 float dy = event.getY() - gestureDownY;
-                if (!searchDragging && !sidebarGesture
+                if (!searchDragging && !sidebarGesture && !feedMovingAtTouch
                     && Math.abs(dx) > NativeTheme.dp(context, 28)
                     && Math.abs(dx) > Math.abs(dy) * 1.3f) {
                     if (dx < 0) {
@@ -558,6 +573,15 @@ final class FeedView extends FrameLayout {
         if (wasActive && restartPreview) schedulePreview();
     }
 
+    private boolean isFeedMoving() {
+        return frictionlessActive || frictionlessMonitoring || frictionlessPending
+            || (list != null && list.getScrollState() != RecyclerView.SCROLL_STATE_IDLE);
+    }
+
+    boolean canOpenCard() {
+        return !suppressCardTapForTouch && !isFeedMoving();
+    }
+
     void onResumeFeed() {
         schedulePreview();
     }
@@ -655,12 +679,20 @@ final class FeedView extends FrameLayout {
         public void onBindViewHolder(@NonNull CardHolder holder, int position) {
             VideoItem item = items.get(position);
             if (grid && holder.gridCard != null) {
-                holder.gridCard.setItem(item, () -> host.onOpenPlayer(item,
-                    holder.gridCard.mediaHost()));
+                holder.gridCard.setItem(item, () -> {
+                    if (!canOpenCard()) return;
+                    host.onOpenPlayer(item, holder.gridCard.mediaHost());
+                });
             } else if (holder.card != null) {
                 holder.card.setItem(item,
-                    () -> host.onOpenProfile(item.mid),
-                    () -> host.onOpenPlayer(item, holder.card.mediaHost()));
+                    () -> {
+                        if (!canOpenCard()) return;
+                        host.onOpenProfile(item.mid);
+                    },
+                    () -> {
+                        if (!canOpenCard()) return;
+                        host.onOpenPlayer(item, holder.card.mediaHost());
+                    });
             }
         }
 

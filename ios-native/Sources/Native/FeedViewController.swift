@@ -53,6 +53,9 @@ final class FeedViewController: UIViewController,
   private var frictionlessWindowOffset: CGFloat = 0
   private var frictionlessWindows = 0
   private var frictionlessSpeed = FrictionlessSettings.cruiseSpeed
+  /// Touching a moving feed must only stop the motion. This marks the touch
+  /// that halted a fling/cruise so its card tap cannot open a video.
+  private var suppressCardTapForTouch = false
 
   private struct FeedAnchor {
     let key: String
@@ -671,8 +674,11 @@ final class FeedViewController: UIViewController,
       self?.prefetchPlayURL(item)
     }
     cell.onAvatar = { [weak self] in
-      self?.suspendPreviewForProfile()
-      self?.onProfile?(item.mid)
+      guard let self = self,
+            !self.suppressCardTapForTouch,
+            !self.isFeedScrolling() else { return }
+      self.suspendPreviewForProfile()
+      self.onProfile?(item.mid)
     }
     cell.onPreviewScrub = { [weak self, weak cell] ratio, finished in
       guard let self = self, let cell = cell,
@@ -709,6 +715,7 @@ final class FeedViewController: UIViewController,
   }
 
   private func open(_ item: VideoItem, source: UIView) {
+    guard !suppressCardTapForTouch, !isFeedScrolling() else { return }
     if item.seasonId > 0 || item.kind == "season" {
       onSeason?(item)
       return
@@ -1371,10 +1378,17 @@ final class FeedViewController: UIViewController,
 
   func isFeedScrolling() -> Bool {
     return table.isDragging || table.isDecelerating
+      || frictionlessActive || frictionlessMonitoring || frictionlessPending
   }
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                          shouldReceive touch: UITouch) -> Bool {
+    if gestureRecognizer is UILongPressGestureRecognizer {
+      // Every feed touch starts here. A touch that begins while the stream is
+      // moving is reserved for stopping it; the next touch (from rest) can tap
+      // through normally.
+      suppressCardTapForTouch = isFeedScrolling()
+    }
     if gestureRecognizer === searchPan || gestureRecognizer === sidebarPan {
       feedScrollingAtTouch = isFeedScrolling()
     }
