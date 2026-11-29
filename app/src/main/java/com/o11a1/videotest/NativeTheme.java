@@ -165,6 +165,66 @@ final class NativeTheme {
         return drawable;
     }
 
+    private static final long[] OWNER_TIER_MIN = {
+        0L, 1_000L, 10_000L, 100_000L, 500_000L, 1_000_000L, 5_000_000L
+    };
+
+    private static final int[][] OWNER_TIERS = {
+        {0xFFF6F7F9, 0xFFEAEDF1, 0xFFA3B0BF},
+        {0xFFEEF5F0, 0xFFDAECE2, 0xFF8CB39E},
+        {0xFFEAF2FA, 0xFFD8E5F4, 0xFF85A3C7},
+        {0xFFF9EEEF, 0xFFF2DDDF, 0xFFC78F99},
+        {0xFFFBEADF, 0xFFF5D5C6, 0xFFD49973},
+        {0xFFFBE4D3, 0xFFF6CBB0, 0xFFD98C5E},
+        {0xFFF9DDD1, 0xFFF4C1A4, 0xFFD17A57}
+    };
+
+    private static int[] ownerTier(long followers) {
+        int index = 0;
+        for (int i = 0; i < OWNER_TIER_MIN.length; i++) {
+            if (followers >= OWNER_TIER_MIN[i]) index = i;
+        }
+        return OWNER_TIERS[index];
+    }
+
+    static int[] ownerGradientColors(Context context, long followers) {
+        int[] tier = ownerTier(Math.max(0, followers));
+        if (isDark(context)) {
+            return new int[]{blend(tier[0], Color.BLACK, 0.80f),
+                blend(tier[1], Color.BLACK, 0.86f)};
+        }
+        return new int[]{tier[0], tier[1]};
+    }
+
+    static int ownerAccent(Context context, long followers) {
+        int[] tier = ownerTier(Math.max(0, followers));
+        return isDark(context) ? blend(tier[2], Color.BLACK, 0.30f) : tier[2];
+    }
+
+    static int[] ownerRingColors(Context context, long followers) {
+        int[] gradient = ownerGradientColors(context, followers);
+        int accent = ownerAccent(context, followers);
+        return new int[]{accent, gradient[0], gradient[1], accent};
+    }
+
+    static GradientDrawable ownerGradient(Context context, long followers, float radiusPx) {
+        GradientDrawable drawable = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            ownerGradientColors(context, followers));
+        drawable.setCornerRadius(radiusPx);
+        drawable.setStroke(Math.max(1, dp(context, 0.5f)), hairline(context));
+        return drawable;
+    }
+
+    static int blend(int from, int to, float amount) {
+        float t = Math.max(0f, Math.min(1f, amount));
+        int a = Math.round(Color.alpha(from) + (Color.alpha(to) - Color.alpha(from)) * t);
+        int r = Math.round(Color.red(from) + (Color.red(to) - Color.red(from)) * t);
+        int g = Math.round(Color.green(from) + (Color.green(to) - Color.green(from)) * t);
+        int b = Math.round(Color.blue(from) + (Color.blue(to) - Color.blue(from)) * t);
+        return Color.argb(a, r, g, b);
+    }
+
     static GradientDrawable glassPanel(Context context, float radiusPx) {
         GradientDrawable drawable = rounded(glass(context), radiusPx);
         drawable.setStroke(Math.max(1, dp(context, 0.5f)), hairline(context));

@@ -402,6 +402,8 @@ final class UpProfileViewController: UIViewController, UITableViewDataSource,
 
   private func showProfile(_ cached: CachedUpProfile) {
     cachedProfile = cached
+    heroBackground.follower = cached.follower
+    avatarRing.follower = cached.follower
     nameLabel.text = cached.name
     if !cached.face.isEmpty {
       ImageLoader.shared.load(cached.face, into: avatar)

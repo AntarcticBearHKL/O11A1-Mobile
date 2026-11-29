@@ -369,8 +369,16 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
     }
 
     private final class RingView extends View {
+        private long follower = 0;
+
         RingView(Context context) {
             super(context);
+        }
+
+        void setFollower(long value) {
+            if (follower == value) return;
+            follower = value;
+            invalidate();
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -380,9 +388,8 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             float radius = Math.min(getWidth(), getHeight()) / 2f - ringPaint.getStrokeWidth();
             ringRect.set(cx - radius, cy - radius, cx + radius, cy + radius);
             canvas.drawCircle(cx, cy, radius, ringTrack);
-            ringPaint.setShader(new android.graphics.SweepGradient(cx, cy, new int[]{
-                0xFFFF7AA2, 0xFF7FB6FF, 0xFFFFD37A, 0xFFFF7AA2
-            }, new float[]{0f, 0.35f, 0.7f, 1f}));
+            int[] colors = NativeTheme.ownerRingColors(getContext(), follower);
+            ringPaint.setShader(new android.graphics.SweepGradient(cx, cy, colors, null));
             canvas.drawArc(ringRect, -90f, 360f, false, ringPaint);
         }
     }
@@ -394,6 +401,7 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
         private final TextView meta;
         private final TextView follow;
         private final View hero;
+        private final RingView ring;
         private boolean following = false;
         private boolean busy = false;
         FollowAction onFollow;
@@ -405,18 +413,11 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             setClickable(true);
 
             hero = new View(context);
-            GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                NativeTheme.isDark(context)
-                    ? new int[]{0xFF2B3040, 0xFF161A22}
-                    : new int[]{0xFFFFFFFF, 0xFFE9EDF5});
-            bg.setCornerRadius(NativeTheme.dp(context, 18));
-            bg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)),
-                NativeTheme.hairline(context));
-            hero.setBackground(bg);
+            hero.setBackground(NativeTheme.ownerGradient(
+                context, 0, NativeTheme.dp(context, 18)));
             addView(hero, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-            RingView ring = new RingView(context);
+            ring = new RingView(context);
             LayoutParams ringParams = new LayoutParams(NativeTheme.dp(context, 60),
                 NativeTheme.dp(context, 60));
             ringParams.leftMargin = NativeTheme.dp(context, 16);
@@ -494,6 +495,9 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             }
             if (text.length() == 0 && !value.role.isEmpty()) text.append(value.role);
             meta.setText(text.toString());
+            hero.setBackground(NativeTheme.ownerGradient(
+                getContext(), value.follower, NativeTheme.dp(getContext(), 18)));
+            ring.setFollower(value.follower);
             if (value.face == null || value.face.isEmpty()) {
                 avatar.setImageResource(android.R.drawable.sym_def_app_icon);
             } else {

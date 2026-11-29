@@ -26,6 +26,12 @@ final class GlassTabBarView extends FrameLayout {
         R.drawable.ic_nav_dynamic,
         R.drawable.ic_nav_fish
     };
+    private final int[] macaronSoft = {
+        0xFFF6C9D5, 0xFFCDEBDD, 0xFFDBD7F4, 0xFFFBE9C6
+    };
+    private final int[] macaronDeep = {
+        0xFFB65D78, 0xFF4E8B6E, 0xFF6F64A5, 0xFFA17C32
+    };
     private final LinearLayout row;
     private final LinearLayout[] items = new LinearLayout[titles.length];
     private final ImageView[] images = new ImageView[titles.length];
@@ -50,7 +56,7 @@ final class GlassTabBarView extends FrameLayout {
         setElevation(NativeTheme.dp(context, 12));
 
         pill = new View(context);
-        GradientDrawable pillBg = NativeTheme.rounded(NativeTheme.navPill(),
+        GradientDrawable pillBg = NativeTheme.rounded(macaronSoft[0],
             NativeTheme.dp(context, 18));
         pill.setBackground(pillBg);
         LayoutParams pillParams = new LayoutParams(0, 0);
@@ -106,11 +112,12 @@ final class GlassTabBarView extends FrameLayout {
         if (index < 0 || index >= items.length) return;
         boolean changed = index != selected;
         selected = index;
+        boolean dark = NativeTheme.isDark(getContext());
         for (int i = 0; i < items.length; i++) {
             boolean active = i == index;
             int color = active
-                ? NativeTheme.tabActive(getContext())
-                : NativeTheme.tabInactive(getContext());
+                ? macaronDeep[i]
+                : (dark ? macaronSoft[i] : macaronDeep[i]);
             images[i].setColorFilter(color);
             labels[i].setTextColor(color);
             labels[i].setTypeface(Typeface.create(
@@ -118,6 +125,8 @@ final class GlassTabBarView extends FrameLayout {
             items[i].setBackground(null);
             items[i].setAlpha(1f);
         }
+        pill.setBackground(NativeTheme.rounded(macaronSoft[index],
+            NativeTheme.dp(getContext(), 18)));
         if (changed) {
             animatePillToSelected();
             bounce(images[index]);
@@ -146,17 +155,20 @@ final class GlassTabBarView extends FrameLayout {
 
     private void positionPill() {
         if (items[selected].getWidth() <= 0) return;
-        int width = Math.max(0, items[selected].getWidth());
-        int height = Math.max(0, getHeight());
+        int insetX = NativeTheme.dp(getContext(), 6);
+        int insetY = NativeTheme.dp(getContext(), 8);
+        int width = Math.max(0, items[selected].getWidth() - insetX * 2);
+        int height = Math.max(0, getHeight() - insetY * 2);
         LayoutParams params = (LayoutParams) pill.getLayoutParams();
-        if (params.width != width || params.height != height) {
+        if (params.width != width || params.height != height
+            || params.topMargin != insetY) {
             params.width = width;
             params.height = height;
             params.leftMargin = 0;
-            params.topMargin = 0;
+            params.topMargin = insetY;
             pill.setLayoutParams(params);
         }
-        pillLeft = row.getLeft() + items[selected].getLeft();
+        pillLeft = row.getLeft() + items[selected].getLeft() + insetX;
         pill.setTranslationX(pillLeft);
     }
 
@@ -169,7 +181,8 @@ final class GlassTabBarView extends FrameLayout {
             positionPill();
             return;
         }
-        float target = row.getLeft() + items[selected].getLeft();
+        float target = row.getLeft() + items[selected].getLeft()
+            + NativeTheme.dp(getContext(), 6);
         if (pillAnimator != null) pillAnimator.cancel();
         float startLeft = pill.getTranslationX();
         pillAnimator = ValueAnimator.ofFloat(0f, 1f);

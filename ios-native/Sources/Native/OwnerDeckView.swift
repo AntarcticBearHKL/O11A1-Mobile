@@ -369,6 +369,8 @@ private final class OwnerCardView: UIView {
 
   func update(_ owner: VideoOwner) {
     self.owner = owner
+    hero.follower = owner.follower
+    ring.follower = owner.follower
     nameLabel.text = owner.name.isEmpty ? "UP 主" : owner.name
     metaLabel.text = metaText(owner)
     if !owner.face.isEmpty {

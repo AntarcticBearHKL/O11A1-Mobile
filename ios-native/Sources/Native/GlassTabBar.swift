@@ -20,12 +20,32 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   private let menuTitles = ["直播", "番剧", "消息", "历史"]
   private let menuSymbols = ["play.rectangle.fill", "rectangle.split.3x1",
                              "text.bubble.fill", "clock.arrow.circlepath"]
+  private let macaronSoft: [UIColor] = [
+    UIColor(red: 0.965, green: 0.788, blue: 0.835, alpha: 1),
+    UIColor(red: 0.804, green: 0.922, blue: 0.867, alpha: 1),
+    UIColor(red: 0.859, green: 0.843, blue: 0.957, alpha: 1),
+    UIColor(red: 0.984, green: 0.914, blue: 0.776, alpha: 1),
+    UIColor(red: 0.812, green: 0.910, blue: 0.969, alpha: 1),
+    UIColor(red: 0.980, green: 0.847, blue: 0.780, alpha: 1),
+    UIColor(red: 0.949, green: 0.827, blue: 0.898, alpha: 1),
+    UIColor(red: 0.867, green: 0.910, blue: 0.831, alpha: 1),
+  ]
+  private let macaronDeep: [UIColor] = [
+    UIColor(red: 0.714, green: 0.365, blue: 0.471, alpha: 1),
+    UIColor(red: 0.306, green: 0.545, blue: 0.431, alpha: 1),
+    UIColor(red: 0.435, green: 0.392, blue: 0.647, alpha: 1),
+    UIColor(red: 0.631, green: 0.486, blue: 0.196, alpha: 1),
+    UIColor(red: 0.294, green: 0.498, blue: 0.612, alpha: 1),
+    UIColor(red: 0.655, green: 0.380, blue: 0.271, alpha: 1),
+    UIColor(red: 0.635, green: 0.349, blue: 0.502, alpha: 1),
+    UIColor(red: 0.365, green: 0.498, blue: 0.322, alpha: 1),
+  ]
 
   private(set) var selectedIndex = 0
   private(set) var barHidden = false
   private let selectionFeedback = UISelectionFeedbackGenerator()
   private let barRadius: CGFloat = NativeTheme.cornerRadius
-  private let compactHeight: CGFloat = 66
+  private let compactHeight: CGFloat = 76
   private let listRowHeight: CGFloat = 60
   private let expansionDuration: CFTimeInterval = 0.52
   private var expandedHeight: CGFloat { listRowHeight * CGFloat(items.count) }
@@ -93,7 +113,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
       contentClip.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
 
-    pill.backgroundColor = NativeTheme.foreground
+    pill.backgroundColor = macaronSoft[0]
     pill.layer.cornerRadius = barRadius
     pill.layer.cornerCurve = .continuous
     pill.isUserInteractionEnabled = false
@@ -114,7 +134,8 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
       let item = TabItemView()
       item.tag = index
       item.configure(title: allTitles[index], symbol: allSymbols[index],
-                     menu: index >= tabTitles.count)
+                     menu: index >= tabTitles.count,
+                     soft: macaronSoft[index], deep: macaronDeep[index])
       item.addTarget(self, action: #selector(itemTapped(_:)), for: .touchUpInside)
       contentClip.addSubview(item)
       items.append(item)
@@ -155,7 +176,8 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     super.traitCollectionDidChange(previousTraitCollection)
     layer.borderColor = NativeTheme.hairline.cgColor
     tint.backgroundColor = .clear
-    pill.backgroundColor = NativeTheme.foreground
+    updateColors()
+    updatePillColor(animated: false)
     for item in items {
       item.setNeedsLayout()
     }
@@ -295,6 +317,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     let changed = index != selectedIndex
     selectedIndex = index
     updateColors()
+    updatePillColor(animated: changed)
     if changed {
       layoutPill(animated: true)
       bounce(items[index])
@@ -340,6 +363,20 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   private func updateColors() {
     for (index, item) in items.enumerated() {
       item.active = index == selectedIndex && index < tabTitles.count
+    }
+  }
+
+  private func updatePillColor(animated: Bool) {
+    guard selectedIndex >= 0, selectedIndex < macaronSoft.count else { return }
+    let color = macaronSoft[selectedIndex]
+    if animated {
+      UIView.transition(
+        with: pill, duration: 0.26,
+        options: [.transitionCrossDissolve, .allowUserInteraction]) {
+        self.pill.backgroundColor = color
+      }
+    } else {
+      pill.backgroundColor = color
     }
   }
 
@@ -454,6 +491,9 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
 private final class TabItemView: UIControl {
   let iconView = UIImageView()
   let label = UILabel()
+  private let chip = UIView()
+  private var softColor = UIColor.systemPink
+  private var deepColor = UIColor.systemPink
   private var menuRow = false
   var morph: CGFloat = 0 {
     didSet { setNeedsLayout() }
@@ -465,6 +505,9 @@ private final class TabItemView: UIControl {
   override init(frame: CGRect) {
     super.init(frame: frame)
     clipsToBounds = false
+    chip.isUserInteractionEnabled = false
+    chip.layer.cornerCurve = .continuous
+    addSubview(chip)
     iconView.contentMode = .scaleAspectFit
     iconView.isUserInteractionEnabled = false
     addSubview(iconView)
@@ -477,8 +520,11 @@ private final class TabItemView: UIControl {
     fatalError("init(coder:) has not been implemented")
   }
 
-  func configure(title: String, symbol: String, menu: Bool) {
+  func configure(title: String, symbol: String, menu: Bool,
+                 soft: UIColor, deep: UIColor) {
     menuRow = menu
+    softColor = soft
+    deepColor = deep
     let config = UIImage.SymbolConfiguration(pointSize: 21, weight: .bold)
     let plain = symbol.replacingOccurrences(of: ".fill", with: "")
     let image = UIImage(systemName: symbol, withConfiguration: config)
@@ -519,20 +565,29 @@ private final class TabItemView: UIControl {
       y: compactIcon.y + (rowIcon.y - compactIcon.y) * m
     )
 
-    let activeColor = NativeTheme.background
-    let labelInactive = NativeTheme.secondary
-    let iconInactive = NativeTheme.secondary
-    label.textColor = active ? activeColor : labelInactive
-    iconView.tintColor = active ? activeColor : iconInactive
+    let dark = traitCollection.userInterfaceStyle == .dark
+    let inactiveColor = dark ? softColor : deepColor.withAlphaComponent(0.88)
+    label.textColor = active ? deepColor : inactiveColor
+    iconView.tintColor = active ? deepColor : inactiveColor
 
     label.textAlignment = .center
     label.frame = CGRect(x: groupX + iconSize + gap,
                          y: bounds.midY - 11,
                          width: textWidth, height: 22)
     let reveal = max(0, min(1, (m - 0.08) / 0.6))
-    label.alpha = reveal * reveal * (3 - 2 * reveal)
+    let revealSmooth = reveal * reveal * (3 - 2 * reveal)
+    label.alpha = revealSmooth
     let scale = 0.9 + 0.1 * m
     label.transform = CGAffineTransform(scaleX: scale, y: scale)
+
+    let chipWidth = min(max(1, bounds.width - 4), groupWidth + 24)
+    let chipX = max(2, min(bounds.width - chipWidth - 2, groupX - 12))
+    chip.frame = CGRect(x: chipX, y: bounds.midY - 21,
+                        width: chipWidth, height: 42)
+    chip.layer.cornerRadius = 15
+    chip.backgroundColor = softColor.withAlphaComponent(dark ? 0.22 : 0.42)
+    chip.alpha = active ? 0 : revealSmooth
+
     accessibilityTraits = active ? [.button, .selected] : .button
   }
 
