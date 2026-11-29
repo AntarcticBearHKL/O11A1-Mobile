@@ -555,26 +555,27 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   }
 
   @objc private func handleEmbeddedSwipe(_ gesture: UIPanGestureRecognizer) {
-    let width = max(1, view.bounds.width)
-    let translation = gesture.translation(in: view).x
     switch gesture.state {
     case .began:
-      embeddedSwipeStarted = false
-    case .changed:
-      if translation > 4, !embeddedSwipeStarted {
-        embeddedSwipeStarted = true
-        onSwipeRightBegan?()
-      }
-      if embeddedSwipeStarted {
-        onSwipeRightChanged?(max(0, min(1, translation / width)))
-      }
+      embeddedSwipeStarted = true
+      table.isScrollEnabled = false
     case .ended, .cancelled:
-      let velocity = gesture.velocity(in: view).x
-      if embeddedSwipeStarted {
-        let shouldClose = translation > width * 0.22 || velocity > 380
-        onSwipeRightEnded?(shouldClose)
-      }
+      let wasStarted = embeddedSwipeStarted
       embeddedSwipeStarted = false
+      table.isScrollEnabled = true
+      guard wasStarted else { return }
+      let translation = gesture.translation(in: view)
+      let velocity = gesture.velocity(in: view)
+      let horizontal = abs(translation.x) > abs(translation.y) * 1.25
+        || abs(velocity.x) > abs(velocity.y) * 1.5
+      guard horizontal,
+            abs(translation.x) > 55 || abs(velocity.x) > 420 else { return }
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      if translation.x < 0 {
+        onSwipeLeft?()
+      } else {
+        onSwipeRight?()
+      }
     default:
       break
     }
@@ -620,12 +621,11 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     if pan === embeddedSwipePan {
       let velocity = pan.velocity(in: view)
       let translation = pan.translation(in: view)
-      let movingRight = translation.x > 2 || velocity.x > 80
       let horizontal = abs(translation.x) >= 8
         && abs(translation.x) > abs(translation.y) * 1.8
       let flick = abs(velocity.x) > 160
         && abs(velocity.x) > abs(velocity.y) * 2.0
-      return movingRight && (horizontal || flick)
+      return horizontal || flick
     }
     guard pan === dismissPan else { return true }
     let velocity = pan.velocity(in: view)
@@ -636,9 +636,6 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                          shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-    if gestureRecognizer === embeddedSwipePan || otherGestureRecognizer === embeddedSwipePan {
-      return true
-    }
     return false
   }
 }
@@ -648,6 +645,7 @@ private final class PanelCommentCell: UITableViewCell {
 
   private let avatar = UIImageView()
   private let name = UILabel()
+  private let locationLabel = UILabel()
   private let likes = UILabel()
   private let repliesCount = UILabel()
   private let time = UILabel()
@@ -681,35 +679,57 @@ private final class PanelCommentCell: UITableViewCell {
     name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     name.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
+    locationLabel.font = UIFont.systemFont(ofSize: 10, weight: .medium)
+    locationLabel.textColor = NativeTheme.tertiary
+    locationLabel.numberOfLines = 1
+    locationLabel.lineBreakMode = .byTruncatingTail
+    locationLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    let userInfo = UIStackView(arrangedSubviews: [name, locationLabel])
+    userInfo.axis = .vertical
+    userInfo.alignment = .leading
+    userInfo.spacing = 2
+    userInfo.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    let leftStack = UIStackView(arrangedSubviews: [avatar, userInfo])
+    leftStack.axis = .horizontal
+    leftStack.alignment = .center
+    leftStack.spacing = 12
+    leftStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
     for metric in [likes, repliesCount] {
       metric.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
       metric.textAlignment = .left
+      metric.numberOfLines = 1
+      metric.lineBreakMode = .byTruncatingTail
       metric.setContentHuggingPriority(.required, for: .horizontal)
       metric.setContentCompressionResistancePriority(.required, for: .horizontal)
     }
-    likes.widthAnchor.constraint(equalToConstant: 46).isActive = true
-    repliesCount.widthAnchor.constraint(equalToConstant: 40).isActive = true
     repliesCount.isHidden = true
 
     time.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
     time.textAlignment = .right
     time.numberOfLines = 1
+    time.lineBreakMode = .byTruncatingTail
     time.setContentHuggingPriority(.required, for: .horizontal)
     time.setContentCompressionResistancePriority(.required, for: .horizontal)
 
     let metaRow = UIStackView(arrangedSubviews: [likes, repliesCount, time])
     metaRow.axis = .horizontal
     metaRow.alignment = .center
-    metaRow.spacing = 4
+    metaRow.spacing = 0
+    metaRow.distribution = .fill
     metaRow.setContentHuggingPriority(.required, for: .horizontal)
     metaRow.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-    let metaSpacer = UIView()
-    metaSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    let titleRow = UIStackView(arrangedSubviews: [avatar, name, metaSpacer, metaRow])
+    let gap = UIView()
+    gap.setContentHuggingPriority(.required, for: .horizontal)
+    gap.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    let titleRow = UIStackView(arrangedSubviews: [leftStack, gap, metaRow])
     titleRow.axis = .horizontal
     titleRow.alignment = .center
-    titleRow.spacing = 12
+    titleRow.spacing = 0
     contentView.addSubview(titleRow)
     titleRow.translatesAutoresizingMaskIntoConstraints = false
 
@@ -719,7 +739,7 @@ private final class PanelCommentCell: UITableViewCell {
     message.lineBreakMode = .byWordWrapping
 
     repliesStack.axis = .vertical
-    repliesStack.spacing = 18
+    repliesStack.spacing = 22
     repliesStack.isHidden = true
 
     let bodyStack = UIStackView(arrangedSubviews: [message, imageStrip, repliesStack])
@@ -738,9 +758,18 @@ private final class PanelCommentCell: UITableViewCell {
       titleRow.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
       titleRow.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 20),
 
+      leftStack.widthAnchor.constraint(equalTo: titleRow.widthAnchor,
+                                       multiplier: 0.5, constant: -4),
+      metaRow.widthAnchor.constraint(equalTo: titleRow.widthAnchor,
+                                     multiplier: 0.5, constant: -4),
+      gap.widthAnchor.constraint(equalToConstant: 8),
+      likes.widthAnchor.constraint(equalTo: metaRow.widthAnchor, multiplier: 0.30),
+      repliesCount.widthAnchor.constraint(equalTo: metaRow.widthAnchor, multiplier: 0.30),
+      time.widthAnchor.constraint(equalTo: metaRow.widthAnchor, multiplier: 0.40),
+
       bodyStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
       bodyStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
-      bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 10),
+      bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 12),
       bodyStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -20),
 
       separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
@@ -758,6 +787,7 @@ private final class PanelCommentCell: UITableViewCell {
     super.prepareForReuse()
     avatar.image = nil
     name.attributedText = nil
+    locationLabel.attributedText = nil
     likes.attributedText = nil
     repliesCount.attributedText = nil
     repliesCount.isHidden = true
@@ -777,20 +807,23 @@ private final class PanelCommentCell: UITableViewCell {
         .foregroundColor: NativeTheme.foreground,
         .kern: 0.3,
       ])
+    locationLabel.attributedText = locationMetric(item.location, size: 10)
     let timeText = NativeTheme.freshness(Int64(item.time))
     let timeTint = NativeTheme.freshnessColor(Int64(item.time))
-    time.attributedText = timeMetric(timeText, tint: timeTint)
+    time.attributedText = timeMetric(timeText, tint: timeTint, size: 10.5)
     setMessage(item.message, emotes: item.emotes)
     imageStrip.setImages(item.images)
 
     likes.attributedText = metric(icon: "heart.fill",
                                   tint: NativeTheme.accent,
-                                  value: item.likes)
+                                  value: item.likes,
+                                  size: 10.5)
     let count = max(item.replies, items.count)
     repliesCount.isHidden = false
     repliesCount.attributedText = metric(icon: "bubble.left.fill",
                                          tint: NativeTheme.navBlue,
-                                         value: count)
+                                         value: count,
+                                         size: 10.5)
     separator.backgroundColor = NativeTheme.hairline
     ImageLoader.shared.load(item.face, into: avatar)
 
@@ -846,7 +879,38 @@ private final class PanelCommentCell: UITableViewCell {
     )
   }
 
-  private func timeMetric(_ text: String, tint: UIColor) -> NSAttributedString {
+  private func locationMetric(_ raw: String, size: CGFloat) -> NSAttributedString {
+    var location = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    for prefix in ["IP属地：", "IP属地:", "IP：", "IP:"] {
+      if location.hasPrefix(prefix) {
+        location = String(location.dropFirst(prefix.count))
+        break
+      }
+    }
+    if location.isEmpty { location = "IP未知" }
+    let result = NSMutableAttributedString(string: "")
+    let configuration = UIImage.SymbolConfiguration(pointSize: 8.5, weight: .semibold)
+    if let base = UIImage(systemName: "location.fill", withConfiguration: configuration) {
+      let symbol = base.withTintColor(NativeTheme.tertiary, renderingMode: .alwaysOriginal)
+      let attachment = NSTextAttachment()
+      attachment.image = symbol
+      attachment.bounds = CGRect(x: 0, y: -1.2,
+                                 width: symbol.size.width,
+                                 height: symbol.size.height)
+      result.append(NSAttributedString(attachment: attachment))
+    }
+    result.append(NSAttributedString(
+      string: " \(location)",
+      attributes: [
+        .font: UIFont.systemFont(ofSize: size, weight: .medium),
+        .foregroundColor: NativeTheme.tertiary,
+        .kern: 0.1,
+      ]))
+    return result
+  }
+
+  private func timeMetric(_ text: String, tint: UIColor,
+                          size: CGFloat = 10.5) -> NSAttributedString {
     let result = NSMutableAttributedString(string: "")
     let configuration = UIImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
     if let base = UIImage(systemName: "clock", withConfiguration: configuration) {
@@ -861,14 +925,15 @@ private final class PanelCommentCell: UITableViewCell {
     result.append(NSAttributedString(
       string: " \(text)",
       attributes: [
-        .font: UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium),
+        .font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: .medium),
         .foregroundColor: tint,
         .kern: 0.2,
       ]))
     return result
   }
 
-  private func metric(icon: String, tint: UIColor, value: Int) -> NSAttributedString {
+  private func metric(icon: String, tint: UIColor, value: Int,
+                      size: CGFloat = 10.5) -> NSAttributedString {
     let result = NSMutableAttributedString(string: "")
     let configuration = UIImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
     if let base = UIImage(systemName: icon, withConfiguration: configuration) {
@@ -883,7 +948,7 @@ private final class PanelCommentCell: UITableViewCell {
     result.append(NSAttributedString(
       string: " \(o11a1Count(Int64(value)))",
       attributes: [
-        .font: UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium),
+        .font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: .medium),
         .foregroundColor: NativeTheme.tertiary,
         .kern: 0.1,
       ]))
@@ -909,6 +974,48 @@ private final class PanelCommentCell: UITableViewCell {
         .foregroundColor: NativeTheme.secondary,
         .kern: 0.2,
       ])
+    replyName.numberOfLines = 1
+    replyName.lineBreakMode = .byTruncatingTail
+
+    let replyLocation = UILabel()
+    replyLocation.attributedText = locationMetric(item.location, size: 9.5)
+    replyLocation.numberOfLines = 1
+    replyLocation.lineBreakMode = .byTruncatingTail
+
+    let replyInfo = UIStackView(arrangedSubviews: [replyName, replyLocation])
+    replyInfo.axis = .vertical
+    replyInfo.alignment = .leading
+    replyInfo.spacing = 2
+    replyInfo.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    let replyLikes = UILabel()
+    replyLikes.attributedText = metric(icon: "heart.fill",
+                                       tint: NativeTheme.accent,
+                                       value: item.likes,
+                                       size: 10)
+    replyLikes.textAlignment = .left
+    replyLikes.numberOfLines = 1
+    replyLikes.lineBreakMode = .byTruncatingTail
+
+    let replyTime = UILabel()
+    let timeText = NativeTheme.freshness(Int64(item.time))
+    let timeTint = NativeTheme.freshnessColor(Int64(item.time))
+    replyTime.attributedText = timeMetric(timeText, tint: timeTint, size: 10)
+    replyTime.textAlignment = .right
+    replyTime.numberOfLines = 1
+    replyTime.lineBreakMode = .byTruncatingTail
+
+    let replyStats = UIStackView(arrangedSubviews: [replyLikes, replyTime])
+    replyStats.axis = .horizontal
+    replyStats.alignment = .center
+    replyStats.spacing = 0
+    replyStats.distribution = .fill
+
+    let gap = UIView()
+    let header = UIStackView(arrangedSubviews: [replyInfo, gap, replyStats])
+    header.axis = .horizontal
+    header.alignment = .center
+    header.spacing = 0
 
     let replyMessage = CommentMessageLabel()
     replyMessage.configure(
@@ -916,24 +1023,34 @@ private final class PanelCommentCell: UITableViewCell {
       emotes: item.emotes,
       font: UIFont.systemFont(ofSize: 15.5, weight: .regular),
       color: NativeTheme.foreground.withAlphaComponent(0.86),
-      lineHeight: 24,
+      lineHeight: 26,
       tracking: 0.08,
       emoteSize: 19,
       paragraphSpacing: 0
     )
 
-    let copy = UIStackView(arrangedSubviews: [replyName, replyMessage])
-    copy.axis = .vertical
-    copy.alignment = .fill
-    copy.spacing = 6
     let replyImages = CommentImageStrip()
     replyImages.setImages(item.images, compact: true)
-    copy.addArrangedSubview(replyImages)
+
+    let copy = UIStackView(arrangedSubviews: [header, replyMessage, replyImages])
+    copy.axis = .vertical
+    copy.alignment = .fill
+    copy.spacing = 8
 
     let row = UIStackView(arrangedSubviews: [replyAvatar, copy])
     row.axis = .horizontal
     row.alignment = .top
     row.spacing = 10
+
+    NSLayoutConstraint.activate([
+      replyInfo.widthAnchor.constraint(equalTo: header.widthAnchor,
+                                       multiplier: 0.5, constant: -4),
+      replyStats.widthAnchor.constraint(equalTo: header.widthAnchor,
+                                        multiplier: 0.5, constant: -4),
+      gap.widthAnchor.constraint(equalToConstant: 8),
+      replyLikes.widthAnchor.constraint(equalTo: replyStats.widthAnchor, multiplier: 0.40),
+      replyTime.widthAnchor.constraint(equalTo: replyStats.widthAnchor, multiplier: 0.60),
+    ])
     return row
   }
 }

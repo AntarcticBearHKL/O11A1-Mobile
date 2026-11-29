@@ -19,6 +19,7 @@ final class ProgressWheel: UIControl {
 
   private let ridgeGap: CGFloat = 12
   private let tickStep: Double = 0.5
+  private let edgeMask = CAGradientLayer()
   private var lastX: CGFloat = 0
 
   override init(frame: CGRect) {
@@ -28,10 +29,40 @@ final class ProgressWheel: UIControl {
     isAccessibilityElement = true
     accessibilityLabel = "播放进度"
     accessibilityTraits = .adjustable
+
+    edgeMask.startPoint = CGPoint(x: 0, y: 0.5)
+    edgeMask.endPoint = CGPoint(x: 1, y: 0.5)
+    edgeMask.colors = [
+      UIColor.clear.cgColor,
+      UIColor.white.cgColor,
+      UIColor.white.cgColor,
+      UIColor.clear.cgColor,
+    ]
+    edgeMask.locations = [
+      NSNumber(value: 0), NSNumber(value: 0.06),
+      NSNumber(value: 0.94), NSNumber(value: 1),
+    ]
+    layer.mask = edgeMask
   }
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    edgeMask.frame = bounds
+    let width = max(1, bounds.width)
+    let fade = min(22, width * 0.075) / width
+    edgeMask.locations = [
+      NSNumber(value: 0),
+      NSNumber(value: Float(fade)),
+      NSNumber(value: Float(1 - fade)),
+      NSNumber(value: 1),
+    ]
+    CATransaction.commit()
   }
 
   override var intrinsicContentSize: CGSize {

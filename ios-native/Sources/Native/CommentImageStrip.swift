@@ -100,6 +100,7 @@ final class CommentImageViewer: UIViewController, UIScrollViewDelegate,
   private let startIndex: Int
   private let scroll = UIScrollView()
   private let pager = UIPageControl()
+  private var pages: [ZoomPageView] = []
   private var didSetInitialPage = false
   private var dismissPan: UIPanGestureRecognizer?
 
@@ -126,11 +127,12 @@ final class CommentImageViewer: UIViewController, UIScrollViewDelegate,
     view.addSubview(scroll)
 
     for url in images {
-      let imageView = UIImageView()
-      imageView.contentMode = .scaleAspectFit
-      imageView.backgroundColor = .black
-      ImageLoader.shared.load(url, into: imageView)
-      scroll.addSubview(imageView)
+      let page = ZoomPageView(url: url)
+      page.onZoomChanged = { [weak self] zoomed in
+        self?.scroll.isScrollEnabled = !zoomed
+      }
+      scroll.addSubview(page)
+      pages.append(page)
     }
 
     pager.numberOfPages = max(1, images.count)
@@ -152,9 +154,9 @@ final class CommentImageViewer: UIViewController, UIScrollViewDelegate,
     scroll.frame = view.bounds
     scroll.contentSize = CGSize(width: size.width * CGFloat(max(1, images.count)),
                                 height: size.height)
-    for (index, subview) in scroll.subviews.enumerated() {
-      subview.frame = CGRect(x: size.width * CGFloat(index), y: 0,
-                             width: size.width, height: size.height)
+    for (index, page) in pages.enumerated() {
+      page.frame = CGRect(x: size.width * CGFloat(index), y: 0,
+                          width: size.width, height: size.height)
     }
     pager.frame = CGRect(x: 0, y: size.height - view.safeAreaInsets.bottom - 34,
                          width: size.width, height: 20)
@@ -208,10 +210,16 @@ final class CommentImageViewer: UIViewController, UIScrollViewDelegate,
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
           pan === dismissPan else { return true }
+    guard currentPage?.isZoomed != true else { return false }
     let velocity = pan.velocity(in: view)
     let translation = pan.translation(in: view)
     return translation.y > abs(translation.x) * 1.1
       || velocity.y > abs(velocity.x) * 1.1
+  }
+
+  private var currentPage: ZoomPageView? {
+    guard pages.indices.contains(pager.currentPage) else { return nil }
+    return pages[pager.currentPage]
   }
 
   static func present(_ images: [String], startIndex: Int) {
@@ -228,5 +236,102 @@ final class CommentImageViewer: UIViewController, UIScrollViewDelegate,
     let scenes = UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }
     return scenes.flatMap { $0.windows }.first { $0.isKeyWindow }
+  }
+}
+
+/// One paged image with pinch zoom and double-tap zoom around the tapped point.
+private final class ZoomPageView: UIView, UIScrollViewDelegate {
+  var onZoomChanged: ((Bool) -> Void)?
+
+  private let scroll = UIScrollView()
+  private let imageView = UIImageView()
+  private var reportedZoomed = false
+  private var lastSize = CGSize.zero
+
+  init(url: String) {
+    super.init(frame: .zero)
+    backgroundColor = .black
+
+    scroll.minimumZoomScale = 1
+    scroll.maximumZoomScale = 4
+    scroll.bouncesZoom = true
+    scroll.showsHorizontalScrollIndicator = false
+    scroll.showsVerticalScrollIndicator = false
+    scroll.contentInsetAdjustmentBehavior = .never
+    scroll.delegate = self
+    scroll.panGestureRecognizer.isEnabled = false
+    addSubview(scroll)
+
+    imageView.contentMode = .scaleAspectFit
+    imageView.backgroundColor = .black
+    imageView.isUserInteractionEnabled = true
+    scroll.addSubview(imageView)
+    ImageLoader.shared.load(url, into: imageView)
+
+    let doubleTap = UITapGestureRecognizer(
+      target: self, action: #selector(handleDoubleTap(_:)))
+    doubleTap.numberOfTapsRequired = 2
+    imageView.addGestureRecognizer(doubleTap)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  var isZoomed: Bool { scroll.zoomScale > 1.01 }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    scroll.frame = bounds
+    let size = bounds.size
+    guard size.width > 0, size.height > 0 else { return }
+    if size != lastSize {
+      lastSize = size
+      scroll.zoomScale = 1
+      imageView.frame = CGRect(origin: .zero, size: size)
+      scroll.contentSize = size
+      centerImage()
+    }
+  }
+
+  func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+    return imageView
+  }
+
+  func scrollViewDidZoom(_ scrollView: UIScrollView) {
+    let zoomed = scrollView.zoomScale > 1.01
+    scrollView.panGestureRecognizer.isEnabled = zoomed
+    if zoomed != reportedZoomed {
+      reportedZoomed = zoomed
+      onZoomChanged?(zoomed)
+    }
+    centerImage()
+  }
+
+  func scrollViewDidEndZooming(_ scrollView: UIScrollView,
+                               with view: UIView?, atScale scale: CGFloat) {
+    centerImage()
+  }
+
+  @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+    if scroll.zoomScale > 1.01 {
+      scroll.setZoomScale(1, animated: true)
+      return
+    }
+    let point = gesture.location(in: imageView)
+    let target: CGFloat = 2.5
+    let width = max(1, bounds.width / target)
+    let height = max(1, bounds.height / target)
+    let rect = CGRect(x: point.x - width / 2, y: point.y - height / 2,
+                      width: width, height: height)
+    scroll.zoom(to: rect, animated: true)
+  }
+
+  private func centerImage() {
+    let offsetX = max((scroll.bounds.width - scroll.contentSize.width) / 2, 0)
+    let offsetY = max((scroll.bounds.height - scroll.contentSize.height) / 2, 0)
+    imageView.center = CGPoint(
+      x: scroll.contentSize.width / 2 + offsetX,
+      y: scroll.contentSize.height / 2 + offsetY)
   }
 }

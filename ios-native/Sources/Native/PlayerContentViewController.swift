@@ -320,7 +320,8 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     if let comments = comments { return comments }
     let controller = CommentsPanelViewController(aid: item.aid)
     controller.embedded = true
-    controller.onSwipeRight = { [weak self] in self?.onSwipeRightToClose?() }
+    controller.onSwipeLeft = { [weak self] in self?.selectAdjacentTab(1) }
+    controller.onSwipeRight = { [weak self] in self?.selectAdjacentTab(-1) }
     controller.onSwipeRightBegan = { [weak self] in self?.onSwipeRightBegan?() }
     controller.onSwipeRightChanged = { [weak self] progress in
       self?.onSwipeRightChanged?(progress)
@@ -570,9 +571,13 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
       || abs(velocity.x) > abs(velocity.y) * 1.5
     guard horizontal,
           abs(translation.x) > 55 || abs(velocity.x) > 420 else { return }
+    selectAdjacentTab(translation.x < 0 ? 1 : -1)
+  }
+
+  private func selectAdjacentTab(_ step: Int) {
     let all = tabs.map { $0.tab }
     guard let index = all.firstIndex(of: selected) else { return }
-    let next = translation.x < 0 ? index + 1 : index - 1
+    let next = index + step
     guard all.indices.contains(next) else { return }
     if all[next] == .episodes && pages.count <= 1 { return }
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -583,6 +588,10 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
                          shouldReceive touch: UITouch) -> Bool {
     if gestureRecognizer === tabSwipePan {
       if touch.view?.isDescendant(of: tabDock) == true {
+        return false
+      }
+      if selected == .comments, let comments = comments,
+         touch.view?.isDescendant(of: comments.view) == true {
         return false
       }
       if let detail = detail, detail.containsHorizontalVideoFeed(touch.view) {

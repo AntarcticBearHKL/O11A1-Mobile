@@ -614,6 +614,7 @@ final class BiliAPI {
       item.name = o11a1String(row["user"])
       item.face = o11a1HTTPS(o11a1String(row["avatar"]))
       item.message = o11a1String(row["message"])
+      item.location = o11a1String(row["location"])
       if let map = row["emotes"] as? [String: Any] {
         for (key, value) in map {
           if let url = value as? String, !url.isEmpty {

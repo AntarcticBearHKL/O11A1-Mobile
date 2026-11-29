@@ -867,7 +867,10 @@ final class O11A1BiliClient {
   private func replyRow(_ reply: [String: Any]) -> [String: Any] {
     let member = reply["member"] as? [String: Any]
     let content = reply["content"] as? [String: Any]
+    let control = reply["reply_control"] as? [String: Any]
     let user = o11a1String(member?["uname"])
+    var location = o11a1String(control?["location"])
+    if location.isEmpty { location = o11a1String(member?["location"]) }
     var emotes: [String: String] = [:]
     if let map = content?["emote"] as? [String: Any] {
       for (key, value) in map {
@@ -901,6 +904,7 @@ final class O11A1BiliClient {
       "message": o11a1DecodeEntities(o11a1String(content?["message"])),
       "emotes": emotes,
       "images": pictures,
+      "location": location,
       "like": o11a1Int(reply["like"]),
       "time": o11a1Int64(reply["ctime"])
     ]

@@ -48,7 +48,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private let ownerButton = UIButton(type: .system)
   private let wheel = ProgressWheel()
   private let grid = GridProgressBar()
-  private let seekBubble = UILabel()
+  private let seekBubble = FrostedSeekBubble()
   private let qualityLabel = UILabel()
   private let speedLabel = UILabel()
   private let commentsButton = UIButton(type: .system)
@@ -97,6 +97,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var progressLink: CADisplayLink?
   private var contentClosePan: UIPanGestureRecognizer?
   private var contentCloseStartX: CGFloat = 0
+  private var scrubPan: UIPanGestureRecognizer?
+  private var scrubStartRatio: Double = 0
+  private var scrubLastSeek: CFTimeInterval = 0
   private var longPressRecognizer: UILongPressGestureRecognizer?
   private var previewHandoff: PreviewHandoff?
   private var upgradeEngine: VideoEngine?
@@ -305,16 +308,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     bottomPanel.layer.borderWidth = 1
     view.addSubview(bottomPanel)
 
-    seekBubble.textAlignment = .center
-    seekBubble.font = NativeTheme.numberFont(9)
-    seekBubble.textColor = .white
-    seekBubble.backgroundColor = UIColor(red: 10.0 / 255.0, green: 13.0 / 255.0,
-                                         blue: 19.0 / 255.0, alpha: 0.94)
-    seekBubble.layer.cornerRadius = NativeTheme.cornerRadius
-    seekBubble.layer.cornerCurve = .continuous
-    seekBubble.layer.borderWidth = 1
-    seekBubble.layer.borderColor = UIColor(white: 1, alpha: 0.13).cgColor
-    seekBubble.clipsToBounds = true
     seekBubble.isHidden = true
     view.addSubview(seekBubble)
 
@@ -546,6 +539,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     pan.delegate = self
     view.addGestureRecognizer(pan)
 
+    let scrub = UIPanGestureRecognizer(target: self, action: #selector(handleScrubPan(_:)))
+    scrub.delegate = self
+    scrub.maximumNumberOfTouches = 1
+    scrub.cancelsTouchesInView = false
+    view.addGestureRecognizer(scrub)
+    scrubPan = scrub
+
     let closePan = UIPanGestureRecognizer(
       target: self, action: #selector(handleContentClosePan(_:)))
     closePan.delegate = self
@@ -763,6 +763,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       : UIColor(white: 1, alpha: 0.14).cgColor
     bottomBlur.effect = UIBlurEffect(
       style: light ? .systemUltraThinMaterialLight : .systemUltraThinMaterialDark)
+    seekBubble.apply(light: light)
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -2728,22 +2729,74 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     onClose?()
   }
 
-  private func scrub(ratio: Double, finished: Bool) {
+  private var canScrubVideo: Bool {
+    guard !isMiniWindow, !closing, !portraitShrinking, !horizontalCloseActive,
+          !portraitDragActive, !openingTransition, engine.duration > 0 else {
+      return false
+    }
+    return isLandscapePlayer || !portraitStageIsTop
+  }
+
+  @objc private func handleScrubPan(_ gesture: UIPanGestureRecognizer) {
+    let duration = engine.duration
+    guard duration > 0 else { return }
+    switch gesture.state {
+    case .began:
+      showControls()
+      scrubStartRatio = max(0, min(1, engine.currentTime / duration))
+      scrubLastSeek = 0
+      scrub(ratio: scrubStartRatio, finished: false, liveSeek: true)
+    case .changed:
+      let ratio = scrubRatio(
+        for: gesture.translation(in: view).x, duration: duration)
+      scrub(ratio: ratio, finished: false, liveSeek: true)
+    case .ended, .cancelled:
+      let ratio = scrubRatio(
+        for: gesture.translation(in: view).x, duration: duration)
+      scrub(ratio: ratio, finished: true)
+    default:
+      break
+    }
+  }
+
+  private func scrubRatio(for translationX: CGFloat, duration: Double) -> Double {
+    let width = max(1, view.bounds.width)
+    let secondsPerWidth = max(20, min(duration * 0.25, 120))
+    let seconds = Double(translationX / width) * secondsPerWidth
+    return max(0, min(1, scrubStartRatio + seconds / max(0.001, duration)))
+  }
+
+  private func scrub(ratio: Double, finished: Bool, liveSeek: Bool = false) {
+    let duration = engine.duration
+    let value = max(0, min(1, ratio))
     if !finished {
       if !isScrubbing {
         isScrubbing = true
         wasPlayingBeforeScrub = engine.isPlaying
+        scrubLastSeek = 0
         engine.pause()
       }
-      let duration = engine.duration
-      wheel.currentText = format(duration * ratio)
-      seekBubble.text = formatMs(duration * ratio)
+      if duration > 0 { wheel.durationSeconds = duration }
+      wheel.progress = value
+      grid.progress = value
+      wheel.currentText = format(duration * value)
+      seekBubble.text = formatMs(duration * value)
       seekBubble.isHidden = false
+      if liveSeek, duration > 0 {
+        let now = CACurrentMediaTime()
+        if now - scrubLastSeek >= 0.10 {
+          scrubLastSeek = now
+          engine.seek(to: duration * value, resume: false)
+        }
+      }
       return
     }
     seekBubble.isHidden = true
-    let duration = engine.duration
-    engine.seek(to: duration * ratio, resume: wasPlayingBeforeScrub)
+    if duration > 0 { wheel.durationSeconds = duration }
+    wheel.progress = value
+    grid.progress = value
+    wheel.currentText = format(duration * value)
+    engine.seek(to: duration * value, resume: wasPlayingBeforeScrub)
     isScrubbing = false
     if wasPlayingBeforeScrub {
       engine.play()
@@ -2804,6 +2857,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    if gestureRecognizer === scrubPan {
+      guard canScrubVideo,
+            longPressRecognizer?.state != .began,
+            longPressRecognizer?.state != .changed,
+            let pan = gestureRecognizer as? UIPanGestureRecognizer else {
+        return false
+      }
+      let velocity = pan.velocity(in: videoContainer)
+      let translation = pan.translation(in: videoContainer)
+      return abs(translation.x) > abs(translation.y) * 1.2
+        || abs(velocity.x) > abs(velocity.y) * 1.2
+    }
     if gestureRecognizer === contentClosePan {
       guard !closing, !isLandscapePlayer, !isMiniWindow, portraitCloseReady,
             !portraitShrinking, !horizontalCloseActive,
@@ -2826,6 +2891,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     if let pan = gestureRecognizer as? UIPanGestureRecognizer {
       let velocity = pan.velocity(in: videoContainer)
       let translation = pan.translation(in: videoContainer)
+      if pan !== contentClosePan, canScrubVideo,
+         abs(translation.x) > abs(translation.y) * 1.15
+           || abs(velocity.x) > abs(velocity.y) * 1.15 {
+        return false
+      }
       return abs(velocity.x) > 20 || abs(velocity.y) > 20
         || abs(translation.x) > 6 || abs(translation.y) > 6
     }
@@ -2836,6 +2906,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                          shouldReceive touch: UITouch) -> Bool {
     if gestureRecognizer === contentClosePan {
       contentCloseStartX = touch.location(in: view).x
+    }
+    if gestureRecognizer === scrubPan {
+      let x = touch.location(in: view).x
+      let width = max(1, view.bounds.width)
+      if x < width / 6.0 || x > width * 5.0 / 6.0 {
+        return false
+      }
     }
     if touch.view is UIControl { return false }
     if touch.view?.isDescendant(of: bottomPanel) == true { return false }
