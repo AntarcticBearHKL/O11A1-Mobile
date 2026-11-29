@@ -767,7 +767,7 @@ private final class PanelCommentCell: UITableViewCell {
       repliesCount.widthAnchor.constraint(equalTo: metaRow.widthAnchor, multiplier: 0.30),
       time.widthAnchor.constraint(equalTo: metaRow.widthAnchor, multiplier: 0.40),
 
-      bodyStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+      bodyStack.leadingAnchor.constraint(equalTo: titleRow.leadingAnchor, constant: 50),
       bodyStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
       bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 12),
       bodyStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -20),
