@@ -3,7 +3,6 @@ package com.o11a1.videotest;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PathMeasure;
@@ -57,7 +56,6 @@ final class HomeLoadingView extends FrameLayout {
     private final class LineView extends View {
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint playFill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint wordPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path body = new Path();
         private final Path antennae = new Path();
         private final Path play = new Path();
@@ -66,27 +64,17 @@ final class HomeLoadingView extends FrameLayout {
         private PathMeasure antennaMeasure;
         private PathMeasure playMeasure;
         private float draw = 0f;
-        private float wordBaseline = 0f;
 
         LineView(Context context) {
             super(context);
             stroke.setStyle(Paint.Style.STROKE);
-            stroke.setStrokeWidth(dp(3f));
+            stroke.setStrokeWidth(dp(6f));
             stroke.setStrokeCap(Paint.Cap.ROUND);
             stroke.setStrokeJoin(Paint.Join.ROUND);
             stroke.setColor(NativeTheme.ACCENT);
 
             playFill.setStyle(Paint.Style.FILL);
             playFill.setColor(0xFF00AEEC);
-
-            wordPaint.setAntiAlias(true);
-            wordPaint.setTextAlign(Paint.Align.CENTER);
-            wordPaint.setTextSize(sp(12));
-            wordPaint.setTypeface(android.graphics.Typeface.create(
-                "sans-serif-medium", android.graphics.Typeface.NORMAL));
-            wordPaint.setColor(NativeTheme.secondary(context));
-            wordPaint.setAlpha(184);
-            wordPaint.setLetterSpacing(0.12f);
         }
 
         void setDrawProgress(float value) {
@@ -101,7 +89,7 @@ final class HomeLoadingView extends FrameLayout {
 
         private void build() {
             float cx = getWidth() / 2f;
-            float top = getHeight() / 2f - dp(60);
+            float top = getHeight() / 2f - dp(40);
             RectF tv = new RectF(cx - dp(46), top + dp(18),
                 cx + dp(46), top + dp(78));
             body.reset();
@@ -121,34 +109,27 @@ final class HomeLoadingView extends FrameLayout {
             play.lineTo(cx + dp(11), tv.centerY());
             play.close();
             playMeasure = new PathMeasure(play, false);
-
-            wordBaseline = top + dp(108);
         }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if (bodyMeasure == null) build();
-            float wordAlpha = Math.max(0f, Math.min(1f, (draw - 0.55f) / 0.35f));
-            wordPaint.setAlpha((int) (184 * wordAlpha));
 
             // TV outline: draws left-to-right first.
             drawPart(canvas, bodyMeasure, draw, stroke);
             // Antennae follow a little later.
             drawPart(canvas, antennaMeasure,
                 Math.max(0f, Math.min(1f, (draw - 0.22f) / 0.45f)), stroke);
-            // Play glyph, in Bilibili blue; fills in as the outline draws.
+            // Play glyph, solid Bilibili blue, filling in as it draws.
             float playProgress = Math.max(0f, Math.min(1f, (draw - 0.55f) / 0.4f));
             Paint playPaint = new Paint(stroke);
             playPaint.setColor(0xFF00AEEC);
+            playPaint.setStrokeWidth(dp(3f));
             if (playProgress > 0f) {
                 playFill.setAlpha((int) (255 * playProgress));
                 canvas.drawPath(play, playFill);
             }
             drawPart(canvas, playMeasure, playProgress, playPaint);
-
-            if (wordAlpha > 0f) {
-                canvas.drawText("bilibili", getWidth() / 2f, wordBaseline, wordPaint);
-            }
         }
 
         private void drawPart(Canvas canvas, PathMeasure measure, float progress, Paint paint) {
@@ -160,10 +141,6 @@ final class HomeLoadingView extends FrameLayout {
 
         private float dp(float value) {
             return NativeTheme.dp(getContext(), value);
-        }
-
-        private float sp(float value) {
-            return value * getResources().getDisplayMetrics().scaledDensity;
         }
     }
 }

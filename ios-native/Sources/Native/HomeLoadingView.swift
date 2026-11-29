@@ -7,7 +7,6 @@ final class HomeLoadingView: UIView {
   private let bodyLayer = CAShapeLayer()
   private let antennaLayer = CAShapeLayer()
   private let playLayer = CAShapeLayer()
-  private let wordmark = UILabel()
 
   private var started = false
   private var pendingStart = false
@@ -27,23 +26,11 @@ final class HomeLoadingView: UIView {
       self.layer.addSublayer(layer)
     }
     bodyLayer.strokeColor = NativeTheme.accent.cgColor
-    bodyLayer.lineWidth = 3
+    bodyLayer.lineWidth = 6
     antennaLayer.strokeColor = NativeTheme.accent.cgColor
-    antennaLayer.lineWidth = 3
+    antennaLayer.lineWidth = 6
     playLayer.strokeColor = UIColor(red: 0, green: 0.682, blue: 0.937, alpha: 1).cgColor
     playLayer.lineWidth = 3
-
-    wordmark.text = "bilibili"
-    wordmark.textAlignment = .center
-    wordmark.alpha = 0
-    wordmark.attributedText = NSAttributedString(
-      string: "bilibili",
-      attributes: [
-        .font: UIFont.systemFont(ofSize: 12, weight: .medium),
-        .foregroundColor: NativeTheme.secondary.withAlphaComponent(0.72),
-        .kern: 1.4,
-      ])
-    addSubview(wordmark)
   }
 
   required init?(coder: NSCoder) {
@@ -94,18 +81,11 @@ final class HomeLoadingView: UIView {
     backgroundColor = NativeTheme.background
     bodyLayer.strokeColor = NativeTheme.accent.cgColor
     antennaLayer.strokeColor = NativeTheme.accent.cgColor
-    wordmark.attributedText = NSAttributedString(
-      string: "bilibili",
-      attributes: [
-        .font: UIFont.systemFont(ofSize: 12, weight: .medium),
-        .foregroundColor: NativeTheme.secondary.withAlphaComponent(0.72),
-        .kern: 1.4,
-      ])
   }
 
   private func buildPaths() {
     let cx = bounds.midX
-    let top = bounds.midY - 58
+    let top = bounds.midY - 40
     let tv = CGRect(x: cx - 46, y: top + 18, width: 92, height: 60)
     let radius: CGFloat = 13
 
@@ -127,8 +107,6 @@ final class HomeLoadingView: UIView {
     play.close()
     playLayer.frame = bounds
     playLayer.path = play.cgPath
-
-    wordmark.frame = CGRect(x: cx - 90, y: top + 96, width: 180, height: 18)
   }
 
   private func beginAnimations() {
@@ -136,7 +114,6 @@ final class HomeLoadingView: UIView {
     bodyLayer.strokeEnd = 1
     antennaLayer.strokeEnd = 1
     playLayer.strokeEnd = 1
-    wordmark.alpha = 1
 
     let body = CABasicAnimation(keyPath: "strokeEnd")
     body.fromValue = 0
@@ -169,13 +146,5 @@ final class HomeLoadingView: UIView {
     playFill.fillMode = .backwards
     playLayer.fillColor = UIColor(red: 0, green: 0.682, blue: 0.937, alpha: 1).cgColor
     playLayer.add(playFill, forKey: "fill")
-
-    wordmark.alpha = 0
-    UIView.animate(
-      withDuration: 0.4,
-      delay: 0.56,
-      options: [.curveEaseOut]) {
-        self.wordmark.alpha = 1
-      }
   }
 }
