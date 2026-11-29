@@ -28,6 +28,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private var feedScrollingAtEdgeTouch = false
   private var orientationObserver: NSObjectProtocol?
   private var testFlowTriggered = false
+  private var homeLoadingView: HomeLoadingView?
+  private var feedDidLoad = false
 
   override var preferredStatusBarStyle: UIStatusBarStyle {
     return traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
@@ -160,6 +162,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       }
     }
     selectTab(0, force: true)
+    showHomeLoading()
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -254,6 +257,34 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     avatarButton.layer.shadowPath = avatarPath
   }
 
+  private func showHomeLoading() {
+    guard homeLoadingView == nil, !feedDidLoad else { return }
+    let loading = HomeLoadingView()
+    loading.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(loading)
+    NSLayoutConstraint.activate([
+      loading.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      loading.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      loading.topAnchor.constraint(equalTo: view.topAnchor),
+      loading.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+    ])
+    view.bringSubviewToFront(loading)
+    tabBar.isHidden = true
+    homeLoadingView = loading
+    loading.start()
+  }
+
+  private func handleInitialFeedLoaded() {
+    feedDidLoad = true
+    guard let loading = homeLoadingView else { return }
+    homeLoadingView = nil
+    loading.finish { [weak self, weak loading] in
+      loading?.removeFromSuperview()
+      guard let self = self else { return }
+      self.tabBar.isHidden = false
+    }
+  }
+
   private func makeFeed() -> FeedViewController {
     if let feed = feed { return feed }
     let controller = FeedViewController()
@@ -301,6 +332,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
     if let module = HomeModules.currentDef, module.source != "recommend" {
       controller.initialSource = (module.source, module.name)
+    }
+    controller.onInitialLoadFinished = { [weak self] in
+      self?.handleInitialFeedLoaded()
     }
     feed = controller
     return controller

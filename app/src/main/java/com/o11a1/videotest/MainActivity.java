@@ -36,6 +36,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private View currentView;
     private PlayerOverlay overlay;
     private android.app.Dialog profileDialog;
+    private HomeLoadingView homeLoadingView;
+    private boolean feedReady = false;
     private boolean toolbarHidden;
     private boolean searchVisible;
 
@@ -104,6 +106,30 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         myButton.setVisibility(View.GONE);
 
         showTab(0);
+        showHomeLoading();
+    }
+
+    private void showHomeLoading() {
+        if (homeLoadingView != null || feedReady) return;
+        HomeLoadingView view = new HomeLoadingView(this);
+        homeLoadingView = view;
+        root.addView(view, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.bringChildToFront(view);
+        tabBar.setHidden(true, false);
+        view.start();
+    }
+
+    @Override public void onFeedReady() {
+        feedReady = true;
+        if (homeLoadingView == null) return;
+        HomeLoadingView view = homeLoadingView;
+        homeLoadingView = null;
+        view.finish(() -> {
+            root.removeView(view);
+            view.destroy();
+            if (!isFinishing()) tabBar.setHidden(toolbarHidden, false);
+        });
     }
 
     private int statusBar() {
@@ -545,6 +571,11 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     @Override protected void onDestroy() {
+        if (homeLoadingView != null) {
+            root.removeView(homeLoadingView);
+            homeLoadingView.destroy();
+            homeLoadingView = null;
+        }
         if (profileDialog != null) {
             profileDialog.dismiss();
             profileDialog = null;

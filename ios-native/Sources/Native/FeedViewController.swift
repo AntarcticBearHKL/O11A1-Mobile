@@ -9,6 +9,8 @@ final class FeedViewController: UIViewController,
   var onOpenPreview: ((VideoItem, UIView, PreviewHandoff) -> Void)?
   var onProfile: ((Int64) -> Void)?
   var onToolbar: ((Bool) -> Void)?
+  var onInitialLoadFinished: (() -> Void)?
+  private var reportedInitialLoad = false
   var onSearchOpen: ((VideoItem) -> Void)?
   var onSearchUser: ((Int64) -> Void)?
   var onSearchSeason: ((Int64, String) -> Void)?
@@ -307,6 +309,7 @@ final class FeedViewController: UIViewController,
       return
     }
     guard hasMore else {
+      if reset { reportInitialLoadIfNeeded() }
       return
     }
     loading = true
@@ -326,6 +329,7 @@ final class FeedViewController: UIViewController,
           self.statusLabel.isHidden = false
           let tap = UITapGestureRecognizer(target: self, action: #selector(self.retry))
           self.view.addGestureRecognizer(tap)
+          self.reportInitialLoadIfNeeded()
         }
       case .success(let values):
         self.finish(values, reset: reset)
@@ -359,6 +363,7 @@ final class FeedViewController: UIViewController,
             if self.items.isEmpty {
             self.statusLabel.text = error.localizedDescription + "\n轻触屏幕重试"
             self.statusLabel.isHidden = false
+            self.reportInitialLoadIfNeeded()
           }
         case .success(let feed):
           self.finish(feed.items, reset: reset)
@@ -375,6 +380,7 @@ final class FeedViewController: UIViewController,
       items = values
       previewSuspended = false
       completeFinish(values: values, reset: true, appendStart: 0)
+      reportInitialLoadIfNeeded()
       return
     }
     var existing = Set(items.map { "\($0.bvid)-\($0.roomId)" })
@@ -618,6 +624,13 @@ final class FeedViewController: UIViewController,
     table.reloadData()
     statusLabel.text = text
     statusLabel.isHidden = false
+    reportInitialLoadIfNeeded()
+  }
+
+  private func reportInitialLoadIfNeeded() {
+    guard !reportedInitialLoad else { return }
+    reportedInitialLoad = true
+    onInitialLoadFinished?()
   }
 
   @objc private func retry() {

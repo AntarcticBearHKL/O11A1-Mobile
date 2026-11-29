@@ -36,6 +36,7 @@ final class FeedView extends FrameLayout {
         void onToolbarHidden(boolean hidden);
         void onSearchVisibility(boolean visible);
         void onOpenSidebar();
+        void onFeedReady();
     }
 
     private final Context context;
@@ -56,6 +57,7 @@ final class FeedView extends FrameLayout {
     private int fresh = 1;
     private boolean loading = false;
     private boolean hasMore = true;
+    private boolean initialReadyReported = false;
     private SearchView searchView;
     private boolean searchOpen = false;
     private float gestureDownX;
@@ -251,7 +253,10 @@ final class FeedView extends FrameLayout {
             final JSONObject value = result;
             main.post(() -> {
                 loading = false;
-                if (value == null || !value.optBoolean("ok", false)) return;
+                if (value == null || !value.optBoolean("ok", false)) {
+                    if (reset) reportInitialReady();
+                    return;
+                }
                 List<VideoItem> rows = parseItems(value);
                 hasMore = !rows.isEmpty();
                 nextPage += 1;
@@ -260,6 +265,7 @@ final class FeedView extends FrameLayout {
                     deferredRows.clear();
                     adapter.setItems(rows);
                     list.scrollToPosition(0);
+                    reportInitialReady();
                 } else {
                     if (isFrictionless()) {
                         deferredRows.addAll(rows);
@@ -270,6 +276,12 @@ final class FeedView extends FrameLayout {
                 schedulePreview();
             });
         });
+    }
+
+    private void reportInitialReady() {
+        if (initialReadyReported) return;
+        initialReadyReported = true;
+        host.onFeedReady();
     }
 
     private List<VideoItem> parseItems(JSONObject json) {
