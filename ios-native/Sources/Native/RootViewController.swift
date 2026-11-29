@@ -219,11 +219,20 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       }
     case "player-bvid":
       let bvid = ProcessInfo.processInfo.environment["O11A1_TEST_BVID"] ?? ""
+      let second = ProcessInfo.processInfo.environment["O11A1_TEST_BVID2"] ?? ""
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
         guard let self = self, !bvid.isEmpty else { return }
         var target = BiliShareTarget()
         target.bvid = bvid
         self.openShared(target)
+        if !second.isEmpty {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
+            guard let self = self else { return }
+            var next = BiliShareTarget()
+            next.bvid = second
+            self.openShared(next)
+          }
+        }
       }
     case "preview-off":
       FeedPreviewSettings.enabled = false
