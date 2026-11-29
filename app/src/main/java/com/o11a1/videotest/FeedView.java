@@ -49,6 +49,7 @@ final class FeedView extends FrameLayout {
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final Handler main = new Handler(Looper.getMainLooper());
     private VideoEngine previewEngine;
+    private final List<VideoItem> deferredRows = new ArrayList<>();
     private String previewKey = "";
     private int previewToken = 0;
     private int nextPage = 1;
@@ -143,6 +144,12 @@ final class FeedView extends FrameLayout {
                             break;
                     }
                 }
+                if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    if (!deferredRows.isEmpty()) {
+                        main.postDelayed(FeedView.this::flushDeferredRows, 120);
+                    }
+                }
                 return super.dispatchTouchEvent(event);
             }
         };
@@ -172,17 +179,20 @@ final class FeedView extends FrameLayout {
             private int lastDy = 0;
 
             @Override public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                if (dy > 4 && !toolbarHidden && layoutManager.findFirstVisibleItemPosition() > 0) {
+                if (isFrictionless()) {
+                    if (!toolbarHidden) {
+                        toolbarHidden = true;
+                        host.onToolbarHidden(true);
+                    }
+                } else if (dy > 4 && !toolbarHidden
+                    && layoutManager.findFirstVisibleItemPosition() > 0) {
                     toolbarHidden = true;
                     host.onToolbarHidden(true);
                 } else if (dy < -4 && toolbarHidden) {
                     toolbarHidden = false;
                     host.onToolbarHidden(false);
                 }
-                if (layoutManager.findLastVisibleItemPosition()
-                    >= adapter.getItemCount() - 3) {
-                    load(false);
-                }
+                if (!isFrictionless()) maybeLoadMore();
             }
 
             @Override public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int state) {
@@ -199,6 +209,8 @@ final class FeedView extends FrameLayout {
                     frictionlessPending = false;
                     if (frictionlessActive || frictionlessMonitoring) return;
                     schedulePreview();
+                    flushDeferredRows();
+                    maybeLoadMore();
                 }
             }
         });
@@ -222,6 +234,7 @@ final class FeedView extends FrameLayout {
 
     private void load(boolean reset) {
         if (loading || (!hasMore && !reset)) return;
+        if (!reset && isFrictionless()) return;
         if (reset) {
             nextPage = 1;
             fresh = 1;
@@ -244,9 +257,14 @@ final class FeedView extends FrameLayout {
                 nextPage += 1;
                 fresh += 1;
                 if (reset) {
+                    deferredRows.clear();
                     adapter.setItems(rows);
                     list.scrollToPosition(0);
                 } else {
+                    if (isFrictionless()) {
+                        deferredRows.addAll(rows);
+                        return;
+                    }
                     adapter.append(rows);
                 }
                 schedulePreview();
@@ -570,7 +588,36 @@ final class FeedView extends FrameLayout {
         frictionlessSpeed = 0;
         main.removeCallbacks(monitorTick);
         Choreographer.getInstance().removeFrameCallback(driveFrame);
+        if (wasActive) {
+            main.postDelayed(this::flushDeferredRows, 180);
+            if (restartPreview) main.postDelayed(this::maybeLoadMore, 260);
+        }
         if (wasActive && restartPreview) schedulePreview();
+    }
+
+    private boolean isFrictionless() {
+        return frictionlessActive || frictionlessMonitoring || frictionlessPending;
+    }
+
+    private void maybeLoadMore() {
+        if (adapter == null || layoutManager == null) return;
+        if (isFeedMoving() || !deferredRows.isEmpty()) return;
+        if (layoutManager.findLastVisibleItemPosition() >= adapter.getItemCount() - 3) {
+            load(false);
+        }
+    }
+
+    private void flushDeferredRows() {
+        if (deferredRows.isEmpty()) return;
+        if (isFeedMoving()) {
+            main.postDelayed(this::flushDeferredRows, 220);
+            return;
+        }
+        List<VideoItem> rows = new ArrayList<>(deferredRows);
+        deferredRows.clear();
+        adapter.append(rows);
+        schedulePreview();
+        maybeLoadMore();
     }
 
     private boolean isFeedMoving() {
@@ -592,8 +639,9 @@ final class FeedView extends FrameLayout {
 
     void destroy() {
         stopFrictionless(false);
+        deferredRows.clear();
         previewToken += 1;
-        main.removeCallbacks(previewRunnable);
+        main.removeCallbacksAndMessages(null);
         pool.shutdownNow();
         if (previewEngine != null) {
             previewEngine.release();

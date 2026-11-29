@@ -151,7 +151,9 @@ final class HomeGridCardView extends LinearLayout {
 
         play = new TextView(context);
         play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        play.setTypeface(NativeTheme.numberTypeface());
+        play.setTypeface(android.graphics.Typeface.create(
+            "sans-serif-light", android.graphics.Typeface.NORMAL));
+        play.setFontFeatureSettings("'tnum' 1");
         play.setSingleLine(true);
         meta.addView(play, new LinearLayout.LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
@@ -162,7 +164,9 @@ final class HomeGridCardView extends LinearLayout {
         time = new TextView(context);
         time.setTextColor(NativeTheme.tertiary(context));
         time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        time.setTypeface(NativeTheme.numberTypeface());
+        time.setTypeface(android.graphics.Typeface.create(
+            "sans-serif-light", android.graphics.Typeface.NORMAL));
+        time.setFontFeatureSettings("'tnum' 1");
         time.setSingleLine(true);
         meta.addView(time, new LinearLayout.LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));

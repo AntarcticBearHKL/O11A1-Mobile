@@ -391,7 +391,9 @@ final class FeedViewController: UIViewController,
       "append begin old=\(items.count) add=\(incoming.count) offset=\(String(format: "%.0f", table.contentOffset.y)) size=\(String(format: "%.0f", table.contentSize.height)) grid=\(HomeFeedLayout.isGrid)")
     items.append(contentsOf: incoming)
     completeFinish(values: values, reset: false, appendStart: appendStart)
-    restoreFeedAnchor(anchor, reason: "append")
+    if !isFrictionlessScrolling {
+      restoreFeedAnchor(anchor, reason: "append")
+    }
   }
 
   private func completeFinish(values: [VideoItem], reset: Bool,
@@ -412,7 +414,8 @@ final class FeedViewController: UIViewController,
     let warmStart = reset ? 0 : appendStart
     if !reset {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-        self?.prewarmCovers(from: warmStart, count: 6)
+        guard let self = self, !self.isFrictionlessScrolling else { return }
+        self.prewarmCovers(from: warmStart, count: 6)
       }
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
@@ -422,7 +425,8 @@ final class FeedViewController: UIViewController,
         "feed",
         "post append offset=\(String(format: "%.0f", self.table.contentOffset.y)) size=\(String(format: "%.0f", self.table.contentSize.height)) dragging=\(self.table.isDragging) decel=\(self.table.isDecelerating)")
       if let anchor = self.pendingAppendAnchor {
-        if !self.table.isDragging && !self.table.isDecelerating {
+        if !self.table.isDragging && !self.table.isDecelerating
+            && !self.isFrictionlessScrolling {
           self.restoreFeedAnchor(anchor, reason: "post")
         } else {
           O11A1Trace.mark("feed", "anchor post skipped while scrolling")
@@ -432,7 +436,8 @@ final class FeedViewController: UIViewController,
     }
     if HomeFeedLayout.isGrid {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-        self?.prefetchGridPlayURLs(force: true)
+        guard let self = self, !self.isFrictionlessScrolling else { return }
+        self.prefetchGridPlayURLs(force: true)
       }
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
@@ -494,6 +499,7 @@ final class FeedViewController: UIViewController,
   private func trimIfNeeded() {
     guard items.count > maxFeedItems, !loading,
           !table.isDragging, !table.isDecelerating,
+          !isFrictionlessScrolling,
           table.window != nil else { return }
     guard let anchor = captureFeedAnchor(),
           let anchorIndex = items.firstIndex(where: {
@@ -598,7 +604,8 @@ final class FeedViewController: UIViewController,
   }
 
   private func loadMoreIfNeeded() {
-    guard !loading, hasMore, !searchOpen, !items.isEmpty else { return }
+    guard !loading, hasMore, !searchOpen, !items.isEmpty,
+          !isFrictionlessScrolling else { return }
     let threshold = table.contentSize.height - table.bounds.height * 2.2
     guard table.contentOffset.y > threshold else { return }
     load(reset: false)
@@ -781,7 +788,15 @@ final class FeedViewController: UIViewController,
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     let delta = scrollView.contentOffset.y - lastOffset
-    if abs(delta) > 8 && !searchOpen {
+    let cruising = isFrictionlessScrolling
+    if cruising {
+      // Anchor corrections or a page insert must never reveal the toolbar
+      // while the stream is cruising on its own.
+      if !toolbarHidden {
+        toolbarHidden = true
+        onToolbar?(true)
+      }
+    } else if abs(delta) > 8 && !searchOpen {
       if delta > 0 && !toolbarHidden && scrollView.contentOffset.y > 24 {
         toolbarHidden = true
         onToolbar?(true)
@@ -790,12 +805,13 @@ final class FeedViewController: UIViewController,
         onToolbar?(false)
       }
     }
-    if !HomeFeedLayout.isGrid, !searchOpen,
-       !frictionlessActive, !frictionlessMonitoring {
+    if !HomeFeedLayout.isGrid, !searchOpen, !cruising {
       schedulePreviewFocus()
     }
     lastOffset = scrollView.contentOffset.y
-    loadMoreIfNeeded()
+    if !cruising {
+      loadMoreIfNeeded()
+    }
     if abs(delta) > 120, !scrollView.isTracking,
        !scrollView.isDragging, !scrollView.isDecelerating {
       O11A1Trace.mark(
@@ -1376,9 +1392,12 @@ final class FeedViewController: UIViewController,
     return items.first { $0.bvid == bvid }
   }
 
+  private var isFrictionlessScrolling: Bool {
+    return frictionlessActive || frictionlessMonitoring || frictionlessPending
+  }
+
   func isFeedScrolling() -> Bool {
-    return table.isDragging || table.isDecelerating
-      || frictionlessActive || frictionlessMonitoring || frictionlessPending
+    return table.isDragging || table.isDecelerating || isFrictionlessScrolling
   }
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,

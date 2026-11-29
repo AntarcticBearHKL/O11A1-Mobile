@@ -98,12 +98,12 @@ final class MiniVideoCardView: UIView {
     mediaHost.addSubview(owner)
     owner.translatesAutoresizingMaskIntoConstraints = false
 
-    play.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+    play.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .light)
     play.textAlignment = .left
     play.numberOfLines = 1
     play.setContentHuggingPriority(.required, for: .horizontal)
     play.setContentCompressionResistancePriority(.required, for: .horizontal)
-    time.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+    time.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .light)
     time.textColor = NativeTheme.tertiary
     time.textAlignment = .right
     time.numberOfLines = 1
