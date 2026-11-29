@@ -361,6 +361,16 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
       isOn: FrictionlessSettings.enabled) { value in
       FrictionlessSettings.enabled = value
     })
+    rows.append(.slider(
+      label: "自动滚动速度",
+      min: Float(FrictionlessSettings.speedMin),
+      max: Float(FrictionlessSettings.speedMax),
+      value: Float(FrictionlessSettings.speedMultiplier),
+      unit: "×",
+      step: 0.1,
+      format: { String(format: "%.1f×", $0) }) { value in
+      FrictionlessSettings.speedMultiplier = CGFloat(value)
+    })
     presentSheet(SettingsSheetViewController(title: "外观", rows: rows))
   }
 

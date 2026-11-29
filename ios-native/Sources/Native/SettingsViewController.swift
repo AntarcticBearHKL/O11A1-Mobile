@@ -30,10 +30,21 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
       table.topAnchor.constraint(equalTo: view.topAnchor),
       table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(frictionlessChanged),
+      name: FrictionlessSettings.changed, object: nil)
     BiliAPI.shared.account { [weak self] info in
       self?.account = info
       self?.table.reloadData()
     }
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  @objc private func frictionlessChanged() {
+    table.reloadData()
   }
 
   @objc private func close() {
@@ -48,7 +59,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
 
   func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
     switch section {
-    case 0: return themes.count + 1
+    case 0: return themes.count + 2
     case 1: return qualities.count
     case 2: return account.loggedIn ? 2 : 1
     default: return 2
@@ -65,7 +76,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   }
 
   func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-    if indexPath.section == 0, indexPath.row >= themes.count {
+    if indexPath.section == 0, indexPath.row == themes.count {
       let switchCell = tableView.dequeueReusableCell(withIdentifier: "switchCell")
         ?? UITableViewCell(style: .default, reuseIdentifier: "switchCell")
       switchCell.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.04)
@@ -79,6 +90,20 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
                        for: .valueChanged)
       switchCell.accessoryView = toggle
       return switchCell
+    }
+    if indexPath.section == 0, indexPath.row == themes.count + 1 {
+      let speedCell = tableView.dequeueReusableCell(withIdentifier: "speedCell")
+        ?? UITableViewCell(style: .value1, reuseIdentifier: "speedCell")
+      speedCell.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.04)
+      speedCell.textLabel?.textColor = NativeTheme.foreground
+      speedCell.textLabel?.text = "自动滚动速度"
+      speedCell.detailTextLabel?.textColor = NativeTheme.secondary
+      speedCell.detailTextLabel?.text = String(
+        format: "%.1f×", FrictionlessSettings.speedMultiplier)
+      speedCell.accessoryType = .disclosureIndicator
+      speedCell.tintColor = NativeTheme.accent
+      speedCell.selectionStyle = .default
+      return speedCell
     }
     let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
     cell.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.04)
@@ -125,9 +150,12 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     tableView.deselectRow(at: indexPath, animated: true)
     switch indexPath.section {
     case 0:
-      guard indexPath.row < themes.count else { return }
-      ThemeManager.shared.theme = themes[indexPath.row]
-      table.reloadData()
+      if indexPath.row < themes.count {
+        ThemeManager.shared.theme = themes[indexPath.row]
+        table.reloadData()
+      } else if indexPath.row == themes.count + 1 {
+        showFrictionlessSpeed()
+      }
     case 1:
       ThemeManager.shared.quality = qualities[indexPath.row].1
       table.reloadData()
@@ -151,6 +179,25 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
       self?.loadAccount()
     }
     present(login, animated: true)
+  }
+
+  private func showFrictionlessSpeed() {
+    let sheet = SettingsSheetViewController(
+      title: "自动滚动速度",
+      rows: [
+        .value(label: "1× 基准", value: "150 点/秒"),
+        .slider(
+          label: "速度",
+          min: Float(FrictionlessSettings.speedMin),
+          max: Float(FrictionlessSettings.speedMax),
+          value: Float(FrictionlessSettings.speedMultiplier),
+          unit: "×",
+          step: 0.1,
+          format: { String(format: "%.1f×", $0) }) { value in
+          FrictionlessSettings.speedMultiplier = CGFloat(value)
+        },
+      ])
+    present(sheet, animated: false)
   }
 
   private func loadAccount() {

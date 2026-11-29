@@ -46,8 +46,11 @@ final class FeedViewController: UIViewController,
   private var lastGridPrefetchAt: CFTimeInterval = 0
   private var frictionlessLink: CADisplayLink?
   private var frictionlessActive = false
+  private var frictionlessMonitoring = false
   private var frictionlessPending = false
   private var frictionlessLastTime: CFTimeInterval = 0
+  private var frictionlessLastOffset: CGFloat = 0
+  private var frictionlessSamples = 0
 
   private struct FeedAnchor {
     let key: String
@@ -102,6 +105,12 @@ final class FeedViewController: UIViewController,
       table.topAnchor.constraint(equalTo: view.topAnchor),
       table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
+    let stopTouch = UILongPressGestureRecognizer(
+      target: self, action: #selector(handleFrictionlessTouch(_:)))
+    stopTouch.minimumPressDuration = 0
+    stopTouch.cancelsTouchesInView = false
+    stopTouch.delegate = self
+    table.addGestureRecognizer(stopTouch)
 
     topFade.isUserInteractionEnabled = false
     view.addSubview(topFade)
@@ -772,7 +781,8 @@ final class FeedViewController: UIViewController,
         onToolbar?(false)
       }
     }
-    if !HomeFeedLayout.isGrid, !searchOpen, !frictionlessActive {
+    if !HomeFeedLayout.isGrid, !searchOpen,
+       !frictionlessActive, !frictionlessMonitoring {
       schedulePreviewFocus()
     }
     lastOffset = scrollView.contentOffset.y
@@ -786,7 +796,7 @@ final class FeedViewController: UIViewController,
   }
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-    if frictionlessActive || frictionlessPending {
+    if frictionlessActive || frictionlessMonitoring || frictionlessPending {
       stopFrictionlessScroll(restartPreview: false)
     }
   }
@@ -814,10 +824,14 @@ final class FeedViewController: UIViewController,
   func scrollViewWillBeginDecelerating(_ scrollView: UIScrollView) {
     guard frictionlessPending else { return }
     frictionlessPending = false
-    beginFrictionlessScroll(scrollView)
+    beginFrictionlessMonitor(scrollView)
   }
 
   func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+    if frictionlessMonitoring {
+      stopFrictionlessScroll(restartPreview: true)
+      return
+    }
     guard !frictionlessActive else { return }
     startPreviewIfNeeded()
     prefetchGridPlayURLs()
@@ -842,33 +856,112 @@ final class FeedViewController: UIViewController,
     }
   }
 
-  private func beginFrictionlessScroll(_ scrollView: UIScrollView) {
-    guard FrictionlessSettings.enabled, !frictionlessActive else { return }
-    frictionlessActive = true
+  @objc private func handleFrictionlessTouch(_ gesture: UILongPressGestureRecognizer) {
+    guard gesture.state == .began else { return }
+    guard frictionlessActive || frictionlessMonitoring || frictionlessPending else {
+      return
+    }
+    let wasMonitoring = frictionlessMonitoring
+    stopFrictionlessScroll(restartPreview: true)
+    if wasMonitoring {
+      cancelSystemDeceleration()
+    }
+  }
+
+  private func cancelSystemDeceleration() {
+    let offset = table.contentOffset
+    table.isScrollEnabled = false
+    table.isScrollEnabled = true
+    table.setContentOffset(offset, animated: false)
+  }
+
+  private func startFrictionlessLink() {
+    frictionlessLink?.invalidate()
+    let link = CADisplayLink(target: self, selector: #selector(frictionlessTick(_:)))
+    let fps = Float(view.window?.screen.maximumFramesPerSecond
+      ?? UIScreen.main.maximumFramesPerSecond)
+    link.preferredFrameRateRange = CAFrameRateRange(
+      minimum: fps, maximum: fps, preferred: fps)
+    link.add(to: .main, forMode: .common)
+    frictionlessLink = link
+  }
+
+  /// Let UIScrollView keep its own deceleration curve. The display link only
+  /// watches the speed until it falls to the configured cruise speed.
+  private func beginFrictionlessMonitor(_ scrollView: UIScrollView) {
+    guard FrictionlessSettings.enabled,
+          !frictionlessActive, !frictionlessMonitoring else { return }
+    frictionlessMonitoring = true
     frictionlessPending = false
+    frictionlessSamples = 0
+    frictionlessLastTime = CACurrentMediaTime()
+    frictionlessLastOffset = scrollView.contentOffset.y
     if previewCell != nil || previewEngine.player.currentItem != nil {
       unloadPreviewMedia()
     }
     previewFocusScheduled = false
-    let offset = scrollView.contentOffset
-    // Cancel the system's deceleration before the display link takes over.
-    scrollView.isScrollEnabled = false
-    scrollView.isScrollEnabled = true
-    scrollView.setContentOffset(offset, animated: false)
-    frictionlessLastTime = CACurrentMediaTime()
-    let link = CADisplayLink(target: self, selector: #selector(frictionlessTick(_:)))
-    link.add(to: .main, forMode: .common)
-    frictionlessLink = link
+    startFrictionlessLink()
     O11A1Trace.mark(
       "feed",
-      "frictionless start offset=\(String(format: "%.0f", offset.y))")
+      "frictionless monitor offset=\(String(format: "%.0f", scrollView.contentOffset.y)) speed=\(Int(FrictionlessSettings.cruiseSpeed))")
   }
 
   @objc private func frictionlessTick(_ link: CADisplayLink) {
-    guard frictionlessActive, FrictionlessSettings.enabled else {
+    guard FrictionlessSettings.enabled else {
       stopFrictionlessScroll(restartPreview: true)
       return
     }
+    if frictionlessMonitoring {
+      frictionlessMonitorTick()
+    } else if frictionlessActive {
+      frictionlessDriveTick()
+    } else {
+      stopFrictionlessScroll(restartPreview: true)
+    }
+  }
+
+  private func frictionlessMonitorTick() {
+    let now = CACurrentMediaTime()
+    let dt = now - frictionlessLastTime
+    guard dt > 0.001 else { return }
+    frictionlessLastTime = now
+    let offset = table.contentOffset.y
+    let delta = offset - frictionlessLastOffset
+    frictionlessLastOffset = offset
+    frictionlessSamples += 1
+    guard frictionlessSamples > 2 else { return }
+    guard table.isDecelerating else {
+      stopFrictionlessScroll(restartPreview: true)
+      return
+    }
+    let speed = delta / CGFloat(dt)
+    if speed <= FrictionlessSettings.cruiseSpeed {
+      lockFrictionlessScroll()
+    }
+  }
+
+  /// Called once the native deceleration has slowed to the selected speed.
+  private func lockFrictionlessScroll() {
+    guard frictionlessMonitoring else { return }
+    frictionlessMonitoring = false
+    frictionlessActive = true
+    if previewCell != nil || previewEngine.player.currentItem != nil {
+      unloadPreviewMedia()
+    }
+    previewFocusScheduled = false
+    let offset = table.contentOffset
+    // Stop UIScrollView's deceleration at this instant, then drive the rest
+    // ourselves so the speed stays locked.
+    table.isScrollEnabled = false
+    table.isScrollEnabled = true
+    table.setContentOffset(offset, animated: false)
+    frictionlessLastTime = CACurrentMediaTime()
+    O11A1Trace.mark(
+      "feed",
+      "frictionless lock offset=\(String(format: "%.0f", offset.y)) speed=\(Int(FrictionlessSettings.cruiseSpeed))")
+  }
+
+  private func frictionlessDriveTick() {
     let now = CACurrentMediaTime()
     let dt = min(0.05, max(0, now - frictionlessLastTime))
     frictionlessLastTime = now
@@ -885,9 +978,12 @@ final class FeedViewController: UIViewController,
   }
 
   private func stopFrictionlessScroll(restartPreview: Bool) {
-    let wasActive = frictionlessActive || frictionlessLink != nil
+    let wasActive = frictionlessActive || frictionlessMonitoring
+      || frictionlessLink != nil
     frictionlessActive = false
+    frictionlessMonitoring = false
     frictionlessPending = false
+    frictionlessSamples = 0
     frictionlessLink?.invalidate()
     frictionlessLink = nil
     guard wasActive else { return }
@@ -953,13 +1049,15 @@ final class FeedViewController: UIViewController,
   /// already play. Debounce a little so a fast fling does not request a new
   /// stream for every row that passes the centre.
   private func schedulePreviewFocus() {
-    guard FeedPreviewSettings.enabled, !frictionlessActive else { return }
+    guard FeedPreviewSettings.enabled,
+          !frictionlessActive, !frictionlessMonitoring else { return }
     guard !previewFocusScheduled, !previewSuspended else { return }
     previewFocusScheduled = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
       guard let self = self else { return }
       self.previewFocusScheduled = false
-      guard !self.previewSuspended, !self.searchOpen else { return }
+      guard !self.previewSuspended, !self.searchOpen,
+            !self.frictionlessActive, !self.frictionlessMonitoring else { return }
       self.startPreviewIfNeeded()
     }
   }
@@ -977,7 +1075,7 @@ final class FeedViewController: UIViewController,
       unloadPreviewMedia()
       return
     }
-    guard !frictionlessActive else { return }
+    guard !frictionlessActive, !frictionlessMonitoring else { return }
     guard !previewSuspended, !searchOpen, !items.isEmpty else { return }
     if HomeFeedLayout.isGrid {
       unloadPreviewMedia()
@@ -1279,6 +1377,12 @@ final class FeedViewController: UIViewController,
       sidebarPanStartX = touch.location(in: view).x
     }
     return true
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+    return gestureRecognizer is UILongPressGestureRecognizer
+      || otherGestureRecognizer is UILongPressGestureRecognizer
   }
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

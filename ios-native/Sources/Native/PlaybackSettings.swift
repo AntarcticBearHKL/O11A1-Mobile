@@ -94,8 +94,29 @@ enum FeedPreviewSettings {
 enum FrictionlessSettings {
   static let changed = Notification.Name("o11a1.frictionless.changed")
   private static let key = "o11a1.frictionlessFeed"
-  static let cruiseSpeed: CGFloat = 300
+  private static let speedKey = "o11a1.frictionlessSpeed"
+  /// The original 300 pt/s speed is now the 2x point, so 1x is 150 pt/s.
+  static let baseCruiseSpeed: CGFloat = 150
   static let triggerVelocity: CGFloat = 900
+  static let speedMin: CGFloat = 0.5
+  static let speedMax: CGFloat = 3.0
+
+  static var speedMultiplier: CGFloat {
+    get {
+      guard UserDefaults.standard.object(forKey: speedKey) != nil else { return 1 }
+      let stored = CGFloat(UserDefaults.standard.double(forKey: speedKey))
+      return min(speedMax, max(speedMin, stored))
+    }
+    set {
+      let clamped = min(speedMax, max(speedMin, newValue))
+      UserDefaults.standard.set(Double(clamped), forKey: speedKey)
+      NotificationCenter.default.post(name: changed, object: nil)
+    }
+  }
+
+  static var cruiseSpeed: CGFloat {
+    return baseCruiseSpeed * speedMultiplier
+  }
 
   static var enabled: Bool {
     get {
