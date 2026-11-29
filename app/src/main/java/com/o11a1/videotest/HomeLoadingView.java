@@ -11,18 +11,16 @@ import android.graphics.RectF;
 import android.view.Gravity;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.LinearInterpolator;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 
 /**
  * Flat line-drawn Bilibili splash used while the very first home feed page is
- * loading. The TV outline draws itself, the play glyph follows, and a thin
- * pink/blue sweep runs underneath until the feed reports ready.
+ * loading. The TV outline draws itself and the play glyph follows.
  */
 final class HomeLoadingView extends FrameLayout {
     private final LineView lineView;
     private ValueAnimator drawAnimator;
-    private ValueAnimator sweepAnimator;
     private boolean finishing = false;
 
     HomeLoadingView(Context context) {
@@ -41,14 +39,6 @@ final class HomeLoadingView extends FrameLayout {
         drawAnimator.addUpdateListener(value ->
             lineView.setDrawProgress((float) value.getAnimatedValue()));
         drawAnimator.start();
-
-        sweepAnimator = ValueAnimator.ofFloat(0f, 1f);
-        sweepAnimator.setDuration(1350);
-        sweepAnimator.setRepeatCount(ValueAnimator.INFINITE);
-        sweepAnimator.setInterpolator(new LinearInterpolator());
-        sweepAnimator.addUpdateListener(value ->
-            lineView.setSweep((float) value.getAnimatedValue()));
-        sweepAnimator.start();
     }
 
     void finish(Runnable completion) {
@@ -63,53 +53,28 @@ final class HomeLoadingView extends FrameLayout {
             drawAnimator.cancel();
             drawAnimator = null;
         }
-        if (sweepAnimator != null) {
-            sweepAnimator.cancel();
-            sweepAnimator = null;
-        }
     }
 
     private final class LineView extends View {
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint lightStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint sweepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint wordPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path body = new Path();
         private final Path antennae = new Path();
         private final Path play = new Path();
-        private final Path track = new Path();
         private final Path segment = new Path();
         private PathMeasure bodyMeasure;
         private PathMeasure antennaMeasure;
         private PathMeasure playMeasure;
         private float draw = 0f;
-        private float sweep = 0f;
-        private float trackLeft = 0f;
-        private float trackRight = 0f;
-        private float trackY = 0f;
         private float wordBaseline = 0f;
 
         LineView(Context context) {
             super(context);
             stroke.setStyle(Paint.Style.STROKE);
-            stroke.setStrokeWidth(dp(2f));
+            stroke.setStrokeWidth(dp(3f));
             stroke.setStrokeCap(Paint.Cap.ROUND);
             stroke.setStrokeJoin(Paint.Join.ROUND);
             stroke.setColor(NativeTheme.ACCENT);
-
-            lightStroke.setStyle(Paint.Style.STROKE);
-            lightStroke.setStrokeWidth(dp(1f));
-            lightStroke.setStrokeCap(Paint.Cap.ROUND);
-            lightStroke.setColor(NativeTheme.tertiary(context));
-
-            sweepPaint.setStyle(Paint.Style.STROKE);
-            sweepPaint.setStrokeWidth(dp(2f));
-            sweepPaint.setStrokeCap(Paint.Cap.ROUND);
-            sweepPaint.setColor(NativeTheme.ACCENT);
-
-            dotPaint.setStyle(Paint.Style.FILL);
-            dotPaint.setColor(0xFF00AEEC);
 
             wordPaint.setAntiAlias(true);
             wordPaint.setTextAlign(Paint.Align.CENTER);
@@ -126,11 +91,6 @@ final class HomeLoadingView extends FrameLayout {
             invalidate();
         }
 
-        void setSweep(float value) {
-            sweep = value;
-            invalidate();
-        }
-
         @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
             build();
@@ -138,7 +98,7 @@ final class HomeLoadingView extends FrameLayout {
 
         private void build() {
             float cx = getWidth() / 2f;
-            float top = getHeight() / 2f - dp(68);
+            float top = getHeight() / 2f - dp(60);
             RectF tv = new RectF(cx - dp(46), top + dp(18),
                 cx + dp(46), top + dp(78));
             body.reset();
@@ -158,13 +118,6 @@ final class HomeLoadingView extends FrameLayout {
             play.lineTo(cx + dp(11), tv.centerY());
             play.close();
             playMeasure = new PathMeasure(play, false);
-
-            trackLeft = cx - dp(75);
-            trackRight = cx + dp(75);
-            trackY = top + dp(126);
-            track.reset();
-            track.moveTo(trackLeft, trackY);
-            track.lineTo(trackRight, trackY);
 
             wordBaseline = top + dp(108);
         }
@@ -188,15 +141,6 @@ final class HomeLoadingView extends FrameLayout {
 
             if (wordAlpha > 0f) {
                 canvas.drawText("bilibili", getWidth() / 2f, wordBaseline, wordPaint);
-            }
-
-            if (draw > 0.7f) {
-                lightStroke.setAlpha((int) (255 * 0.24f));
-                canvas.drawLine(trackLeft, trackY, trackRight, trackY, lightStroke);
-                float width = dp(44);
-                float x = trackLeft - width + sweep * ((trackRight - trackLeft) + width * 2);
-                canvas.drawLine(x, trackY, x + width, trackY, sweepPaint);
-                canvas.drawCircle(x + width, trackY, dp(2.5f), dotPaint);
             }
         }
 

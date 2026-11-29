@@ -1,15 +1,12 @@
 import UIKit
 
 /// Flat, minimal line-drawing splash shown until the first home feed page is
-/// ready. The Bilibili television outline draws itself in pink, the play glyph
-/// in blue, and a thin pink/blue sweep runs underneath while data loads.
+/// ready. The Bilibili television outline draws itself in pink and the play
+/// glyph follows in blue.
 final class HomeLoadingView: UIView {
   private let bodyLayer = CAShapeLayer()
   private let antennaLayer = CAShapeLayer()
   private let playLayer = CAShapeLayer()
-  private let trackLayer = CAShapeLayer()
-  private let sweepLine = CALayer()
-  private let sweepDot = CALayer()
   private let wordmark = UILabel()
 
   private var started = false
@@ -22,7 +19,7 @@ final class HomeLoadingView: UIView {
     backgroundColor = NativeTheme.background
     isUserInteractionEnabled = true
 
-    for layer in [bodyLayer, antennaLayer, playLayer, trackLayer] {
+    for layer in [bodyLayer, antennaLayer, playLayer] {
       layer.fillColor = UIColor.clear.cgColor
       layer.lineCap = .round
       layer.lineJoin = .round
@@ -30,22 +27,11 @@ final class HomeLoadingView: UIView {
       self.layer.addSublayer(layer)
     }
     bodyLayer.strokeColor = NativeTheme.accent.cgColor
-    bodyLayer.lineWidth = 2
+    bodyLayer.lineWidth = 3
     antennaLayer.strokeColor = NativeTheme.accent.cgColor
-    antennaLayer.lineWidth = 2
+    antennaLayer.lineWidth = 3
     playLayer.strokeColor = UIColor(red: 0, green: 0.682, blue: 0.937, alpha: 1).cgColor
-    playLayer.lineWidth = 2
-    trackLayer.strokeColor = NativeTheme.tertiary.withAlphaComponent(0.32).cgColor
-    trackLayer.lineWidth = 1
-
-    sweepLine.backgroundColor = NativeTheme.accent.cgColor
-    sweepLine.cornerRadius = 1
-    sweepLine.opacity = 0
-    sweepDot.backgroundColor = UIColor(red: 0, green: 0.682, blue: 0.937, alpha: 1).cgColor
-    sweepDot.cornerRadius = 2.5
-    sweepDot.opacity = 0
-    layer.addSublayer(sweepLine)
-    layer.addSublayer(sweepDot)
+    playLayer.lineWidth = 3
 
     wordmark.text = "bilibili"
     wordmark.textAlignment = .center
@@ -78,8 +64,6 @@ final class HomeLoadingView: UIView {
     guard !finishing else { return }
     finishing = true
     pendingStart = false
-    sweepLine.removeAllAnimations()
-    sweepDot.removeAllAnimations()
     UIView.animate(
       withDuration: 0.26,
       delay: 0,
@@ -110,8 +94,6 @@ final class HomeLoadingView: UIView {
     backgroundColor = NativeTheme.background
     bodyLayer.strokeColor = NativeTheme.accent.cgColor
     antennaLayer.strokeColor = NativeTheme.accent.cgColor
-    trackLayer.strokeColor = NativeTheme.tertiary.withAlphaComponent(0.32).cgColor
-    sweepLine.backgroundColor = NativeTheme.accent.cgColor
     wordmark.attributedText = NSAttributedString(
       string: "bilibili",
       attributes: [
@@ -123,7 +105,7 @@ final class HomeLoadingView: UIView {
 
   private func buildPaths() {
     let cx = bounds.midX
-    let top = bounds.midY - 68
+    let top = bounds.midY - 58
     let tv = CGRect(x: cx - 46, y: top + 18, width: 92, height: 60)
     let radius: CGFloat = 13
 
@@ -146,21 +128,6 @@ final class HomeLoadingView: UIView {
     playLayer.frame = bounds
     playLayer.path = play.cgPath
 
-    let trackWidth: CGFloat = 150
-    let trackY = top + 126
-    let track = UIBezierPath()
-    track.move(to: CGPoint(x: cx - trackWidth / 2, y: trackY))
-    track.addLine(to: CGPoint(x: cx + trackWidth / 2, y: trackY))
-    trackLayer.frame = bounds
-    trackLayer.path = track.cgPath
-
-    sweepLine.frame = CGRect(
-      x: cx - trackWidth / 2 - 8, y: trackY - 1, width: 44, height: 2)
-    sweepDot.frame = CGRect(
-      x: cx - trackWidth / 2 + 36, y: trackY - 2.5, width: 5, height: 5)
-    sweepLine.opacity = 0
-    sweepDot.opacity = 0
-
     wordmark.frame = CGRect(x: cx - 90, y: top + 96, width: 180, height: 18)
   }
 
@@ -169,7 +136,6 @@ final class HomeLoadingView: UIView {
     bodyLayer.strokeEnd = 1
     antennaLayer.strokeEnd = 1
     playLayer.strokeEnd = 1
-    trackLayer.opacity = 1
     wordmark.alpha = 1
 
     let body = CABasicAnimation(keyPath: "strokeEnd")
@@ -195,14 +161,6 @@ final class HomeLoadingView: UIView {
     play.fillMode = .backwards
     playLayer.add(play, forKey: "draw")
 
-    let track = CABasicAnimation(keyPath: "opacity")
-    track.fromValue = 0
-    track.toValue = 1
-    track.duration = 0.32
-    track.beginTime = CACurrentMediaTime() + 0.2
-    track.fillMode = .backwards
-    trackLayer.add(track, forKey: "fade")
-
     wordmark.alpha = 0
     UIView.animate(
       withDuration: 0.4,
@@ -210,31 +168,5 @@ final class HomeLoadingView: UIView {
       options: [.curveEaseOut]) {
         self.wordmark.alpha = 1
       }
-
-    startSweep()
-  }
-
-  private func startSweep() {
-    guard !finishing else { return }
-    let cx = bounds.midX
-    let trackWidth: CGFloat = 150
-    let from = cx - trackWidth / 2 - 46
-    let to = cx + trackWidth / 2 + 46
-    let duration = 1.35
-
-    func sweep(_ layer: CALayer, from: CGFloat, to: CGFloat, delay: CFTimeInterval) {
-      let move = CABasicAnimation(keyPath: "position.x")
-      move.fromValue = from
-      move.toValue = to
-      move.duration = duration
-      move.repeatCount = .infinity
-      move.timingFunction = CAMediaTimingFunction(name: .linear)
-      move.beginTime = CACurrentMediaTime() + delay
-      layer.add(move, forKey: "sweep")
-      layer.opacity = 1
-    }
-
-    sweep(sweepLine, from: from, to: to, delay: 0)
-    sweep(sweepDot, from: from + 44, to: to + 44, delay: 0)
   }
 }
