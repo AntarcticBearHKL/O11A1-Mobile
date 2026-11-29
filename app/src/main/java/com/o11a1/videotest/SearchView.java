@@ -68,7 +68,7 @@ final class SearchView extends FrameLayout {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(NativeTheme.dp(context, 8), 0, NativeTheme.dp(context, 12), 0);
-        addView(top, new LayoutParams(LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 64)));
+        addView(top, new LayoutParams(LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 72)));
 
         ImageButton back = new ImageButton(context);
         back.setImageResource(R.drawable.ic_back);
@@ -78,10 +78,18 @@ final class SearchView extends FrameLayout {
         top.addView(back, new LinearLayout.LayoutParams(
             NativeTheme.dp(context, 44), NativeTheme.dp(context, 44)));
 
+        FrameLayout searchGlass = new FrameLayout(context);
+        searchGlass.setBackground(NativeTheme.glassPanel(context, NativeTheme.dp(context, 14)));
+        searchGlass.setPadding(NativeTheme.dp(context, 6), NativeTheme.dp(context, 6),
+            NativeTheme.dp(context, 6), NativeTheme.dp(context, 6));
+        LinearLayout.LayoutParams glassParams = new LinearLayout.LayoutParams(
+            0, NativeTheme.dp(context, 66), 1f);
+        top.addView(searchGlass, glassParams);
+
         FrameLayout searchBox = new FrameLayout(context);
         searchBox.setBackground(NativeTheme.rounded(
             NativeTheme.isDark(context) ? 0x22FFFFFF : 0x0D000000,
-            NativeTheme.dp(context, 18)));
+            NativeTheme.dp(context, 10)));
         ImageView magnifier = new ImageView(context);
         magnifier.setImageResource(R.drawable.ic_nav_search);
         magnifier.setColorFilter(NativeTheme.secondary(context));
@@ -103,9 +111,8 @@ final class SearchView extends FrameLayout {
         searchBox.addView(field, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        LinearLayout.LayoutParams fieldParams = new LinearLayout.LayoutParams(
-            0, NativeTheme.dp(context, 54), 1f);
-        top.addView(searchBox, fieldParams);
+        searchGlass.addView(searchBox, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         status = new TextView(context);
         status.setTextColor(NativeTheme.secondary(context));
@@ -125,7 +132,7 @@ final class SearchView extends FrameLayout {
         adapter = new ResultAdapter();
         list.setAdapter(adapter);
         LayoutParams listParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
-        listParams.topMargin = NativeTheme.dp(context, 64);
+        listParams.topMargin = NativeTheme.dp(context, 72);
         addView(list, listParams);
 
         sectionLabel = new TextView(context);

@@ -255,6 +255,7 @@ final class CommentsView {
         int like = 0;
         int rcount = 0;
         long time = 0;
+        String location = "";
 
         static CommentItem from(JSONObject json) {
             CommentItem item = new CommentItem();
@@ -265,6 +266,7 @@ final class CommentsView {
             item.like = json.optInt("like", 0);
             item.rcount = json.optInt("rcount", 0);
             item.time = json.optLong("time", 0);
+            item.location = json.optString("location", "");
             return item;
         }
     }
@@ -328,65 +330,124 @@ final class CommentsView {
     private static final class CommentRow extends LinearLayout {
         private final ImageView avatar = new ImageView(getContext());
         private final TextView name = new TextView(getContext());
+        private final ImageView locationIcon = new ImageView(getContext());
+        private final TextView location = new TextView(getContext());
         private final TextView message = new TextView(getContext());
-        private final TextView meta = new TextView(getContext());
+        private final TextView likes = new TextView(getContext());
+        private final TextView replyCount = new TextView(getContext());
+        private final TextView time = new TextView(getContext());
         private final TextView replies = new TextView(getContext());
 
         CommentRow(Context context) {
             super(context);
             setOrientation(HORIZONTAL);
-            setPadding(NativeTheme.dp(context, 16), NativeTheme.dp(context, 10),
-                NativeTheme.dp(context, 16), NativeTheme.dp(context, 10));
+            setPadding(NativeTheme.dp(context, 16), NativeTheme.dp(context, 12),
+                NativeTheme.dp(context, 16), NativeTheme.dp(context, 12));
 
             avatar.setBackgroundColor(0xFF141414);
+            avatar.setClipToOutline(true);
             addView(avatar, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 36), NativeTheme.dp(context, 36)));
+                NativeTheme.dp(context, 38), NativeTheme.dp(context, 38)));
 
             LinearLayout body = new LinearLayout(context);
             body.setOrientation(VERTICAL);
             LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            bodyParams.leftMargin = NativeTheme.dp(context, 10);
+            bodyParams.leftMargin = NativeTheme.dp(context, 12);
             addView(body, bodyParams);
 
-            name.setTextColor(NativeTheme.secondary(context));
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            body.addView(name);
+            LinearLayout header = new LinearLayout(context);
+            header.setOrientation(HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            body.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout userBox = new LinearLayout(context);
+            userBox.setOrientation(VERTICAL);
+            header.addView(userBox, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            name.setTextColor(NativeTheme.foreground(context));
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            name.setTypeface(NativeTheme.titleTypeface());
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            userBox.addView(name, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout locationRow = new LinearLayout(context);
+            locationRow.setOrientation(HORIZONTAL);
+            locationRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            locationParams.topMargin = NativeTheme.dp(context, 2);
+            userBox.addView(locationRow, locationParams);
+
+            locationIcon.setImageResource(R.drawable.ic_location);
+            locationIcon.setColorFilter(NativeTheme.secondary(context));
+            locationRow.addView(locationIcon, new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 10), NativeTheme.dp(context, 10)));
+            location.setTextColor(NativeTheme.tertiary(context));
+            location.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            location.setSingleLine(true);
+            location.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams locationTextParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            locationTextParams.leftMargin = NativeTheme.dp(context, 3);
+            locationRow.addView(location, locationTextParams);
+
+            LinearLayout stats = new LinearLayout(context);
+            stats.setOrientation(HORIZONTAL);
+            stats.setGravity(Gravity.CENTER_VERTICAL);
+            header.addView(stats, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            for (TextView metric : new TextView[]{likes, replyCount}) {
+                metric.setTextColor(NativeTheme.tertiary(context));
+                metric.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                metric.setTypeface(NativeTheme.numberTypeface());
+                metric.setSingleLine(true);
+                metric.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                stats.addView(metric, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.3f));
+            }
+            time.setTextColor(NativeTheme.tertiary(context));
+            time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            time.setTypeface(NativeTheme.numberTypeface());
+            time.setSingleLine(true);
+            time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            stats.addView(time, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.4f));
 
             message.setTextColor(NativeTheme.foreground(context));
-            message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            message.setLineSpacing(0, 1.15f);
+            message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+            message.setLineSpacing(NativeTheme.dp(context, 2), 1.22f);
             LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            messageParams.topMargin = NativeTheme.dp(context, 4);
+            messageParams.topMargin = NativeTheme.dp(context, 8);
             body.addView(message, messageParams);
-
-            meta.setTextColor(NativeTheme.tertiary(context));
-            meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            metaParams.topMargin = NativeTheme.dp(context, 6);
-            body.addView(meta, metaParams);
 
             replies.setTextColor(NativeTheme.ACCENT);
             replies.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             replies.setVisibility(View.GONE);
             LinearLayout.LayoutParams replyParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            replyParams.topMargin = NativeTheme.dp(context, 5);
+            replyParams.topMargin = NativeTheme.dp(context, 8);
             body.addView(replies, replyParams);
         }
 
         void setItem(CommentItem item, OnReplies onReplies) {
             name.setText(item.user);
+            String place = normalizeLocation(item.location);
+            location.setText(place);
             message.setText(item.message);
-            String time = "";
-            if (item.time > 0) {
-                long seconds = item.time > 100000000000L ? item.time / 1000 : item.time;
-                time = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
-                    .format(new Date(seconds * 1000));
-            }
-            meta.setText((time.isEmpty() ? "" : time + " · ") + "赞 " + item.like);
+
+            String when = NativeTheme.freshness(item.time);
+            time.setText(when);
+            time.setTextColor(NativeTheme.freshnessColor(item.time));
+            likes.setText("赞 " + item.like);
+            replyCount.setText("回复 " + item.rcount);
+
             if (item.avatar == null || item.avatar.isEmpty()) {
                 avatar.setImageResource(android.R.drawable.sym_def_app_icon);
             } else {
@@ -397,10 +458,20 @@ final class CommentsView {
                 replies.setVisibility(View.VISIBLE);
                 replies.setOnClickListener(v -> onReplies.open(item));
             } else {
-                replies.setText("");
                 replies.setVisibility(View.GONE);
                 replies.setOnClickListener(null);
             }
+        }
+
+        private static String normalizeLocation(String raw) {
+            String value = raw == null ? "" : raw.trim();
+            for (String prefix : new String[]{"IP属地：", "IP属地:", "IP：", "IP:"}) {
+                if (value.startsWith(prefix)) {
+                    value = value.substring(prefix.length()).trim();
+                    break;
+                }
+            }
+            return value.isEmpty() ? "未知" : value;
         }
     }
 }

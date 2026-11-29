@@ -360,6 +360,11 @@ final class BiliExtras {
         try {
             JSONObject member = reply.optJSONObject("member");
             JSONObject content = reply.optJSONObject("content");
+            JSONObject control = reply.optJSONObject("reply_control");
+            String location = control == null ? "" : control.optString("location", "");
+            if (location.isEmpty() && member != null) {
+                location = member.optString("location", "");
+            }
             row.put("rpid", reply.optLong("rpid", 0));
             row.put("root", reply.optLong("root", 0));
             row.put("parent", reply.optLong("parent", 0));
@@ -369,6 +374,7 @@ final class BiliExtras {
             row.put("message", content == null ? "" : content.optString("message", ""));
             row.put("like", reply.optInt("like", 0));
             row.put("time", reply.optLong("ctime", 0));
+            row.put("location", location);
         } catch (Throwable ignored) {}
         return row;
     }
