@@ -702,8 +702,8 @@ private final class PanelCommentCell: UITableViewCell {
     time.setContentHuggingPriority(.required, for: .horizontal)
     time.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-    locationLabel.widthAnchor.constraint(equalToConstant: 44).isActive = true
-    likes.widthAnchor.constraint(equalToConstant: 46).isActive = true
+    locationLabel.widthAnchor.constraint(equalToConstant: 46).isActive = true
+    likes.widthAnchor.constraint(equalToConstant: 50).isActive = true
     repliesCount.widthAnchor.constraint(equalToConstant: 40).isActive = true
     time.widthAnchor.constraint(equalToConstant: 68).isActive = true
     let nameFloor = name.widthAnchor.constraint(greaterThanOrEqualToConstant: 28)
@@ -982,8 +982,8 @@ private final class PanelCommentCell: UITableViewCell {
     replyTime.numberOfLines = 1
     replyTime.lineBreakMode = .byTruncatingTail
 
-    replyLocation.widthAnchor.constraint(equalToConstant: 44).isActive = true
-    replyLikes.widthAnchor.constraint(equalToConstant: 40).isActive = true
+    replyLocation.widthAnchor.constraint(equalToConstant: 46).isActive = true
+    replyLikes.widthAnchor.constraint(equalToConstant: 46).isActive = true
     replyTime.widthAnchor.constraint(equalToConstant: 64).isActive = true
     let replyNameFloor = replyName.widthAnchor.constraint(
       greaterThanOrEqualToConstant: 24)

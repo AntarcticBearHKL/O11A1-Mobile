@@ -531,13 +531,13 @@ final class CommentsPanelView extends FrameLayout {
                 tinted(context, R.drawable.ic_location, NativeTheme.tertiary(context)),
                 null, null, null);
             LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 44), LayoutParams.WRAP_CONTENT);
+                NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
             locationParams.leftMargin = NativeTheme.dp(context, 2);
             titleRow.addView(location, locationParams);
 
             likes = metric(context);
             LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
+                NativeTheme.dp(context, 50), LayoutParams.WRAP_CONTENT);
             likeParams.leftMargin = NativeTheme.dp(context, 2);
             titleRow.addView(likes, likeParams);
 
@@ -741,7 +741,7 @@ final class CommentsPanelView extends FrameLayout {
                 null, null, null);
             location.setText(normalizeLocation(item.location));
             LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 44), LayoutParams.WRAP_CONTENT);
+                NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
             locationParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(location, locationParams);
 
@@ -752,7 +752,7 @@ final class CommentsPanelView extends FrameLayout {
                 tinted(context, R.drawable.ic_heart, NativeTheme.ACCENT),
                 null, null, null);
             LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 40), LayoutParams.WRAP_CONTENT);
+                NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
             likeParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(likes, likeParams);
 
