@@ -1,17 +1,11 @@
 import UIKit
 
-/// A deck of collaborator cards. At rest the cards are stacked; a horizontal
-/// drag fans them into a row and the release rounds to the nearest owner.
+/// The uploader card. A single owner renders exactly like the original detail
+/// card; several collaborators are stacked as a deck and can be swiped through.
 final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   var onOpenProfile: ((Int64) -> Void)?
   var onFollow: ((VideoOwner, Bool) -> Void)?
 
-  private let header = UIStackView()
-  private let collabIcon = UIImageView()
-  private let collabLabel = UILabel()
-  private let headerSpacer = UIView()
-  private let hintLabel = UILabel()
-  private let stage = UIView()
   private let pan = UIPanGestureRecognizer()
   private let tap = UITapGestureRecognizer()
 
@@ -20,71 +14,21 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   private var currentIndex = 0
   private var dragX: CGFloat = 0
   private var isSnapping = false
-  private var stageHeight: NSLayoutConstraint!
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     clipsToBounds = false
     backgroundColor = .clear
-
-    collabIcon.image = UIImage(systemName: "person.2.fill")
-    collabIcon.tintColor = NativeTheme.accent
-    collabIcon.contentMode = .scaleAspectFit
-    collabIcon.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      collabIcon.widthAnchor.constraint(equalToConstant: 13),
-      collabIcon.heightAnchor.constraint(equalToConstant: 13),
-    ])
-
-    collabLabel.font = UIFont.systemFont(ofSize: 11, weight: .bold)
-    collabLabel.textColor = NativeTheme.accent
-    collabLabel.numberOfLines = 1
-
-    hintLabel.font = NativeTheme.numberFont(10)
-    hintLabel.textColor = NativeTheme.tertiary
-    hintLabel.textAlignment = .right
-    hintLabel.numberOfLines = 1
-
-    headerSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    headerSpacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-    header.axis = .horizontal
-    header.alignment = .center
-    header.spacing = 6
-    header.addArrangedSubview(collabIcon)
-    header.addArrangedSubview(collabLabel)
-    header.addArrangedSubview(headerSpacer)
-    header.addArrangedSubview(hintLabel)
-
-    stage.backgroundColor = .clear
-    stage.clipsToBounds = false
-    stage.translatesAutoresizingMaskIntoConstraints = false
-    stageHeight = stage.heightAnchor.constraint(equalToConstant: 108)
-    stageHeight.isActive = true
-
-    let content = UIStackView(arrangedSubviews: [header, stage])
-    content.axis = .vertical
-    content.alignment = .fill
-    content.spacing = 6
-    content.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(content)
-    NSLayoutConstraint.activate([
-      content.leadingAnchor.constraint(equalTo: leadingAnchor),
-      content.trailingAnchor.constraint(equalTo: trailingAnchor),
-      content.topAnchor.constraint(equalTo: topAnchor),
-      content.bottomAnchor.constraint(equalTo: bottomAnchor),
-    ])
+    heightAnchor.constraint(equalToConstant: 108).isActive = true
 
     pan.addTarget(self, action: #selector(handlePan(_:)))
     pan.delegate = self
     pan.cancelsTouchesInView = true
-    stage.addGestureRecognizer(pan)
+    addGestureRecognizer(pan)
 
-    tap.addTarget(self, action: #selector(stageTapped(_:)))
+    tap.addTarget(self, action: #selector(deckTapped(_:)))
     tap.delegate = self
-    stage.addGestureRecognizer(tap)
-
-    header.isHidden = true
+    addGestureRecognizer(tap)
   }
 
   required init?(coder: NSCoder) {
@@ -93,21 +37,19 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
 
   var deckPan: UIPanGestureRecognizer { pan }
 
-  override var intrinsicContentSize: CGSize {
-    let headerHeight: CGFloat = header.isHidden ? 0 : 13
-    let spacing: CGFloat = header.isHidden ? 0 : 6
-    return CGSize(width: UIView.noIntrinsicMetric,
-                  height: headerHeight + spacing + stageHeight.constant)
-  }
-
   override func layoutSubviews() {
     super.layoutSubviews()
-    let width = stage.bounds.width
+    let width = bounds.width
     guard width > 1 else { return }
     let height: CGFloat = 108
     for card in cards {
-      card.bounds = CGRect(x: 0, y: 0, width: width, height: height)
-      card.center = CGPoint(x: width / 2, y: height / 2)
+      if cards.count == 1 {
+        card.transform = .identity
+        card.frame = CGRect(x: 0, y: 0, width: width, height: height)
+      } else {
+        card.bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        card.center = CGPoint(x: width / 2, y: height / 2)
+      }
     }
     if !isSnapping {
       applyCardTransforms(drag: dragX)
@@ -129,7 +71,6 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       if let old = owners.first(where: { $0.mid == merged[index].mid }) {
         if merged[index].name.isEmpty { merged[index].name = old.name }
         if merged[index].face.isEmpty { merged[index].face = old.face }
-        if merged[index].role.isEmpty { merged[index].role = old.role }
         if merged[index].follower == 0 { merged[index].follower = old.follower }
       }
     }
@@ -139,7 +80,6 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       for (index, owner) in owners.enumerated() {
         cards[index].update(owner)
       }
-      updateHeader()
       return
     }
 
@@ -150,7 +90,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
         guard let self = self, self.owners.indices.contains(index) else { return }
         self.onFollow?(self.owners[index], next)
       }
-      stage.addSubview(card)
+      addSubview(card)
       return card
     }
     if let previous = owners.firstIndex(where: { $0.mid == previousMid }) {
@@ -159,7 +99,6 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       currentIndex = 0
     }
     dragX = 0
-    updateHeader()
     refreshFollowStates()
     setNeedsLayout()
     layoutIfNeeded()
@@ -170,7 +109,6 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     var merged = owner
     if merged.name.isEmpty { merged.name = owners[index].name }
     if merged.face.isEmpty { merged.face = owners[index].face }
-    if merged.role.isEmpty { merged.role = owners[index].role }
     if merged.follower == 0 { merged.follower = owners[index].follower }
     owners[index] = merged
     cards[index].update(merged)
@@ -196,27 +134,17 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     }
   }
 
-  private func updateHeader() {
-    let multi = owners.count > 1
-    header.isHidden = !multi
-    stageHeight.constant = multi ? 116 : 108
-    invalidateIntrinsicContentSize()
-    guard multi else { return }
-    collabLabel.text = "联合投稿 · \(owners.count) 位 UP 主"
-    hintLabel.text = "左右滑动  \(min(currentIndex + 1, owners.count))/\(owners.count)"
-  }
-
   // MARK: - Deck motion
 
   @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
-    guard !cards.isEmpty, !isSnapping else { return }
-    let width = max(1, stage.bounds.width)
+    guard cards.count > 1, !isSnapping else { return }
+    let width = max(1, bounds.width)
     switch gesture.state {
     case .began:
       dragX = 0
       applyCardTransforms(drag: dragX)
     case .changed:
-      var translation = gesture.translation(in: stage).x
+      var translation = gesture.translation(in: self).x
       if (currentIndex == 0 && translation > 0)
         || (currentIndex == cards.count - 1 && translation < 0) {
         translation *= 0.26
@@ -224,7 +152,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       dragX = translation
       applyCardTransforms(drag: dragX)
     case .ended, .cancelled:
-      let velocity = gesture.velocity(in: stage).x
+      let velocity = gesture.velocity(in: self).x
       let projected = dragX + velocity * 0.16
       let steps = Int((-projected / width).rounded())
       let target = max(0, min(cards.count - 1, currentIndex + steps))
@@ -235,7 +163,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   }
 
   private func snap(to target: Int, velocity: CGFloat) {
-    let width = max(1, stage.bounds.width)
+    let width = max(1, bounds.width)
     let targetDrag = -CGFloat(target - currentIndex) * width
     let changed = target != currentIndex
     isSnapping = true
@@ -251,7 +179,6 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       self.currentIndex = target
       self.dragX = 0
       self.isSnapping = false
-      self.updateHeader()
       self.applyCardTransforms(drag: 0)
       if changed {
         UISelectionFeedbackGenerator().selectionChanged()
@@ -260,9 +187,15 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   }
 
   private func applyCardTransforms(drag: CGFloat) {
-    let width = max(1, stage.bounds.width)
     let count = cards.count
     guard count > 0 else { return }
+    if count == 1 {
+      cards[0].transform = .identity
+      cards[0].layer.zPosition = 100
+      cards[0].isUserInteractionEnabled = true
+      return
+    }
+    let width = max(1, bounds.width)
     let spread = min(1, abs(drag) / (width * 0.30))
     for (index, card) in cards.enumerated() {
       let relative = CGFloat(index - currentIndex)
@@ -286,11 +219,11 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     }
   }
 
-  @objc private func stageTapped(_ gesture: UITapGestureRecognizer) {
+  @objc private func deckTapped(_ gesture: UITapGestureRecognizer) {
     guard !cards.isEmpty, !isSnapping,
           owners.indices.contains(currentIndex) else { return }
-    let point = gesture.location(in: stage)
-    if let hit = stage.hitTest(point, with: nil),
+    let point = gesture.location(in: self)
+    if let hit = hitTest(point, with: nil),
        cards[currentIndex].ownsFollowControl(hit) {
       return
     }
@@ -301,8 +234,8 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     guard gestureRecognizer === pan else { return true }
-    guard !isSnapping else { return false }
-    let velocity = pan.velocity(in: stage)
+    guard cards.count > 1, !isSnapping else { return false }
+    let velocity = pan.velocity(in: self)
     return abs(velocity.x) > abs(velocity.y) * 1.15
   }
 
@@ -445,11 +378,16 @@ private final class OwnerCardView: UIView {
   }
 
   private func metaText(_ owner: VideoOwner) -> String {
-    var parts: [String] = []
-    if !owner.role.isEmpty { parts.append(owner.role) }
-    if owner.mid > 0 { parts.append("UID \(owner.mid)") }
-    if owner.follower > 0 { parts.append("\(o11a1Count(owner.follower)) 粉丝") }
-    return parts.joined(separator: " · ")
+    if owner.mid > 0, owner.follower > 0 {
+      return "UID \(owner.mid) · \(o11a1Count(owner.follower)) 粉丝"
+    }
+    if owner.mid > 0 {
+      return "UID \(owner.mid)"
+    }
+    if owner.follower > 0 {
+      return "\(o11a1Count(owner.follower)) 粉丝"
+    }
+    return ""
   }
 
   private func updateFollowStyle() {
