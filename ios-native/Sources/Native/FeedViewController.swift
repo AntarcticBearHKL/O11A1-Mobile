@@ -51,6 +51,7 @@ final class FeedViewController: UIViewController,
   private var frictionlessLastTime: CFTimeInterval = 0
   private var frictionlessLastOffset: CGFloat = 0
   private var frictionlessSamples = 0
+  private var frictionlessSpeed = FrictionlessSettings.cruiseSpeed
 
   private struct FeedAnchor {
     let key: String
@@ -851,6 +852,7 @@ final class FeedViewController: UIViewController,
   }
 
   @objc private func frictionlessSettingChanged() {
+    frictionlessSpeed = FrictionlessSettings.cruiseSpeed
     if !FrictionlessSettings.enabled {
       stopFrictionlessScroll(restartPreview: true)
     }
@@ -862,10 +864,10 @@ final class FeedViewController: UIViewController,
       return
     }
     let wasMonitoring = frictionlessMonitoring
-    stopFrictionlessScroll(restartPreview: true)
     if wasMonitoring {
       cancelSystemDeceleration()
     }
+    stopFrictionlessScroll(restartPreview: true)
   }
 
   private func cancelSystemDeceleration() {
@@ -894,6 +896,7 @@ final class FeedViewController: UIViewController,
     frictionlessMonitoring = true
     frictionlessPending = false
     frictionlessSamples = 0
+    frictionlessSpeed = FrictionlessSettings.cruiseSpeed
     frictionlessLastTime = CACurrentMediaTime()
     frictionlessLastOffset = scrollView.contentOffset.y
     if previewCell != nil || previewEngine.player.currentItem != nil {
@@ -903,7 +906,7 @@ final class FeedViewController: UIViewController,
     startFrictionlessLink()
     O11A1Trace.mark(
       "feed",
-      "frictionless monitor offset=\(String(format: "%.0f", scrollView.contentOffset.y)) speed=\(Int(FrictionlessSettings.cruiseSpeed))")
+      "frictionless monitor offset=\(String(format: "%.0f", scrollView.contentOffset.y)) speed=\(Int(frictionlessSpeed))")
   }
 
   @objc private func frictionlessTick(_ link: CADisplayLink) {
@@ -935,7 +938,7 @@ final class FeedViewController: UIViewController,
       return
     }
     let speed = delta / CGFloat(dt)
-    if speed <= FrictionlessSettings.cruiseSpeed {
+    if speed <= frictionlessSpeed {
       lockFrictionlessScroll()
     }
   }
@@ -958,7 +961,7 @@ final class FeedViewController: UIViewController,
     frictionlessLastTime = CACurrentMediaTime()
     O11A1Trace.mark(
       "feed",
-      "frictionless lock offset=\(String(format: "%.0f", offset.y)) speed=\(Int(FrictionlessSettings.cruiseSpeed))")
+      "frictionless lock offset=\(String(format: "%.0f", offset.y)) speed=\(Int(frictionlessSpeed))")
   }
 
   private func frictionlessDriveTick() {
@@ -967,7 +970,7 @@ final class FeedViewController: UIViewController,
     frictionlessLastTime = now
     guard dt > 0 else { return }
     let maxOffset = maxFrictionlessOffset(table)
-    let next = table.contentOffset.y + FrictionlessSettings.cruiseSpeed * CGFloat(dt)
+    let next = table.contentOffset.y + frictionlessSpeed * CGFloat(dt)
     if next >= maxOffset - 0.5 {
       table.setContentOffset(CGPoint(x: table.contentOffset.x, y: maxOffset),
                              animated: false)
