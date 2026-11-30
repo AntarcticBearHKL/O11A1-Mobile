@@ -20,45 +20,51 @@ enum OwnerTierPalette {
   }
 
   private static func baseColors(for followers: Int64) -> OwnerTierColors {
+    if followers >= 30_000_000 {
+      return OwnerTierColors(
+        start: color(0.957, 0.816, 0.796),
+        end: color(0.890, 0.608, 0.612),
+        accent: color(0.675, 0.298, 0.357))
+    }
+    if followers >= 10_000_000 {
+      return OwnerTierColors(
+        start: color(0.973, 0.847, 0.863),
+        end: color(0.929, 0.698, 0.753),
+        accent: color(0.757, 0.404, 0.502))
+    }
     if followers >= 5_000_000 {
       return OwnerTierColors(
-        start: color(0.976, 0.867, 0.820),
-        end: color(0.957, 0.757, 0.643),
-        accent: color(0.820, 0.480, 0.340))
+        start: color(0.984, 0.878, 0.831),
+        end: color(0.953, 0.718, 0.639),
+        accent: color(0.824, 0.463, 0.361))
     }
     if followers >= 1_000_000 {
       return OwnerTierColors(
-        start: color(0.984, 0.894, 0.827),
-        end: color(0.965, 0.796, 0.690),
-        accent: color(0.850, 0.550, 0.370))
-    }
-    if followers >= 500_000 {
-      return OwnerTierColors(
-        start: color(0.984, 0.918, 0.878),
-        end: color(0.961, 0.835, 0.776),
-        accent: color(0.830, 0.600, 0.450))
+        start: color(0.984, 0.914, 0.827),
+        end: color(0.961, 0.804, 0.635),
+        accent: color(0.851, 0.604, 0.322))
     }
     if followers >= 100_000 {
       return OwnerTierColors(
-        start: color(0.976, 0.933, 0.937),
-        end: color(0.949, 0.867, 0.878),
-        accent: color(0.780, 0.560, 0.600))
+        start: color(0.976, 0.929, 0.941),
+        end: color(0.945, 0.847, 0.875),
+        accent: color(0.769, 0.525, 0.592))
     }
     if followers >= 10_000 {
       return OwnerTierColors(
-        start: color(0.918, 0.949, 0.980),
-        end: color(0.847, 0.898, 0.957),
-        accent: color(0.520, 0.640, 0.780))
+        start: color(0.914, 0.949, 0.984),
+        end: color(0.835, 0.894, 0.957),
+        accent: color(0.498, 0.624, 0.776))
     }
     if followers >= 1_000 {
       return OwnerTierColors(
-        start: color(0.933, 0.961, 0.941),
-        end: color(0.855, 0.925, 0.886),
-        accent: color(0.550, 0.700, 0.620))
+        start: color(0.929, 0.961, 0.937),
+        end: color(0.847, 0.925, 0.875),
+        accent: color(0.525, 0.702, 0.604))
     }
     return OwnerTierColors(
       start: color(0.965, 0.969, 0.976),
-      end: color(0.918, 0.929, 0.945),
+      end: color(0.914, 0.929, 0.949),
       accent: color(0.640, 0.690, 0.750))
   }
 

@@ -166,17 +166,19 @@ final class NativeTheme {
     }
 
     private static final long[] OWNER_TIER_MIN = {
-        0L, 1_000L, 10_000L, 100_000L, 500_000L, 1_000_000L, 5_000_000L
+        0L, 1_000L, 10_000L, 100_000L, 1_000_000L, 5_000_000L,
+        10_000_000L, 30_000_000L
     };
 
     private static final int[][] OWNER_TIERS = {
-        {0xFFF6F7F9, 0xFFEAEDF1, 0xFFA3B0BF},
-        {0xFFEEF5F0, 0xFFDAECE2, 0xFF8CB39E},
-        {0xFFEAF2FA, 0xFFD8E5F4, 0xFF85A3C7},
-        {0xFFF9EEEF, 0xFFF2DDDF, 0xFFC78F99},
-        {0xFFFBEADF, 0xFFF5D5C6, 0xFFD49973},
-        {0xFFFBE4D3, 0xFFF6CBB0, 0xFFD98C5E},
-        {0xFFF9DDD1, 0xFFF4C1A4, 0xFFD17A57}
+        {0xFFF6F7F9, 0xFFE9EDF2, 0xFFA3B0BF},
+        {0xFFEDF5EF, 0xFFD8ECDF, 0xFF86B39A},
+        {0xFFE9F2FB, 0xFFD5E4F4, 0xFF7F9FC6},
+        {0xFFF9EDF0, 0xFFF1D8DF, 0xFFC48697},
+        {0xFFFBE9D3, 0xFFF5CDA2, 0xFFD99A52},
+        {0xFFFBE0D4, 0xFFF3B7A3, 0xFFD2765C},
+        {0xFFF8D8DC, 0xFFEDB2C0, 0xFFC16780},
+        {0xFFF4D0CB, 0xFFE39B9C, 0xFFAC4C5B}
     };
 
     private static int[] ownerTier(long followers) {
