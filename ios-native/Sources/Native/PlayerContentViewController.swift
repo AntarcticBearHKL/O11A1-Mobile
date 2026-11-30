@@ -35,6 +35,7 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
   private let host = UIView()
   private let tabDock = UIView()
   private let tabBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+  private let dockHeight: CGFloat = 84
   private var tabButtons: [UIButton] = []
   private static let tabSoftColors: [UIColor] = [
     UIColor(red: 0.965, green: 0.788, blue: 0.835, alpha: 1),
@@ -152,11 +153,11 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     let buttonCount = max(1, tabButtons.count)
     let buttonWidth = (tabDock.bounds.width - 10 - 3 * CGFloat(buttonCount - 1))
       / CGFloat(buttonCount)
-    let buttonHeight: CGFloat = 52
+    let buttonHeight: CGFloat = 62
     for (index, button) in tabButtons.enumerated() {
       button.frame = CGRect(
         x: 5 + CGFloat(index) * (buttonWidth + 3),
-        y: (66 - buttonHeight) / 2,
+        y: (dockHeight - buttonHeight) / 2,
         width: buttonWidth,
         height: buttonHeight
       )
@@ -175,9 +176,9 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     let bottom = safeBottom ?? view.safeAreaInsets.bottom
     return CGRect(
       x: (view.bounds.width - dockWidth) / 2,
-      y: view.bounds.height - bottom - 28 - 66,
+      y: view.bounds.height - bottom - 28 - dockHeight,
       width: dockWidth,
-      height: 66
+      height: dockHeight
     )
   }
 
@@ -547,16 +548,16 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
       config.image = UIImage(
         systemName: tabIcon(entry.tab),
         withConfiguration: UIImage.SymbolConfiguration(
-          pointSize: 13.5, weight: .semibold))
-      config.imagePadding = 5
-      config.imagePlacement = .leading
+          pointSize: 18, weight: .semibold))
+      config.imagePadding = 3
+      config.imagePlacement = .top
       config.contentInsets = NSDirectionalEdgeInsets(
-        top: 0, leading: 2, bottom: 0, trailing: 2)
+        top: 6, leading: 2, bottom: 6, trailing: 2)
       config.baseForegroundColor = tabForeground(style, selected: false)
       config.titleTextAttributesTransformer =
         UIConfigurationTextAttributesTransformer { incoming in
           var outgoing = incoming
-          outgoing.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+          outgoing.font = UIFont.systemFont(ofSize: 11.5, weight: .semibold)
           return outgoing
         }
       button.configuration = config

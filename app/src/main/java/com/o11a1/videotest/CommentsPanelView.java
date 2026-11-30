@@ -154,7 +154,7 @@ final class CommentsPanelView extends FrameLayout {
         }
         list.setClipToPadding(false);
         list.setPadding(0, NativeTheme.dp(context, 58), 0,
-            NativeTheme.dp(context, 120));
+            NativeTheme.dp(context, 138));
         list.setAdapter(adapter);
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView view, int dx, int dy) {
@@ -593,7 +593,7 @@ final class CommentsPanelView extends FrameLayout {
             time = metric(context);
             time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 68), LayoutParams.WRAP_CONTENT);
+                NativeTheme.dp(context, 60), LayoutParams.WRAP_CONTENT);
             timeParams.leftMargin = NativeTheme.dp(context, 2);
             titleRow.addView(time, timeParams);
 
@@ -807,7 +807,7 @@ final class CommentsPanelView extends FrameLayout {
                 tinted(context, R.drawable.ic_clock,
                     NativeTheme.freshnessColor(item.time)), null, null, null);
             LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 64), LayoutParams.WRAP_CONTENT);
+                NativeTheme.dp(context, 56), LayoutParams.WRAP_CONTENT);
             timeParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(time, timeParams);
 

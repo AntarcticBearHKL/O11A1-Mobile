@@ -115,7 +115,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         scroll.setClipToPadding(false);
         scroll.setFocusable(false);
         scroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        scroll.setPadding(0, 0, 0, NativeTheme.dp(context, 150));
+        scroll.setPadding(0, 0, 0, NativeTheme.dp(context, 168));
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         stack = new LinearLayout(context);

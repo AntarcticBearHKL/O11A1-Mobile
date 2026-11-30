@@ -125,7 +125,7 @@ final class EpisodesViewController: UIViewController, UITableViewDataSource,
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     let top: CGFloat = 56
-    let bottom: CGFloat = 96 + view.safeAreaInsets.bottom
+    let bottom: CGFloat = 114 + view.safeAreaInsets.bottom
     table.contentInset = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
     table.verticalScrollIndicatorInsets.top = top
     table.verticalScrollIndicatorInsets.bottom = 60

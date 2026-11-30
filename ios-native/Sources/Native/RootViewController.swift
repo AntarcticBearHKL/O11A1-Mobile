@@ -43,6 +43,10 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private var myController: MyViewController?
   private var feedScrollingAtEdgeTouch = false
   private var orientationObserver: NSObjectProtocol?
+  private var lastLandscapeDevice: UIDeviceOrientation?
+  private var playerOrientationMask: UIInterfaceOrientationMask?
+  private var playerOrientationReadyAt: CFTimeInterval = 0
+  private var pendingOrientationWork: DispatchWorkItem?
   private var homeLoadingView: HomeLoadingView?
   private var feedDidLoad = false
 
@@ -54,7 +58,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
 
   override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
     if let player = player, !player.isMiniWindow, !player.isSystemPip {
-      return .allButUpsideDown
+      return playerOrientationMask ?? .allButUpsideDown
     }
     return .portrait
   }
@@ -471,6 +475,10 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     controller.onExpand = { [weak self] in
       self?.playerDidExpand()
     }
+    let currentMask = currentInterfaceMask()
+    playerOrientationMask = currentMask
+    _ = playerInterfaceMask(for: UIDevice.current.orientation)
+    playerOrientationReadyAt = CACurrentMediaTime() + 0.55
     addChild(controller)
     controller.view.frame = view.bounds
     controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -493,11 +501,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
     if #available(iOS 16.0, *) {
       setNeedsUpdateOfSupportedInterfaceOrientations()
-    } else {
-      UIViewController.attemptRotationToDeviceOrientation()
     }
     beginOrientationTracking()
-    requestPlayerOrientation(for: UIDevice.current.orientation)
+    schedulePlayerOrientation(after: 0.55)
     setNeedsStatusBarAppearanceUpdate()
   }
 
@@ -520,6 +526,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   }
 
   private func playerDidMinimize() {
+    pendingOrientationWork?.cancel()
+    pendingOrientationWork = nil
     if homeSearchOpen {
       tabBar.setHidden(true, animated: false)
       searchButton.isHidden = true
@@ -539,11 +547,20 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     tabBar.setHidden(true, animated: false)
     searchButton.isHidden = true
     avatarButton.isHidden = true
+    let current = currentInterfaceMask()
+    playerOrientationMask = current
+    _ = playerInterfaceMask(for: UIDevice.current.orientation)
+    playerOrientationReadyAt = CACurrentMediaTime() + 0.45
+    schedulePlayerOrientation(after: 0.45)
     setNeedsStatusBarAppearanceUpdate()
   }
 
   private func closePlayer() {
     guard let controller = player else { return }
+    pendingOrientationWork?.cancel()
+    pendingOrientationWork = nil
+    playerOrientationMask = nil
+    playerOrientationReadyAt = 0
     controller.willMove(toParent: nil)
     controller.view.removeFromSuperview()
     controller.removeFromParent()
@@ -589,6 +606,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       queue: .main
     ) { [weak self] _ in
       guard let self = self, self.player != nil else { return }
+      guard CACurrentMediaTime() >= self.playerOrientationReadyAt else { return }
       self.requestPlayerOrientation(for: UIDevice.current.orientation)
     }
   }
@@ -603,7 +621,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
 
   private func requestPlayerOrientation(for device: UIDeviceOrientation) {
     guard let mask = playerInterfaceMask(for: device) else { return }
+    playerOrientationMask = mask
     if #available(iOS 16.0, *) {
+      setNeedsUpdateOfSupportedInterfaceOrientations()
       view.window?.windowScene?.requestGeometryUpdate(
         .iOS(interfaceOrientations: mask))
     } else {
@@ -611,25 +631,63 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
   }
 
+  private func schedulePlayerOrientation(after delay: TimeInterval) {
+    pendingOrientationWork?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, let player = self.player,
+            !player.isMiniWindow, !player.isSystemPip else { return }
+      self.playerOrientationReadyAt = CACurrentMediaTime()
+      self.requestPlayerOrientation(for: UIDevice.current.orientation)
+    }
+    pendingOrientationWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  private func currentInterfaceMask() -> UIInterfaceOrientationMask {
+    let orientation: UIInterfaceOrientation
+    if #available(iOS 16.0, *) {
+      orientation = view.window?.windowScene?.interfaceOrientation ?? .portrait
+    } else {
+      orientation = UIApplication.shared.statusBarOrientation
+    }
+    switch orientation {
+    case .landscapeLeft: return .landscapeLeft
+    case .landscapeRight: return .landscapeRight
+    case .portraitUpsideDown: return .portraitUpsideDown
+    default: return .portrait
+    }
+  }
+
   private func playerInterfaceMask(
     for device: UIDeviceOrientation
   ) -> UIInterfaceOrientationMask? {
     let sideLying = SideLyingMode.enabled
-    O11A1Trace.mark(
-      "orientation",
-      "device=\(device.rawValue) sideLying=\(sideLying)")
     switch device {
-    case .portrait:
-      return sideLying ? .landscapeRight : .portrait
-    case .portraitUpsideDown:
-      return sideLying ? .landscapeLeft : .portrait
     case .landscapeLeft:
+      lastLandscapeDevice = .landscapeLeft
       return sideLying ? .portrait : .landscapeRight
     case .landscapeRight:
+      lastLandscapeDevice = .landscapeRight
       return sideLying ? .portrait : .landscapeLeft
+    case .portrait:
+      guard sideLying else { return .portrait }
+      return sideLyingLandscape(upsideDown: false)
+    case .portraitUpsideDown:
+      guard sideLying else { return .portrait }
+      return sideLyingLandscape(upsideDown: true)
     default:
       return nil
     }
+  }
+
+  private func sideLyingLandscape(upsideDown: Bool) -> UIInterfaceOrientationMask {
+    // The last physical landscape direction tells which side of the phone was
+    // down. Right-side lying has always used landscapeRight; the opposite side
+    // must use landscapeLeft, otherwise the video is upside down.
+    if lastLandscapeDevice == .landscapeRight {
+      return upsideDown ? .landscapeRight : .landscapeLeft
+    }
+    return upsideDown ? .landscapeLeft : .landscapeRight
   }
 
   @objc private func sideLyingModeChanged() {

@@ -44,6 +44,16 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
   private let typeDock = UIView()
   private let typeBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
   private var typeButtons: [UIButton] = []
+  private static let typeSoftColors: [UIColor] = [
+    UIColor(red: 0.965, green: 0.788, blue: 0.835, alpha: 1),
+    UIColor(red: 0.859, green: 0.843, blue: 0.957, alpha: 1),
+    UIColor(red: 0.804, green: 0.922, blue: 0.867, alpha: 1),
+  ]
+  private static let typeDeepColors: [UIColor] = [
+    UIColor(red: 0.714, green: 0.365, blue: 0.471, alpha: 1),
+    UIColor(red: 0.435, green: 0.392, blue: 0.647, alpha: 1),
+    UIColor(red: 0.306, green: 0.545, blue: 0.431, alpha: 1),
+  ]
 
 
   override func viewDidLoad() {
@@ -191,12 +201,27 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     typeStack.distribution = .fillEqually
     typeStack.spacing = 3
     typeStack.isLayoutMarginsRelativeArrangement = true
-    typeStack.layoutMargins = UIEdgeInsets(top: 7, left: 5, bottom: 7, right: 5)
+    typeStack.layoutMargins = UIEdgeInsets(top: 6, left: 5, bottom: 6, right: 5)
     for (index, type) in SearchType.allCases.enumerated() {
       let button = UIButton(type: .custom)
       button.tag = index
-      button.setTitle(type.title, for: .normal)
-      button.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+      var config = UIButton.Configuration.plain()
+      config.title = type.title
+      config.image = UIImage(
+        systemName: typeSymbol(type),
+        withConfiguration: UIImage.SymbolConfiguration(
+          pointSize: 18, weight: .semibold))
+      config.imagePlacement = .top
+      config.imagePadding = 3
+      config.contentInsets = NSDirectionalEdgeInsets(
+        top: 5, leading: 2, bottom: 5, trailing: 2)
+      config.titleTextAttributesTransformer =
+        UIConfigurationTextAttributesTransformer { incoming in
+          var outgoing = incoming
+          outgoing.font = UIFont.systemFont(ofSize: 11.5, weight: .semibold)
+          return outgoing
+        }
+      button.configuration = config
       button.layer.cornerRadius = NativeTheme.cornerRadius
       button.layer.cornerCurve = .continuous
       button.addTarget(self, action: #selector(typeTapped(_:)), for: .touchUpInside)
@@ -218,7 +243,7 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
       typeDock.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor,
                                        constant: -28),
       typeDock.widthAnchor.constraint(equalToConstant: 304),
-      typeDock.heightAnchor.constraint(equalToConstant: 66),
+      typeDock.heightAnchor.constraint(equalToConstant: 84),
     ])
     updateTypeDock()
 
@@ -442,12 +467,22 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     for (index, button) in typeButtons.enumerated() {
       let on = index < SearchType.allCases.count
         && SearchType.allCases[index] == searchType
-      button.backgroundColor = on ? NativeTheme.foreground : .clear
-      button.setTitleColor(on ? NativeTheme.background : NativeTheme.secondary,
-                           for: .normal)
-      button.layer.borderWidth = 0
+      let style = index % Self.typeSoftColors.count
+      var config = button.configuration
+      config?.baseForegroundColor = on
+        ? Self.typeDeepColors[style] : NativeTheme.secondary
+      button.configuration = config
+      button.backgroundColor = on ? Self.typeSoftColors[style] : .clear
     }
     updateTableInsets()
+  }
+
+  private func typeSymbol(_ type: SearchType) -> String {
+    switch type {
+    case .all: return "square.grid.2x2"
+    case .bangumi: return "play.rectangle"
+    case .user: return "person.crop.circle"
+    }
   }
 
   private var headerInset: CGFloat {
@@ -455,7 +490,7 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
   }
 
   private func updateTableInsets() {
-    let bottom: CGFloat = mode == .results ? 100 : 24
+    let bottom: CGFloat = mode == .results ? 118 : 24
     table.contentInset = UIEdgeInsets(
       top: headerInset + (mode == .hot ? 8 : 0), left: 0,
       bottom: bottom + view.safeAreaInsets.bottom, right: 0)

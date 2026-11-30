@@ -210,7 +210,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
 
   private var pendingOrder: [Int] {
     guard let last = stack.last, stack.count > 1 else { return stack }
-    return [last] + stack.dropLast()
+    return [last] + Array(stack.dropLast())
   }
 
   private struct RestPose {

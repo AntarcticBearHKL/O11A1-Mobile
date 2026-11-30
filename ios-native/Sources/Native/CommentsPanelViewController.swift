@@ -261,7 +261,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   private func updateInsets() {
     if embedded {
       table.contentInset = UIEdgeInsets(top: 58, left: 0,
-                                        bottom: 96 + view.safeAreaInsets.bottom, right: 0)
+                                        bottom: 114 + view.safeAreaInsets.bottom, right: 0)
     } else {
       table.contentInset = UIEdgeInsets(top: view.safeAreaInsets.top + 16, left: 0,
                                         bottom: 102 + view.safeAreaInsets.bottom, right: 0)
@@ -870,7 +870,7 @@ private final class PanelCommentCell: UITableViewCell {
     locationLabel.widthAnchor.constraint(equalToConstant: 46).isActive = true
     likes.widthAnchor.constraint(equalToConstant: 50).isActive = true
     repliesCount.widthAnchor.constraint(equalToConstant: 40).isActive = true
-    time.widthAnchor.constraint(equalToConstant: 68).isActive = true
+    time.widthAnchor.constraint(equalToConstant: 60).isActive = true
     let nameFloor = name.widthAnchor.constraint(greaterThanOrEqualToConstant: 28)
     nameFloor.priority = .defaultHigh
     nameFloor.isActive = true
@@ -1198,7 +1198,7 @@ private final class PanelCommentCell: UITableViewCell {
 
     replyLocation.widthAnchor.constraint(equalToConstant: 46).isActive = true
     replyLikes.widthAnchor.constraint(equalToConstant: 46).isActive = true
-    replyTime.widthAnchor.constraint(equalToConstant: 64).isActive = true
+    replyTime.widthAnchor.constraint(equalToConstant: 56).isActive = true
     let replyNameFloor = replyName.widthAnchor.constraint(
       greaterThanOrEqualToConstant: 24)
     replyNameFloor.priority = .defaultHigh
