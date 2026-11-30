@@ -1,0 +1,75 @@
+name: ios-sim-comments
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  screenshot:
+    runs-on: macos-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare artifacts
+        run: mkdir -p ios-native/artifacts
+
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios-native
+        run: xcodegen generate
+
+      - name: Build for simulator
+        working-directory: ios-native
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project O11A1.xcodeproj \
+            -scheme O11A1 \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee artifacts/xcodebuild-sim.log
+
+      - name: Launch and screenshot expanded replies
+        run: |
+          set -e
+          DEVICE_ID=$(xcrun simctl list devices available \
+            | grep -m1 -E 'iPhone .*\(' \
+            | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          test -n "$DEVICE_ID"
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          APP=$(find ios-native/build-sim/Build/Products/Debug-iphonesimulator \
+            -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$APP"
+          xcrun simctl install "$DEVICE_ID" "$APP"
+          SIMCTL_CHILD_O11A1_TEST_FLOW=comments-replies \
+            xcrun simctl launch "$DEVICE_ID" com.o11a1.videotest
+          sleep 10
+          xcrun simctl io "$DEVICE_ID" screenshot \
+            ios-native/artifacts/comments-replies.png
+
+      - name: Publish screenshot
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(ios-native/artifacts/*.png ios-native/artifacts/*.log)
+          gh release view ios-sim >/dev/null 2>&1 \
+            || gh release create ios-sim \
+                 --title "iOS simulator screenshots" \
+                 --notes "UI verification screenshots from the iOS simulator."
+          for f in "${files[@]}"; do
+            gh release upload ios-sim "$f" --clobber
+          done

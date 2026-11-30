@@ -196,6 +196,16 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         panel.modalPresentationStyle = .overFullScreen
         self?.present(panel, animated: false)
       }
+    case "comments-replies":
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+        let panel = CommentsPanelViewController(aid: 0)
+        panel.testMode = true
+        panel.modalPresentationStyle = .overFullScreen
+        self?.present(panel, animated: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+          panel.testShowSyntheticReplies()
+        }
+      }
     case "my":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
         self?.openMy()
