@@ -69,6 +69,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var lastProgressSave: CFTimeInterval = 0
   private var lastHistoryReport: CFTimeInterval = 0
   private var mediaLoadActive = false
+  private var videoFrameReady = false
+  private var initialSeekPending = false
   private var sourceFrame: CGRect = .zero
   private var panStartFrame: CGRect = .zero
   private var isScrubbing = false
@@ -601,11 +603,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           DispatchQueue.main.async {
             guard let self = self else { return }
             self.handoffLowReady = true
+            self.videoFrameReady = true
+            self.initialSeekPending = false
             self.poster.isHidden = true
             self.loadingView.hide()
             self.backdropVideo.alpha = 1
             if !self.userPaused {
               self.engine.play()
+            }
+            if self.engine.isPlaying, self.item.roomId == 0, !self.isMiniWindow {
+              self.danmakuOverlay.setPlaybackActive(
+                true, at: self.engine.currentTime)
             }
             self.view.setNeedsLayout()
             if let source = self.pendingUpgradeSource {
@@ -617,18 +625,36 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         return
       }
       self.handoffLowReady = true
+      self.videoFrameReady = true
       self.forcePageStart = false
+      let resumeSeconds = self.pendingStartSeconds
+      let needsResumeSeek = resumeSeconds > 0
+      self.initialSeekPending = needsResumeSeek
       self.poster.isHidden = true
       self.loadingView.hide()
       self.backdropVideo.alpha = 1
       if !self.userPaused {
         self.engine.play()
       }
+      if !needsResumeSeek, self.engine.isPlaying,
+         self.item.roomId == 0, !self.isMiniWindow {
+        self.danmakuOverlay.setPlaybackActive(true, at: self.engine.currentTime)
+      }
       self.view.setNeedsLayout()
-      if self.pendingStartSeconds > 0 {
-        let seconds = self.pendingStartSeconds
+      if needsResumeSeek {
         self.pendingStartSeconds = 0
-        self.engine.seek(to: seconds, resume: true)
+        self.engine.seek(to: resumeSeconds, resume: true) { [weak self] in
+          DispatchQueue.main.async {
+            guard let self = self, self.item.roomId == 0, !self.closing else {
+              return
+            }
+            self.initialSeekPending = false
+            if self.engine.isPlaying, self.videoFrameReady,
+               !self.isMiniWindow, !self.isScrubbing {
+              self.danmakuOverlay.setPlaybackActive(true, at: resumeSeconds)
+            }
+          }
+        }
       }
       if let source = self.pendingUpgradeSource {
         self.pendingUpgradeSource = nil
@@ -673,7 +699,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       }
       if self.item.roomId == 0, !self.isMiniWindow {
         self.danmakuOverlay.setPlaybackActive(
-          self.engine.isPlaying, at: self.engine.currentTime)
+          self.engine.isPlaying && self.videoFrameReady
+            && !self.initialSeekPending,
+          at: self.engine.currentTime)
       }
     }
     backgroundWatchObserver = NotificationCenter.default.addObserver(
@@ -804,13 +832,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     super.viewDidAppear(animated)
     start()
     if item.roomId == 0, !isMiniWindow {
-      danmakuOverlay.setPlaybackActive(engine.isPlaying, at: engine.currentTime)
+      danmakuOverlay.setPlaybackActive(
+        engine.isPlaying && videoFrameReady && !initialSeekPending,
+        at: engine.currentTime)
     }
   }
 
   func start() {
     guard !started else { return }
     started = true
+    videoFrameReady = false
+    initialSeekPending = false
     view.layoutIfNeeded()
     contentReady = true
     engine.enablePiP()
@@ -920,7 +952,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       }
       startProgressLink()
       if item.roomId == 0, !isMiniWindow, !isScrubbing {
-        danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
+        if videoFrameReady, !initialSeekPending {
+          danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
+        } else {
+          danmakuOverlay.setPlaybackActive(false, at: 0)
+        }
       }
     } else {
       stopProgressLink()
@@ -1389,7 +1425,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     danmakuOverlay.isHidden = item.roomId > 0
     danmakuOverlay.alpha = 1
     if item.roomId == 0 {
-      danmakuOverlay.setPlaybackActive(engine.isPlaying, at: engine.currentTime)
+      danmakuOverlay.setPlaybackActive(
+        engine.isPlaying && videoFrameReady && !initialSeekPending,
+        at: engine.currentTime)
     }
     playButton.isHidden = false
     playButton.alpha = engine.isPlaying ? 0 : 1
@@ -1459,7 +1497,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       self.danmakuOverlay.setEnabled(on)
       if on {
         self.danmakuOverlay.setPlaybackActive(
-          self.engine.isPlaying, at: self.engine.currentTime)
+          self.engine.isPlaying && self.videoFrameReady
+            && !self.initialSeekPending,
+          at: self.engine.currentTime)
       }
       UserDefaults.standard.set(on, forKey: "danmaku_enabled")
       self.danmakuToggle.alpha = on ? 1 : 0.45
@@ -2427,6 +2467,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     userPaused = false
     lastAppliedPlaying = false
     engine.stop()
+    videoFrameReady = false
+    initialSeekPending = false
     danmakuOverlay.isHidden = !danmakuOverlay.enabled
     danmakuOverlay.load(cid: page.cid)
     contentController?.setCurrentPage(page)
@@ -2457,6 +2499,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     cancelUpgradePreload()
     saveWatchProgress()
     engine.stop()
+    videoFrameReady = false
+    initialSeekPending = false
     controlsVisible = false
     bottomPanel.alpha = 0
     bottomPanel.transform = CGAffineTransform(translationX: 0, y: panelSlideDistance)
@@ -2786,7 +2830,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           self.userPaused = false
           self.engine.play()
           self.updatePauseButton()
-          if alreadyPlaying {
+          if alreadyPlaying, self.videoFrameReady, !self.initialSeekPending {
             self.danmakuOverlay.setPlaybackActive(true, at: seekTarget)
           }
         } else {
