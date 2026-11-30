@@ -86,7 +86,7 @@ final class GlassTabBarView extends FrameLayout {
             icon.setImageResource(icons[i]);
             icon.setColorFilter(NativeTheme.tertiary(context));
             item.addView(icon, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 19), NativeTheme.dp(context, 19)));
+                NativeTheme.dp(context, 22), NativeTheme.dp(context, 22)));
             TextView label = new TextView(context);
             label.setText(titles[i]);
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);

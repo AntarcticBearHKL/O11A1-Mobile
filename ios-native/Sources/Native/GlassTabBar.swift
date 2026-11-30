@@ -40,7 +40,6 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     UIColor(red: 0.635, green: 0.349, blue: 0.502, alpha: 1),
     UIColor(red: 0.365, green: 0.498, blue: 0.322, alpha: 1),
   ]
-
   private(set) var selectedIndex = 0
   private(set) var barHidden = false
   private let selectionFeedback = UISelectionFeedbackGenerator()
@@ -233,7 +232,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
 
     if !pillAnimating {
       pill.frame = pillFrame(for: selectedIndex, morph: p, width: width)
-      pill.layer.cornerRadius = barRadius + (12 - barRadius) * p
+      pill.layer.cornerRadius = barRadius * (1 - p)
     }
   }
 
@@ -242,9 +241,9 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     let half = width / CGFloat(tabTitles.count)
     let compact = CGRect(x: CGFloat(index) * half + 5, y: 7,
                          width: max(0, half - 10), height: compactHeight - 14)
-    let row = CGRect(x: 6, y: CGFloat(index) * listRowHeight + 4,
-                     width: max(0, width - 12),
-                     height: listRowHeight - 8)
+    // The expanded list uses a full-width, full-height row highlight.
+    let row = CGRect(x: 0, y: CGFloat(index) * listRowHeight,
+                     width: width, height: listRowHeight)
     return CGRect(
       x: compact.minX + (row.minX - compact.minX) * p,
       y: compact.minY + (row.minY - compact.minY) * p,
@@ -332,7 +331,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   private func layoutPill(animated: Bool) {
     let target = pillFrame(for: selectedIndex, morph: expansion,
                            width: contentClip.bounds.width)
-    let radius = barRadius + (12 - barRadius) * expansion
+    let radius = barRadius * (1 - expansion)
     pillGeneration += 1
     let generation = pillGeneration
     if animated && displayLink == nil {
@@ -491,7 +490,6 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
 private final class TabItemView: UIControl {
   let iconView = UIImageView()
   let label = UILabel()
-  private let chip = UIView()
   private var softColor = UIColor.systemPink
   private var deepColor = UIColor.systemPink
   private var menuRow = false
@@ -505,9 +503,6 @@ private final class TabItemView: UIControl {
   override init(frame: CGRect) {
     super.init(frame: frame)
     clipsToBounds = false
-    chip.isUserInteractionEnabled = false
-    chip.layer.cornerCurve = .continuous
-    addSubview(chip)
     iconView.contentMode = .scaleAspectFit
     iconView.isUserInteractionEnabled = false
     addSubview(iconView)
@@ -525,7 +520,7 @@ private final class TabItemView: UIControl {
     menuRow = menu
     softColor = soft
     deepColor = deep
-    let config = UIImage.SymbolConfiguration(pointSize: 21, weight: .bold)
+    let config = UIImage.SymbolConfiguration(pointSize: 24, weight: .bold)
     let plain = symbol.replacingOccurrences(of: ".fill", with: "")
     let image = UIImage(systemName: symbol, withConfiguration: config)
       ?? UIImage(systemName: plain, withConfiguration: config)
@@ -550,7 +545,7 @@ private final class TabItemView: UIControl {
     super.layoutSubviews()
     guard bounds.width > 1, bounds.height > 1 else { return }
     let m = max(0, min(1, morph))
-    let iconSize: CGFloat = 22
+    let iconSize: CGFloat = 25
     let gap: CGFloat = 9
     label.font = UIFont.systemFont(ofSize: 16,
                                    weight: active ? .bold : .medium)
@@ -579,14 +574,6 @@ private final class TabItemView: UIControl {
     label.alpha = revealSmooth
     let scale = 0.9 + 0.1 * m
     label.transform = CGAffineTransform(scaleX: scale, y: scale)
-
-    let chipWidth = min(max(1, bounds.width - 4), groupWidth + 24)
-    let chipX = max(2, min(bounds.width - chipWidth - 2, groupX - 12))
-    chip.frame = CGRect(x: chipX, y: bounds.midY - 21,
-                        width: chipWidth, height: 42)
-    chip.layer.cornerRadius = 15
-    chip.backgroundColor = softColor.withAlphaComponent(dark ? 0.22 : 0.42)
-    chip.alpha = active ? 0 : revealSmooth
 
     accessibilityTraits = active ? [.button, .selected] : .button
   }
