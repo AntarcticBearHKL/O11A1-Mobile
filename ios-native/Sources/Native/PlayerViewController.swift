@@ -102,6 +102,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var progressLink: CADisplayLink?
   private var contentClosePan: UIPanGestureRecognizer?
   private var contentCloseStartX: CGFloat = 0
+  private var contentInteractionBeforeClose = true
   private var scrubPan: UIPanGestureRecognizer?
   private var scrubStartRatio: Double = 0
   private var scrubLastSeek: CFTimeInterval = 0
@@ -564,7 +565,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     let closePan = UIPanGestureRecognizer(
       target: self, action: #selector(handleContentClosePan(_:)))
     closePan.delegate = self
-    closePan.cancelsTouchesInView = false
+    closePan.cancelsTouchesInView = true
     view.addGestureRecognizer(closePan)
     contentClosePan = closePan
 
@@ -1558,6 +1559,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     horizontalCloseActive = true
     horizontalCloseProgress = 0
     portraitDragActive = true
+    if let content = contentController?.view {
+      contentInteractionBeforeClose = content.isUserInteractionEnabled
+      content.isUserInteractionEnabled = false
+    }
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
     contentController?.cancelTabSwipe()
     hideControls()
@@ -1620,6 +1625,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           self.portraitDragActive = false
           self.horizontalSlideRight = false
           self.horizontalSlideLeft = false
+          self.releaseContentAfterHorizontalClose()
           self.expandBackdrop(animated: true)
           self.applyPortraitTransition(self.portraitTransition)
         }
@@ -1660,10 +1666,16 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       } completion: { _ in
         self.horizontalCloseActive = false
         self.portraitDragActive = false
+        self.releaseContentAfterHorizontalClose()
         self.expandBackdrop(animated: true)
         self.applyPortraitTransition(self.portraitTransition)
       }
     }
+  }
+
+  private func releaseContentAfterHorizontalClose() {
+    guard let content = contentController?.view else { return }
+    content.isUserInteractionEnabled = contentInteractionBeforeClose
   }
 
   private func closeFromRightSwipe() {
@@ -3024,7 +3036,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                          shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-    return gestureRecognizer === contentClosePan || other === contentClosePan
+    guard gestureRecognizer === contentClosePan || other === contentClosePan else {
+      return false
+    }
+    let companion = gestureRecognizer === contentClosePan ? other : gestureRecognizer
+    return companion is UIPanGestureRecognizer
   }
 }
 
