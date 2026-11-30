@@ -199,6 +199,22 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
           panel.testShowSyntheticReplies()
         }
       }
+    case "comments-replies-loop":
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+        let panel = CommentsPanelViewController(aid: 0)
+        panel.testMode = true
+        panel.modalPresentationStyle = .overFullScreen
+        self?.present(panel, animated: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+          panel.testShowSyntheticReplies()
+          DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            panel.testToggleFirstReplies()
+          }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) {
+            panel.testToggleFirstReplies()
+          }
+        }
+      }
     case "my":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
         self?.openMy()

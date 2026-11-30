@@ -48,6 +48,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   private var lastDockScrollPosition: CGFloat?
   private var rowHeightOverrides: [Int64: CGFloat] = [:]
   private var lastTableWidth: CGFloat = 0
+  private lazy var sizingCell = PanelCommentCell(style: .default, reuseIdentifier: nil)
 
   init(aid: Int64) {
     self.aid = aid
@@ -100,8 +101,10 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     table.dataSource = self
     table.delegate = self
     table.register(PanelCommentCell.self, forCellReuseIdentifier: PanelCommentCell.reuseID)
-    table.estimatedRowHeight = 120
-    table.rowHeight = UITableView.automaticDimension
+    // Every row has one exact height (measured once and cached). No estimated
+    // heights means a reload can never show a wrong intermediate row height.
+    table.estimatedRowHeight = 0
+    table.rowHeight = 44
     table.showsVerticalScrollIndicator = false
     table.contentInsetAdjustmentBehavior = .never
     card.addSubview(table)
@@ -311,6 +314,11 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     }
   }
 
+  func testToggleFirstReplies() {
+    guard let first = items.first else { return }
+    toggleReplies(first)
+  }
+
   private func updateInsets() {
     if embedded {
       table.contentInset = UIEdgeInsets(top: 58, left: 0,
@@ -329,8 +337,14 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     tint.layer.cornerRadius = embedded ? 0 : NativeTheme.cornerRadius
     let width = table.bounds.width
     if width > 1, abs(width - lastTableWidth) > 0.5 {
+      let anchor = scrollAnchor()
       lastTableWidth = width
       rowHeightOverrides.removeAll()
+      UIView.performWithoutAnimation {
+        self.table.reloadData()
+        self.table.layoutIfNeeded()
+        self.restoreScrollAnchor(anchor)
+      }
     }
   }
 
@@ -451,11 +465,19 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   }
 
   func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-    guard items.indices.contains(indexPath.row) else {
-      return UITableView.automaticDimension
+    guard items.indices.contains(indexPath.row) else { return 44 }
+    let item = items[indexPath.row]
+    if let height = rowHeightOverrides[item.rpid] {
+      return height
     }
-    return rowHeightOverrides[items[indexPath.row].rpid]
-      ?? UITableView.automaticDimension
+    let width = table.bounds.width > 1 ? table.bounds.width : view.bounds.width
+    guard width > 1 else { return 120 }
+    let height = measuredCommentHeight(
+      row: indexPath.row,
+      expanded: expandedRoots.contains(item.rpid),
+      width: width)
+    rowHeightOverrides[item.rpid] = height
+    return height
   }
 
   func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -586,50 +608,75 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     guard let index = items.firstIndex(where: { $0.rpid == root }) else { return }
     let indexPath = IndexPath(row: index, section: 0)
     guard table.numberOfRows(inSection: 0) > index else { return }
-    rowHeightOverrides.removeValue(forKey: root)
-    let screenY = table.rectForRow(at: indexPath).minY - table.contentOffset.y
-    // A single reloadRows can keep the old self-sized height when a stack of
-    // replies is unhidden inside the cell: the reply block then draws over the
-    // next comment. Rebuild the visible rows so the table recomputes their
-    // height from scratch, and pin the toggled comment to the same screen y.
+    let expanded = expandedRoots.contains(root)
+    let width = max(1, table.bounds.width)
+    // Pin the topmost visible row before the height change. Everything above
+    // the toggled comment keeps its height, so pinning that row keeps the
+    // tapped comment (and the rest of the visible list) at the same spot.
+    let anchor = scrollAnchor()
+    let oldHeight = rowHeightOverrides[root]
+      ?? table.rectForRow(at: indexPath).height
+    let targetHeight = measuredCommentHeight(row: index, expanded: expanded,
+                                             width: width)
+    rowHeightOverrides[root] = targetHeight
+    // One synchronous reload with an explicit height: the cell is never laid
+    // out through an estimated/self-sized intermediate height.
     UIView.performWithoutAnimation {
-      self.table.reloadData()
+      self.table.reloadRows(at: [indexPath], with: .none)
       self.table.layoutIfNeeded()
-      self.ensureExpandedHeight(root: root, index: index)
-      self.restoreCommentPosition(index: index, screenY: screenY)
+      self.restoreScrollAnchor(anchor)
     }
     if table.numberOfRows(inSection: 0) > index {
       O11A1Trace.mark(
         "comments",
-        "reload root=\(root) expanded=\(expandedRoots.contains(root)) row=\(index) h=\(Int(table.rectForRow(at: indexPath).height))")
+        "reload root=\(root) expanded=\(expanded) row=\(index) h=\(Int(oldHeight))->\(Int(targetHeight)) offset=\(Int(table.contentOffset.y))")
     }
   }
 
-  /// If the table still uses a height shorter than the expanded cell needs,
-  /// store the measured height and reload that row with it. This keeps the
-  /// replies from ever spilling over the following comment.
-  private func ensureExpandedHeight(root: Int64, index: Int) {
-    guard expandedRoots.contains(root),
-          table.numberOfRows(inSection: 0) > index,
-          let cell = table.cellForRow(at: IndexPath(row: index, section: 0))
-            as? PanelCommentCell else { return }
-    let needed = cell.fittingHeight(width: table.bounds.width)
-    guard needed > cell.bounds.height + 0.5 else { return }
-    rowHeightOverrides[root] = needed
-    table.reloadRows(at: [IndexPath(row: index, section: 0)], with: .none)
-    table.layoutIfNeeded()
+  private struct ScrollAnchor {
+    let index: Int
+    let screenY: CGFloat
   }
 
-  private func restoreCommentPosition(index: Int, screenY: CGFloat) {
-    guard table.numberOfRows(inSection: 0) > index else { return }
+  private func scrollAnchor() -> ScrollAnchor? {
+    guard let index = table.indexPathsForVisibleRows?
+      .map({ $0.row }).min(),
+      items.indices.contains(index) else { return nil }
     let rowTop = table.rectForRow(at: IndexPath(row: index, section: 0)).minY
+    return ScrollAnchor(index: index, screenY: rowTop - table.contentOffset.y)
+  }
+
+  private func restoreScrollAnchor(_ anchor: ScrollAnchor?) {
+    guard let anchor,
+          table.numberOfRows(inSection: 0) > anchor.index else { return }
+    let rowTop = table.rectForRow(
+      at: IndexPath(row: anchor.index, section: 0)).minY
     let minY = -table.adjustedContentInset.top
     let maxY = max(minY, table.contentSize.height
       - table.bounds.height + table.adjustedContentInset.bottom)
-    let target = min(maxY, max(minY, rowTop - screenY))
+    let target = min(maxY, max(minY, rowTop - anchor.screenY))
     if abs(table.contentOffset.y - target) > 0.5 {
       table.setContentOffset(CGPoint(x: 0, y: target), animated: false)
     }
+  }
+
+  private func measuredCommentHeight(row: Int, expanded: Bool,
+                                     width: CGFloat) -> CGFloat {
+    let item = items[row]
+    let all = repliesCache[item.rpid] ?? []
+    let count = min(max(0, replyVisibleCount[item.rpid] ?? 0), all.count)
+    let cell = sizingCell
+    cell.prepareForReuse()
+    cell.configure(item, replies: Array(all.prefix(count)),
+                   expanded: expanded,
+                   loading: loadingReplies.contains(item.rpid),
+                   hasMoreReplies: expanded
+                     && (replyHasMore[item.rpid] ?? (item.replies > count)))
+    cell.frame = CGRect(x: 0, y: 0, width: width, height: 10)
+    cell.contentView.frame = CGRect(x: 0, y: 0, width: width, height: 10)
+    cell.setNeedsLayout()
+    cell.layoutIfNeeded()
+    return max(1, cell.fittingHeight(width: width))
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {

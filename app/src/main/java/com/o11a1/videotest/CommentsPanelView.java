@@ -32,6 +32,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.SimpleItemAnimator;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.bumptech.glide.Glide;
@@ -144,6 +145,13 @@ final class CommentsPanelView extends FrameLayout {
         list = new RecyclerView(context);
         list.setLayoutManager(new LinearLayoutManager(context));
         list.setBackgroundColor(Color.TRANSPARENT);
+        // A reply toggle changes one row's height. Cross-fading the changed row
+        // makes the list look like it shrinks and grows again, so bind the new
+        // state directly and keep the visible anchor below.
+        RecyclerView.ItemAnimator animator = list.getItemAnimator();
+        if (animator instanceof SimpleItemAnimator) {
+            ((SimpleItemAnimator) animator).setSupportsChangeAnimations(false);
+        }
         list.setClipToPadding(false);
         list.setPadding(0, NativeTheme.dp(context, 58), 0,
             NativeTheme.dp(context, 120));
@@ -309,7 +317,32 @@ final class CommentsPanelView extends FrameLayout {
 
     private void notifyRow(long rpid) {
         int index = adapter.indexOf(rpid);
-        if (index >= 0) adapter.notifyItemChanged(index);
+        if (index < 0) return;
+        LinearLayoutManager manager = (LinearLayoutManager) list.getLayoutManager();
+        if (manager == null) {
+            adapter.notifyItemChanged(index);
+            return;
+        }
+        // Pin the first visible row. When the toggled comment is at or below
+        // it, its own top does not move; when it is above the viewport, the
+        // anchor correction keeps the current content from jumping.
+        final int anchorPosition = manager.findFirstVisibleItemPosition();
+        final View anchorView = anchorPosition == RecyclerView.NO_POSITION
+            ? null : manager.findViewByPosition(anchorPosition);
+        final int anchorTop = anchorView == null ? 0 : anchorView.getTop();
+        adapter.notifyItemChanged(index);
+        if (anchorView == null) return;
+        list.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int left, int top, int right,
+                                                 int bottom, int oldLeft, int oldTop,
+                                                 int oldRight, int oldBottom) {
+                list.removeOnLayoutChangeListener(this);
+                View again = manager.findViewByPosition(anchorPosition);
+                if (again == null) return;
+                int delta = again.getTop() - anchorTop;
+                if (delta != 0) list.scrollBy(0, delta);
+            }
+        });
     }
 
     void destroy() {

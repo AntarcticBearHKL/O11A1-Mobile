@@ -7,6 +7,11 @@ on:
         description: O11A1_TEST_FLOW value
         required: true
         default: comments-replies
+      record:
+        description: Record a video of the run
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -48,6 +53,7 @@ jobs:
       - name: Launch and screenshot
         env:
           TEST_FLOW: ${{ inputs.flow }}
+          RECORD: ${{ inputs.record }}
         run: |
           set -e
           DEVICE_ID=$(xcrun simctl list devices available \
@@ -60,11 +66,22 @@ jobs:
             -maxdepth 1 -name '*.app' | head -n 1)
           test -n "$APP"
           xcrun simctl install "$DEVICE_ID" "$APP"
+          VIDEO_PID=""
+          if [ "$RECORD" = "true" ]; then
+            xcrun simctl io "$DEVICE_ID" recordVideo --codec=h264 \
+              "ios-native/artifacts/${TEST_FLOW}.mp4" &
+            VIDEO_PID=$!
+            sleep 1
+          fi
           SIMCTL_CHILD_O11A1_TEST_FLOW="$TEST_FLOW" \
             xcrun simctl launch "$DEVICE_ID" com.o11a1.videotest
           sleep 12
           xcrun simctl io "$DEVICE_ID" screenshot \
             "ios-native/artifacts/${TEST_FLOW}.png"
+          if [ -n "$VIDEO_PID" ]; then
+            kill -INT "$VIDEO_PID" || true
+            wait "$VIDEO_PID" || true
+          fi
 
       - name: Publish screenshot
         if: always()
@@ -72,7 +89,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(ios-native/artifacts/*.png ios-native/artifacts/*.log)
+          files=(ios-native/artifacts/*.png ios-native/artifacts/*.mp4 ios-native/artifacts/*.log)
           gh release view ios-sim >/dev/null 2>&1 \
             || gh release create ios-sim \
                  --title "iOS simulator screenshots" \
