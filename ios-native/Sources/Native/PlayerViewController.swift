@@ -24,6 +24,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private let backdropHost = UIView()
   private let backdropVideo = UIView()
   private let loadingView = VideoLoadingView()
+  private let danmakuErrorView = VideoLoadingView()
   private lazy var backdropLayer: AVPlayerLayer = {
     let layer = AVPlayerLayer(player: engine.player)
     layer.videoGravity = .resizeAspectFill
@@ -255,6 +256,24 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       loadingView.centerXAnchor.constraint(equalTo: videoContainer.centerXAnchor),
       loadingView.centerYAnchor.constraint(equalTo: videoContainer.centerYAnchor),
     ])
+
+    danmakuErrorView.translatesAutoresizingMaskIntoConstraints = false
+    danmakuErrorView.isHidden = true
+    videoContainer.addSubview(danmakuErrorView)
+    danmakuErrorView.onRetry = { [weak self] in self?.danmakuOverlay.retry() }
+    NSLayoutConstraint.activate([
+      danmakuErrorView.centerXAnchor.constraint(equalTo: videoContainer.centerXAnchor),
+      danmakuErrorView.bottomAnchor.constraint(
+        equalTo: videoContainer.bottomAnchor, constant: -72),
+    ])
+    danmakuOverlay.onStatusError = { [weak self] message in
+      guard let self = self else { return }
+      self.danmakuErrorView.showError(message)
+      self.videoContainer.bringSubviewToFront(self.danmakuErrorView)
+    }
+    danmakuOverlay.onStatusRecover = { [weak self] in
+      self?.danmakuErrorView.hide()
+    }
 
     dim.backgroundColor = UIColor.black.withAlphaComponent(0.18)
     dim.isUserInteractionEnabled = false

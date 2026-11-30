@@ -51,6 +51,8 @@ final class DanmakuView extends FrameLayout {
     private boolean loaded = false;
     private boolean ticking = false;
     private boolean destroyed = false;
+    private Runnable onError;
+    private Runnable onRecover;
     private final Runnable ticker = this::tick;
 
     DanmakuView(Context context, BiliApi api, BiliExtras extras) {
@@ -73,6 +75,21 @@ final class DanmakuView extends FrameLayout {
         super.onDetachedFromWindow();
     }
 
+    void setOnError(Runnable value) {
+        onError = value;
+    }
+
+    void setOnRecover(Runnable value) {
+        onRecover = value;
+    }
+
+    void retry() {
+        if (cid <= 0) return;
+        loaded = false;
+        loadingCid = 0;
+        load(cid);
+    }
+
     void load(long cid) {
         if (cid <= 0) {
             this.cid = 0;
@@ -83,6 +100,7 @@ final class DanmakuView extends FrameLayout {
             reset();
             removeCallbacks(ticker);
             ticking = false;
+            if (onRecover != null) onRecover.run();
             android.util.Log.i("O11A1", "danmaku cleared");
             return;
         }
@@ -95,6 +113,7 @@ final class DanmakuView extends FrameLayout {
         reset();
         removeCallbacks(ticker);
         ticking = false;
+        if (onRecover != null) onRecover.run();
         android.util.Log.i("O11A1", "danmaku load cid=" + cid + " token=" + loadToken);
         loadAttempt(cid, loadToken, 0);
     }
@@ -104,8 +123,8 @@ final class DanmakuView extends FrameLayout {
             JSONObject result = api.danmaku(targetCid);
             post(() -> {
                 if (cid != targetCid || loadToken != token || destroyed()) return;
-                JSONArray array = result == null || !result.optBoolean("ok", false)
-                    ? null : result.optJSONArray("items");
+                boolean requestOk = result != null && result.optBoolean("ok", false);
+                JSONArray array = requestOk ? result.optJSONArray("items") : null;
                 int count = 0;
                 if (array != null) {
                     List<Item> parsed = new ArrayList<>();
@@ -136,6 +155,8 @@ final class DanmakuView extends FrameLayout {
                 loaded = true;
                 loadingCid = 0;
                 reset();
+                if (onRecover != null) onRecover.run();
+                if (count == 0 && !requestOk && onError != null) onError.run();
                 startTicker();
             });
         });
@@ -176,7 +197,11 @@ final class DanmakuView extends FrameLayout {
             clearActive();
             removeCallbacks(ticker);
             ticking = false;
+            if (onRecover != null) onRecover.run();
+        } else if (!loaded && cid > 0 && loadingCid != cid) {
+            retry();
         } else if (loaded && isAttachedToWindow()) {
+            if (onRecover != null) onRecover.run();
             startTicker();
         }
     }

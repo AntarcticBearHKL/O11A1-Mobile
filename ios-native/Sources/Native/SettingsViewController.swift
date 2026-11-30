@@ -53,6 +53,13 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     dismiss(animated: true)
   }
 
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    if isBeingDismissed || navigationController?.isBeingDismissed == true {
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+  }
+
   @objc private func frictionlessSwitchChanged(_ sender: UISwitch) {
     FrictionlessSettings.enabled = sender.isOn
   }

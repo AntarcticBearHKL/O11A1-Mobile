@@ -161,7 +161,8 @@ final class O11A1BiliClient {
     path: String,
     query: [String: String],
     withCookies: Bool,
-    session: URLSession
+    session: URLSession,
+    timeout: TimeInterval = 20
   ) -> (Data, HTTPURLResponse)? {
     var components = URLComponents(string: base + path)
     if !query.isEmpty {
@@ -170,6 +171,7 @@ final class O11A1BiliClient {
     guard let url = components?.url else { return nil }
     var request = URLRequest(url: url)
     request.httpMethod = "GET"
+    request.timeoutInterval = timeout
     request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
     request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
     request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
@@ -922,7 +924,8 @@ final class O11A1BiliClient {
       path: "/x/v1/dm/list.so",
       query: ["oid": "\(cid)"],
       withCookies: true,
-      session: apiSession
+      session: apiSession,
+      timeout: 3.5
     ), result.1.statusCode < 400 else {
       return o11a1Error("danmaku unavailable")
     }

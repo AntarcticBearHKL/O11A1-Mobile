@@ -435,6 +435,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                             .show();
                     }
                 }, 150))
+            .setOnDismissListener(d -> root.performHapticFeedback(
+                android.view.HapticFeedbackConstants.VIRTUAL_KEY))
             .show();
     }
 

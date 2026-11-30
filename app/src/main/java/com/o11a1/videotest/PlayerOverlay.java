@@ -69,6 +69,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private final TextView loadingText;
     private final ProgressBar loadingSpinner;
     private final ImageView loadingError;
+    private final TextView danmakuError;
     private final ProgressWheelView wheel;
     private final GridProgressView grid;
     private final DanmakuView danmaku;
@@ -295,6 +296,28 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         showLoading("正在连接…");
         playButton.setAlpha(0f);
         playButton.setClickable(false);
+
+        danmakuError = new TextView(context);
+        danmakuError.setText("弹幕连接失败\n轻点重试");
+        danmakuError.setTextColor(NativeTheme.foreground(context));
+        danmakuError.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        danmakuError.setGravity(Gravity.CENTER);
+        danmakuError.setPadding(NativeTheme.dp(context, 14), NativeTheme.dp(context, 10),
+            NativeTheme.dp(context, 14), NativeTheme.dp(context, 10));
+        danmakuError.setBackground(NativeTheme.glassPanel(context,
+            NativeTheme.dp(context, 8)));
+        danmakuError.setVisibility(View.GONE);
+        danmakuError.setOnClickListener(v -> danmaku.retry());
+        LayoutParams danmakuErrorParams = new LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        danmakuErrorParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        danmakuErrorParams.topMargin = NativeTheme.dp(context, 112);
+        videoStage.addView(danmakuError, danmakuErrorParams);
+        danmaku.setOnError(() -> {
+            danmakuError.setVisibility(View.VISIBLE);
+            danmakuError.bringToFront();
+        });
+        danmaku.setOnRecover(() -> danmakuError.setVisibility(View.GONE));
 
         contentHost = new FrameLayout(context);
         contentHost.setBackgroundColor(NativeTheme.surface(context));

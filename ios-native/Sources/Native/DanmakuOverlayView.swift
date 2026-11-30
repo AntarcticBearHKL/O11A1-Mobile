@@ -1,6 +1,9 @@
 import UIKit
 
 final class DanmakuOverlayView: UIView {
+  var onStatusError: ((String) -> Void)?
+  var onStatusRecover: (() -> Void)?
+
   private var items: [DanmakuItem] = []
   private var index = 0
   private var lastTime: Double = -1
@@ -60,6 +63,7 @@ final class DanmakuOverlayView: UIView {
       loadToken += 1
       items.removeAll()
       resetPlayback(clearLabels: true)
+      onStatusRecover?()
       O11A1Trace.mark("danmaku", "load cleared (cid 0)")
       return
     }
@@ -77,10 +81,18 @@ final class DanmakuOverlayView: UIView {
       loggedSpawn = false
       resetPlayback(clearLabels: true)
     }
+    onStatusRecover?()
     O11A1Trace.mark(
       "danmaku", "load cid=\(cid) changed=\(changed) token=\(token)")
     requestDanmaku(cid: cid, token: token, attempt: 0,
                    clearOnSuccess: true)
+  }
+
+  func retry() {
+    guard cid > 0 else { return }
+    loadedCid = 0
+    loadingCid = 0
+    load(cid: cid)
   }
 
   private func requestDanmaku(cid: Int64, token: Int, attempt: Int,
@@ -113,10 +125,14 @@ final class DanmakuOverlayView: UIView {
         self.stopPump()
         self.loadedCid = cid
         self.loadingCid = 0
+        self.onStatusRecover?()
         if self.enabled { self.pump() }
       case .failure(let error):
         O11A1Trace.mark(
           "danmaku", "fail cid=\(cid) attempt=\(attempt) \(error.localizedDescription)")
+        if self.enabled {
+          self.onStatusError?("弹幕连接失败\n轻点重试")
+        }
         guard attempt < 2 else {
           self.loadingCid = 0
           return
@@ -129,7 +145,7 @@ final class DanmakuOverlayView: UIView {
 
   private func retryDanmaku(cid: Int64, token: Int, attempt: Int,
                             clearOnSuccess: Bool) {
-    let delay = 0.6 * Double(attempt)
+    let delay = 0.4 * Double(attempt)
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
       guard let self = self, self.loadToken == token, self.cid == cid else {
         return
@@ -169,10 +185,16 @@ final class DanmakuOverlayView: UIView {
       nextSpawnAt = 0
       stopPump()
       subviews.forEach { $0.removeFromSuperview() }
+      onStatusRecover?()
     } else {
       alpha = 1
       nextSpawnAt = 0
-      pump()
+      if cid > 0, loadedCid != cid, loadingCid != cid {
+        load(cid: cid)
+      } else {
+        onStatusRecover?()
+        pump()
+      }
     }
   }
 

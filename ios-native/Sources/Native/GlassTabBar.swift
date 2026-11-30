@@ -86,7 +86,8 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
       blur.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
 
-    tint.backgroundColor = .clear
+    tint.backgroundColor = traitCollection.userInterfaceStyle == .dark
+      ? .clear : UIColor.white.withAlphaComponent(0.9)
     tint.layer.cornerRadius = barRadius
     tint.layer.cornerCurve = .continuous
     tint.clipsToBounds = true
@@ -174,7 +175,8 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
     layer.borderColor = NativeTheme.hairline.cgColor
-    tint.backgroundColor = .clear
+    tint.backgroundColor = traitCollection.userInterfaceStyle == .dark
+      ? .clear : UIColor.white.withAlphaComponent(0.9)
     updateColors()
     updatePillColor(animated: false)
     for item in items {

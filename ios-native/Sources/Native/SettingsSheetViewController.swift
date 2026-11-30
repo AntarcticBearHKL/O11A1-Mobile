@@ -584,6 +584,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
   @objc private func close() {
     guard !closing else { return }
     closing = true
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
     UIView.animate(withDuration: 0.24, delay: 0, options: [.curveEaseIn]) {
       self.card.transform = CGAffineTransform(translationX: 0, y: self.card.bounds.height)
       self.scrim.alpha = 0

@@ -48,7 +48,7 @@ final class GlassTabBarView extends FrameLayout {
         setClipChildren(false);
         setClipToPadding(false);
         GradientDrawable bar = NativeTheme.rounded(
-            NativeTheme.isDark(context) ? 0xD60A0A0C : 0xB8FFFFFF,
+            NativeTheme.isDark(context) ? 0xD60A0A0C : 0xF0FFFFFF,
             NativeTheme.dp(context, 18));
         bar.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)),
             NativeTheme.isDark(context) ? 0x1AFFFFFF : 0xCCFFFFFF);
