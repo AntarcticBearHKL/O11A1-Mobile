@@ -47,9 +47,15 @@ final class GlassTabBarView extends FrameLayout {
         super(context);
         setClipChildren(false);
         setClipToPadding(false);
-        GradientDrawable bar = NativeTheme.rounded(
-            NativeTheme.isDark(context) ? 0xD60A0A0C : 0xF7FFFFFF,
-            NativeTheme.dp(context, 18));
+        GradientDrawable bar;
+        if (NativeTheme.isDark(context)) {
+            bar = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xD60A0A0C, 0xD60A0A0C});
+        } else {
+            bar = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFFFFFFFF, 0xFFF7F8FA});
+        }
+        bar.setCornerRadius(NativeTheme.dp(context, 18));
         bar.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)),
             NativeTheme.isDark(context) ? 0x1AFFFFFF : 0xCCFFFFFF);
         setBackground(bar);
