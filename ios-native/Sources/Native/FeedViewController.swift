@@ -423,7 +423,7 @@ final class FeedViewController: UIViewController,
     let warmStart = reset ? 0 : appendStart
     if !reset {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-        guard let self = self, !self.isFrictionlessScrolling else { return }
+        guard let self = self else { return }
         self.prewarmCovers(from: warmStart, count: 6)
       }
     }
@@ -617,8 +617,7 @@ final class FeedViewController: UIViewController,
   }
 
   private func loadMoreIfNeeded() {
-    guard !loading, hasMore, !searchOpen, !items.isEmpty,
-          !isFrictionlessScrolling else { return }
+    guard !loading, hasMore, !searchOpen, !items.isEmpty else { return }
     let threshold = table.contentSize.height - table.bounds.height * 2.2
     guard table.contentOffset.y > threshold else { return }
     load(reset: false)
@@ -1018,6 +1017,9 @@ final class FeedViewController: UIViewController,
   }
 
   private func frictionlessDriveTick(_ link: CADisplayLink) {
+    // Prefetch the next page while there is still a comfortable runway. Waiting
+    // until the visual bottom makes the cruise stop for the network request.
+    loadMoreIfNeeded()
     let now = link.targetTimestamp > 0 ? link.targetTimestamp : CACurrentMediaTime()
     let elapsed = max(0, now - frictionlessAnchorTime)
     var target = frictionlessAnchorOffset + frictionlessSpeed * CGFloat(elapsed)
@@ -1431,6 +1433,29 @@ final class FeedViewController: UIViewController,
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { [weak self] in
       self?.runScrollTest(steps: steps - 1)
     }
+  }
+
+  func testStartFrictionless() {
+    guard !items.isEmpty else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+        self?.testStartFrictionless()
+      }
+      return
+    }
+    FrictionlessSettings.enabled = true
+    stopFrictionlessScroll(restartPreview: false)
+    let maxOffset = maxFrictionlessOffset(table)
+    let start = min(maxOffset - 4, table.contentOffset.y + 120)
+    table.setContentOffset(CGPoint(x: 0, y: start), animated: false)
+    frictionlessActive = true
+    frictionlessMonitoring = false
+    frictionlessPending = false
+    frictionlessSpeed = FrictionlessSettings.cruiseSpeed
+    frictionlessAnchorTime = CACurrentMediaTime()
+    frictionlessAnchorOffset = table.contentOffset.y
+    startFrictionlessLink()
+    O11A1Trace.mark(
+      "feed", "frictionless test start offset=\(Int(start)) max=\(Int(maxOffset))")
   }
 
   func openFirstForTest() {
