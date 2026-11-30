@@ -265,7 +265,7 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             card.setRotation(rotation);
             card.setAlpha(i == currentIndex ? 1f :
                 Math.max(0.35f, 1f - depth * 0.18f));
-            card.setClickable(i == currentIndex);
+            card.setClickable(i == currentIndex && !snapping);
             card.setElevation(0);
         }
     }
@@ -349,7 +349,8 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-        if (cards.size() <= 1 || snapping) return false;
+        if (snapping) return true;
+        if (cards.size() <= 1) return false;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = event.getX();
@@ -374,7 +375,7 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (cards.size() <= 1) return super.onTouchEvent(event);
+        if (cards.size() <= 1 || snapping) return true;
         int width = Math.max(1, getWidth());
         float step = width + queueGap;
         float limit = maxSteps() * step;

@@ -296,7 +296,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       transform = transform.scaledBy(x: scale, y: scale)
       card.transform = transform
       card.layer.zPosition = index == currentIndex ? 100 : CGFloat(100 - depth)
-      card.isUserInteractionEnabled = index == currentIndex
+      card.isUserInteractionEnabled = index == currentIndex && !isSnapping
     }
   }
 
