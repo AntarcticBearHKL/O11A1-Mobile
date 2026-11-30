@@ -53,7 +53,7 @@ final class GlassTabBarView extends FrameLayout {
                 new int[]{0xD60A0A0C, 0xD60A0A0C});
         } else {
             bar = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFFFFFFFF, 0xFFF7F8FA});
+                new int[]{0xF0FFFFFF, 0xF8FFFFFF});
         }
         bar.setCornerRadius(NativeTheme.dp(context, 18));
         bar.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)),

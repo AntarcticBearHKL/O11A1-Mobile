@@ -9,7 +9,6 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   var onMenu: ((Int) -> Void)?
 
   private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
-  private let backdrop = UIView()
   private let tint = UIView()
   private let contentClip = UIView()
   private let pill = UIView()
@@ -74,19 +73,6 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     heightConstraint = heightAnchor.constraint(equalToConstant: compactHeight)
     heightConstraint?.isActive = true
 
-    backdrop.backgroundColor = NativeTheme.background
-    backdrop.layer.cornerRadius = barRadius
-    backdrop.layer.cornerCurve = .continuous
-    backdrop.clipsToBounds = true
-    addSubview(backdrop)
-    backdrop.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      backdrop.leadingAnchor.constraint(equalTo: leadingAnchor),
-      backdrop.trailingAnchor.constraint(equalTo: trailingAnchor),
-      backdrop.topAnchor.constraint(equalTo: topAnchor),
-      backdrop.bottomAnchor.constraint(equalTo: bottomAnchor),
-    ])
-
     blur.layer.cornerRadius = barRadius
     blur.layer.cornerCurve = .continuous
     blur.clipsToBounds = true
@@ -100,7 +86,11 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
       blur.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
 
-    tint.backgroundColor = .clear
+    tint.backgroundColor = UIColor { trait in
+      trait.userInterfaceStyle == .dark
+        ? UIColor(white: 0, alpha: 0.06)
+        : UIColor(white: 1, alpha: 0.78)
+    }
     tint.layer.cornerRadius = barRadius
     tint.layer.cornerCurve = .continuous
     tint.clipsToBounds = true
@@ -188,8 +178,6 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
     layer.borderColor = NativeTheme.hairline.cgColor
-    backdrop.backgroundColor = NativeTheme.background
-    tint.backgroundColor = .clear
     updateColors()
     updatePillColor(animated: false)
     for item in items {
