@@ -58,6 +58,10 @@ final class FeedViewController: UIViewController,
   private var frictionlessLoadAttempts = 0
   private var frictionlessAnchorTime: CFTimeInterval = 0
   private var frictionlessAnchorOffset: CGFloat = 0
+  private let frictionlessFPSLog =
+    ProcessInfo.processInfo.environment["O11A1_FPS_LOG"] == "1"
+  private var frictionlessLogFrames = 0
+  private var frictionlessLogStart: CFTimeInterval = 0
   /// Touching a moving feed must only stop the motion. This marks the touch
   /// that halted a fling/cruise so its card tap cannot open a video.
   private var suppressCardTapForTouch = false
@@ -934,6 +938,8 @@ final class FeedViewController: UIViewController,
       minimum: fps, maximum: fps, preferred: fps)
     link.add(to: .main, forMode: .common)
     frictionlessLink = link
+    frictionlessLogStart = 0
+    frictionlessLogFrames = 0
   }
 
   /// Let UIScrollView keep its own deceleration curve. The display link only
@@ -961,6 +967,21 @@ final class FeedViewController: UIViewController,
   }
 
   @objc private func frictionlessTick(_ link: CADisplayLink) {
+    if frictionlessFPSLog {
+      if frictionlessLogStart == 0 {
+        frictionlessLogStart = CACurrentMediaTime()
+        frictionlessLogFrames = 0
+      }
+      frictionlessLogFrames += 1
+      let now = CACurrentMediaTime()
+      if now - frictionlessLogStart >= 1 {
+        O11A1Trace.mark(
+          "feed",
+          "frictionless fps=\(frictionlessLogFrames) dur=\(String(format: "%.2f", link.duration * 1000))ms")
+        frictionlessLogStart = now
+        frictionlessLogFrames = 0
+      }
+    }
     guard FrictionlessSettings.enabled else {
       stopFrictionlessScroll(restartPreview: true)
       return
@@ -968,7 +989,7 @@ final class FeedViewController: UIViewController,
     if frictionlessMonitoring {
       frictionlessMonitorTick()
     } else if frictionlessActive {
-      frictionlessDriveTick()
+      frictionlessDriveTick(link)
     } else {
       stopFrictionlessScroll(restartPreview: true)
     }
@@ -1017,8 +1038,8 @@ final class FeedViewController: UIViewController,
       "frictionless lock offset=\(String(format: "%.0f", offset.y)) speed=\(Int(frictionlessSpeed))")
   }
 
-  private func frictionlessDriveTick() {
-    let now = CACurrentMediaTime()
+  private func frictionlessDriveTick(_ link: CADisplayLink) {
+    let now = link.targetTimestamp > 0 ? link.targetTimestamp : CACurrentMediaTime()
     let elapsed = max(0, now - frictionlessAnchorTime)
     let target = frictionlessAnchorOffset + frictionlessSpeed * CGFloat(elapsed)
     let maxOffset = maxFrictionlessOffset(table)
@@ -1421,6 +1442,30 @@ final class FeedViewController: UIViewController,
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { [weak self] in
       self?.runScrollTest(steps: steps - 1)
     }
+  }
+
+  func testStartFrictionless() {
+    guard !items.isEmpty else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+        self?.testStartFrictionless()
+      }
+      return
+    }
+    FrictionlessSettings.enabled = true
+    stopFrictionlessScroll(restartPreview: false)
+    let maxOffset = maxFrictionlessOffset(table)
+    let start = min(maxOffset - 4, table.contentOffset.y + 120)
+    table.setContentOffset(CGPoint(x: 0, y: start), animated: false)
+    frictionlessActive = true
+    frictionlessMonitoring = false
+    frictionlessPending = false
+    frictionlessSpeed = FrictionlessSettings.cruiseSpeed
+    frictionlessAnchorTime = CACurrentMediaTime()
+    frictionlessAnchorOffset = table.contentOffset.y
+    startFrictionlessLink()
+    O11A1Trace.mark(
+      "feed",
+      "frictionless test start offset=\(Int(start)) max=\(Int(maxOffset))")
   }
 
   func openFirstForTest() {
