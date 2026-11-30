@@ -1119,7 +1119,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   }
 
   private func playCoinAnimation(count: Int, added: Int) {
-    let host = view
+    let host = view!
     let start = coinIcon.convert(coinIcon.bounds, to: host)
     let base = CGPoint(x: start.midX, y: start.midY)
     let config = UIImage.SymbolConfiguration(pointSize: 17, weight: .bold)
@@ -1137,12 +1137,12 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
         withDuration: 0.68,
         delay: Double(index) * 0.07,
         options: [.calculationModeCubic]) {
-        UIView.addKeyframe(withRelativeStartTime: 0, duration: 0.45) {
+        UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.45) {
           coin.center = CGPoint(x: base.x + offset, y: base.y - 38)
           coin.transform = CGAffineTransform(scaleX: 1.2, y: 1.2)
             .rotated(by: .pi * 0.35)
         }
-        UIView.addKeyframe(withRelativeStartTime: 0.45, duration: 0.55) {
+        UIView.addKeyframe(withRelativeStartTime: 0.45, relativeDuration: 0.55) {
           coin.center = CGPoint(x: base.x + offset * 1.7, y: base.y - 70)
           coin.alpha = 0
           coin.transform = CGAffineTransform(scaleX: 0.45, y: 0.45)

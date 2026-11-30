@@ -326,6 +326,47 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     }
   }
 
+  /// Close-out reset: the next opening starts a fresh search flow.
+  func reset() {
+    requestToken += 1
+    workItem?.cancel()
+    workItem = nil
+    loading = false
+    field.text = ""
+    field.resignFirstResponder()
+    mode = .hot
+    items = []
+    suggestions = []
+    page = 1
+    hasMore = true
+    term = ""
+    searchType = .all
+    updateTypeDock()
+    table.reloadData()
+    table.contentInset.top = headerInset + 8
+    table.layoutIfNeeded()
+    table.setContentOffset(
+      CGPoint(x: 0, y: -table.contentInset.top), animated: false)
+    statusLabel.text = nil
+    emptyState()
+    fieldWrap.layer.borderWidth = 0
+    fieldWrap.layer.borderColor = UIColor.clear.cgColor
+    fieldWrap.layer.shadowOpacity = 0
+    if hot.isEmpty {
+      loadHot()
+    }
+  }
+
+  func focusNow() {
+    guard !field.isFirstResponder else { return }
+    field.becomeFirstResponder()
+  }
+
+  func resignKeyboard() {
+    guard field.isFirstResponder else { return }
+    field.resignFirstResponder()
+  }
+
   @objc private func textChanged() {
     requestToken += 1
     loading = false
