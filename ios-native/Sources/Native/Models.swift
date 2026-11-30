@@ -189,6 +189,7 @@ struct FavoriteFolder {
   var id: Int64 = 0
   var title = ""
   var count = 0
+  var faved = false
 }
 
 struct SearchUser {

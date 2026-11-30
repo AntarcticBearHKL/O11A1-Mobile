@@ -1933,6 +1933,31 @@ final class O11A1BiliClient {
       output["faved"] = o11a1Bool(relation["favorite"])
       output["followed"] = o11a1Bool(relation["attention"])
     }
+    if cookies.hasSession(), o11a1Int64(output["aid"]) > 0 {
+      let account = accountMid()
+      if account > 0,
+         let folderPayload = json(
+           base: Self.apiBase,
+           path: "/x/v3/fav/folder/created/list-all",
+           query: ["up_mid": "\(account)", "type": "2",
+                   "rid": "\(o11a1Int64(output["aid"]))"]),
+         o11a1Int(folderPayload["code"]) == 0,
+         let folderData = folderPayload["data"] as? [String: Any] {
+        let list = folderData["list"] as? [[String: Any]] ?? []
+        let folders: [[String: Any]] = list.map { folder in
+          [
+            "id": o11a1Int64(folder["id"]),
+            "title": o11a1String(folder["title"]),
+            "count": o11a1Int(folder["media_count"]),
+            "faved": o11a1Int(folder["fav_state"]) == 1,
+          ]
+        }
+        output["favoriteFolders"] = folders
+        if folders.contains(where: { o11a1Bool($0["faved"]) }) {
+          output["faved"] = true
+        }
+      }
+    }
     return o11a1Data(output)
   }
 
@@ -1956,7 +1981,7 @@ final class O11A1BiliClient {
   func like(aid: Int64, on: Bool) -> Data {
     guard canWrite() else { return needLogin("请先登录") }
     guard let payload = postForm("https://api.bilibili.com/x/web-interface/archive/like", fields: [
-      "aid": "\(aid)", "like": on ? "1" : "0", "csrf": csrfToken()
+      "aid": "\(aid)", "like": on ? "1" : "2", "csrf": csrfToken()
     ]) else { return o11a1Error("点赞失败") }
     return writeResult(payload, key: "liked", value: on)
   }
@@ -1999,8 +2024,10 @@ final class O11A1BiliClient {
       "aid": "\(aid)", "multiply": "\(min(2, max(1, count)))",
       "select_like": likeAlso ? "1" : "0", "csrf": csrfToken()
     ]) else { return o11a1Error("投币失败") }
-    let result = writeResult(payload, key: "coined", value: true)
-    return result
+    var result = writeResultObject(payload, key: "coined", value: true)
+    let data = payload["data"] as? [String: Any]
+    result["liked"] = o11a1Bool(data?["like"])
+    return o11a1Data(result)
   }
 
   func favorite(aid: Int64, on: Bool) -> Data {
@@ -2021,14 +2048,16 @@ final class O11A1BiliClient {
     return writeResult(payload, key: "faved", value: on)
   }
 
-  func favoriteFolders() -> Data {
+  func favoriteFolders(aid: Int64 = 0) -> Data {
     guard cookies.hasSession() else { return needLogin("请先登录") }
     let mid = accountMid()
     guard mid > 0 else { return needLogin("请先登录") }
+    var query = ["up_mid": "\(mid)", "type": "2"]
+    if aid > 0 { query["rid"] = "\(aid)" }
     guard let payload = json(
       base: Self.apiBase,
       path: "/x/v3/fav/folder/created/list-all",
-      query: ["up_mid": "\(mid)"]
+      query: query
     ), o11a1Int(payload["code"]) == 0,
       let data = payload["data"] as? [String: Any] else {
       return o11a1Error("收藏夹加载失败")
@@ -2039,6 +2068,7 @@ final class O11A1BiliClient {
         "id": o11a1Int64(folder["id"]),
         "title": o11a1String(folder["title"]),
         "count": o11a1Int(folder["media_count"]),
+        "faved": o11a1Int(folder["fav_state"]) == 1,
       ]
     }
     return o11a1Data(["ok": true, "folders": folders])

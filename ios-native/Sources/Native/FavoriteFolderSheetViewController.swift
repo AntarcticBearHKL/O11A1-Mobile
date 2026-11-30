@@ -1,36 +1,44 @@
 import UIKit
 
-/// Flat, minimal folder picker used when a video is favorited for the first
-/// time. It intentionally avoids the glass/shadow language of the main sheets
-/// so it reads as a quick utility drawer.
+/// Multi-select favorite folder drawer. Every row toggles immediately; the
+/// new-folder action opens a centered text-input alert.
 final class FavoriteFolderSheetViewController: UIViewController,
-  UIGestureRecognizerDelegate {
-  var onSelect: ((FavoriteFolder) -> Void)?
+  UIGestureRecognizerDelegate, UIScrollViewDelegate {
+  var aid: Int64 = 0
+  var initialFolders: [FavoriteFolder] = []
+  var onToggle: ((FavoriteFolder, Bool, @escaping (Bool) -> Void) -> Void)?
   var onClose: (() -> Void)?
 
+  private let drawerRadius: CGFloat = 8
   private let scrim = UIView()
   private let card = UIView()
-  private let titleLabel = UILabel()
-  private let closeButton = UIButton(type: .system)
   private let scroll = UIScrollView()
   private let body = UIStackView()
   private let status = UILabel()
-  private let createWrap = UIView()
-  private let nameField = UITextField()
-  private let createButton = UIButton(type: .system)
   private var scrollHeight: NSLayoutConstraint?
-  private var createHeight: NSLayoutConstraint?
-  private var folders: [FavoriteFolder] = []
-  private var loading = false
-  private var creating = false
   private var closePan: UIPanGestureRecognizer?
+  private var folders: [FavoriteFolder] = []
+  private var busy = Set<Int64>()
+  private var loading = false
+  private var loadError: String?
+
+  private let alertScrim = UIView()
+  private let alertCard = UIView()
+  private let alertTitle = UILabel()
+  private let nameField = UITextField()
+  private let alertError = UILabel()
+  private let cancelButton = UIButton(type: .system)
+  private let createButton = UIButton(type: .system)
+  private var alertCenterY: NSLayoutConstraint?
+  private var creating = false
 
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .clear
 
     scrim.backgroundColor = UIColor.black.withAlphaComponent(0.36)
-    scrim.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(closeTapped)))
+    scrim.addGestureRecognizer(UITapGestureRecognizer(
+      target: self, action: #selector(closeTapped)))
     view.addSubview(scrim)
     scrim.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
@@ -41,7 +49,7 @@ final class FavoriteFolderSheetViewController: UIViewController,
     ])
 
     card.backgroundColor = NativeTheme.background
-    card.layer.cornerRadius = 16
+    card.layer.cornerRadius = drawerRadius
     card.layer.cornerCurve = .continuous
     card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     card.layer.borderWidth = 0.5
@@ -56,119 +64,65 @@ final class FavoriteFolderSheetViewController: UIViewController,
       card.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor),
       card.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor),
       card.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-      card.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+      card.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
       card.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       card.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor,
-                                constant: 40),
+                                constant: 24),
     ])
 
-    titleLabel.text = "收藏到"
-    titleLabel.font = UIFont.systemFont(ofSize: 17, weight: .bold)
-    titleLabel.textColor = NativeTheme.foreground
-    card.addSubview(titleLabel)
-    titleLabel.translatesAutoresizingMaskIntoConstraints = false
-
-    closeButton.setTitle("取消", for: .normal)
-    closeButton.setTitleColor(NativeTheme.secondary, for: .normal)
-    closeButton.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .medium)
-    closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
-    card.addSubview(closeButton)
-    closeButton.translatesAutoresizingMaskIntoConstraints = false
-
-    status.font = UIFont.systemFont(ofSize: 12, weight: .regular)
-    status.textColor = NativeTheme.tertiary
-    status.numberOfLines = 0
-    status.text = "正在加载收藏夹…"
-    card.addSubview(status)
-    status.translatesAutoresizingMaskIntoConstraints = false
-
+    scroll.alwaysBounceVertical = true
     scroll.showsVerticalScrollIndicator = false
+    scroll.delegate = self
     card.addSubview(scroll)
     scroll.translatesAutoresizingMaskIntoConstraints = false
 
     body.axis = .vertical
-    body.spacing = 0
+    body.spacing = 6
     body.alignment = .fill
     scroll.addSubview(body)
     body.translatesAutoresizingMaskIntoConstraints = false
 
-    createWrap.isHidden = true
-    createWrap.backgroundColor = NativeTheme.surface
-    card.addSubview(createWrap)
-    createWrap.translatesAutoresizingMaskIntoConstraints = false
+    status.font = UIFont.systemFont(ofSize: 12, weight: .regular)
+    status.textColor = NativeTheme.tertiary
+    status.textAlignment = .center
+    status.numberOfLines = 0
+    status.heightAnchor.constraint(equalToConstant: 56).isActive = true
 
-    nameField.placeholder = "新建收藏夹名称"
-    nameField.font = UIFont.systemFont(ofSize: 14, weight: .regular)
-    nameField.textColor = NativeTheme.foreground
-    nameField.backgroundColor = NativeTheme.background
-    nameField.layer.cornerRadius = 8
-    nameField.layer.cornerCurve = .continuous
-    nameField.layer.borderWidth = 0.5
-    nameField.layer.borderColor = NativeTheme.hairline.cgColor
-    nameField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
-    nameField.leftViewMode = .always
-    nameField.returnKeyType = .done
-    createWrap.addSubview(nameField)
-    nameField.translatesAutoresizingMaskIntoConstraints = false
-
-    createButton.setTitle("创建", for: .normal)
-    createButton.setTitleColor(NativeTheme.navBlue, for: .normal)
-    createButton.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
-    createButton.addTarget(self, action: #selector(createTapped), for: .touchUpInside)
-    createWrap.addSubview(createButton)
-    createButton.translatesAutoresizingMaskIntoConstraints = false
-
-    scrollHeight = scroll.heightAnchor.constraint(equalToConstant: 120)
-    createHeight = createWrap.heightAnchor.constraint(equalToConstant: 0)
+    scrollHeight = scroll.heightAnchor.constraint(equalToConstant: 100)
     NSLayoutConstraint.activate([
-      titleLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
-      titleLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 20),
-
-      closeButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18),
-      closeButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-      closeButton.widthAnchor.constraint(equalToConstant: 48),
-      closeButton.heightAnchor.constraint(equalToConstant: 30),
-
-      status.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-      status.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
-      status.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 14),
-
       scroll.leadingAnchor.constraint(equalTo: card.leadingAnchor),
       scroll.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-      scroll.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 10),
+      scroll.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
       scrollHeight!,
 
       body.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor,
-                                    constant: 20),
+                                    constant: 12),
       body.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor,
-                                     constant: -20),
+                                     constant: -12),
       body.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
       body.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-      body.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40),
-
-      createWrap.leadingAnchor.constraint(equalTo: card.leadingAnchor),
-      createWrap.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-      createWrap.topAnchor.constraint(equalTo: scroll.bottomAnchor),
-      createWrap.bottomAnchor.constraint(equalTo: card.safeAreaLayoutGuide.bottomAnchor),
-      createHeight!,
-
-      nameField.leadingAnchor.constraint(equalTo: createWrap.leadingAnchor, constant: 20),
-      nameField.centerYAnchor.constraint(equalTo: createWrap.centerYAnchor),
-      nameField.heightAnchor.constraint(equalToConstant: 40),
-      nameField.trailingAnchor.constraint(equalTo: createButton.leadingAnchor, constant: -10),
-
-      createButton.trailingAnchor.constraint(equalTo: createWrap.trailingAnchor, constant: -20),
-      createButton.centerYAnchor.constraint(equalTo: createWrap.centerYAnchor),
-      createButton.widthAnchor.constraint(equalToConstant: 44),
-      createButton.heightAnchor.constraint(equalToConstant: 40),
+      body.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -24),
     ])
+    scroll.bottomAnchor.constraint(
+      equalTo: card.safeAreaLayoutGuide.bottomAnchor, constant: -12).isActive = true
 
     let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
     pan.delegate = self
     card.addGestureRecognizer(pan)
     closePan = pan
 
+    setupCreateAlert()
+    folders = initialFolders
+    rebuild()
     loadFolders()
+
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(keyboardChanged(_:)),
+      name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -179,6 +133,7 @@ final class FavoriteFolderSheetViewController: UIViewController,
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    view.layoutIfNeeded()
     UIView.animate(withDuration: 0.28, delay: 0,
                    options: [.curveEaseOut]) {
       self.card.transform = .identity
@@ -188,172 +143,334 @@ final class FavoriteFolderSheetViewController: UIViewController,
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    let width = max(1, card.bounds.width - 40)
+    let width = max(1, card.bounds.width - 24)
     let fitting = body.systemLayoutSizeFitting(
       CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
       withHorizontalFittingPriority: .required,
       verticalFittingPriority: .fittingSizeLevel)
-    let maxBody = view.bounds.height * 0.52
-    scrollHeight?.constant = min(max(fitting.height, 44), maxBody)
+    scrollHeight?.constant = min(max(fitting.height, 44), view.bounds.height * 0.62)
+    card.backgroundColor = NativeTheme.background
+    card.layer.borderColor = NativeTheme.hairline.cgColor
+    alertCard.backgroundColor = NativeTheme.background
+    alertCard.layer.borderColor = NativeTheme.hairline.cgColor
   }
+
+  // MARK: - Folders
 
   private func loadFolders() {
     guard !loading else { return }
     loading = true
-    BiliAPI.shared.favoriteFolders { [weak self] result in
+    loadError = nil
+    if folders.isEmpty { rebuild() }
+    BiliAPI.shared.favoriteFolders(aid: aid) { [weak self] result in
       guard let self = self else { return }
       self.loading = false
       switch result {
+      case .success(let list):
+        self.loadError = nil
+        self.folders = list
       case .failure(let error):
-        self.status.text = error.localizedDescription
-      case .success(let folders):
-        self.folders = folders
-        self.rebuild()
+        self.loadError = error.localizedDescription
       }
+      self.rebuild()
     }
   }
 
   private func rebuild() {
     body.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    status.isHidden = true
     if folders.isEmpty {
-      let label = UILabel()
-      label.text = "还没有收藏夹，新建一个吧"
-      label.font = UIFont.systemFont(ofSize: 13, weight: .regular)
-      label.textColor = NativeTheme.tertiary
-      label.textAlignment = .center
-      label.heightAnchor.constraint(equalToConstant: 56).isActive = true
-      body.addArrangedSubview(label)
+      status.text = loading ? "正在加载收藏夹…" : (loadError ?? "还没有收藏夹")
+      status.textColor = loadError == nil ? NativeTheme.tertiary : NativeTheme.secondary
+      body.addArrangedSubview(status)
     } else {
       for folder in folders {
         body.addArrangedSubview(folderRow(folder))
       }
     }
-    body.addArrangedSubview(separator())
     body.addArrangedSubview(newFolderRow())
+    view.setNeedsLayout()
   }
 
-  private func folderRow(_ folder: FavoriteFolder) -> UIView {
-    let row = UIButton(type: .custom)
-    row.heightAnchor.constraint(equalToConstant: 52).isActive = true
-    let title = UILabel()
-    title.text = folder.title
-    title.font = UIFont.systemFont(ofSize: 14, weight: .medium)
-    title.textColor = NativeTheme.foreground
-    title.isUserInteractionEnabled = false
-    row.addSubview(title)
-    title.translatesAutoresizingMaskIntoConstraints = false
-    let count = UILabel()
-    count.text = "\(folder.count) 个内容"
-    count.font = UIFont.systemFont(ofSize: 11.5, weight: .regular)
-    count.textColor = NativeTheme.tertiary
-    count.isUserInteractionEnabled = false
-    row.addSubview(count)
-    count.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      title.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-      title.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-      title.trailingAnchor.constraint(lessThanOrEqualTo: count.leadingAnchor, constant: -10),
-      count.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-      count.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-    ])
-    row.addAction(UIAction { [weak self] _ in
-      self?.select(folder)
-    }, for: .touchUpInside)
-    let wrap = UIView()
-    wrap.addSubview(row)
-    row.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      row.leadingAnchor.constraint(equalTo: wrap.leadingAnchor),
-      row.trailingAnchor.constraint(equalTo: wrap.trailingAnchor),
-      row.topAnchor.constraint(equalTo: wrap.topAnchor),
-      row.bottomAnchor.constraint(equalTo: wrap.bottomAnchor),
-    ])
-    let line = separator()
-    let stack = UIStackView(arrangedSubviews: [wrap, line])
-    stack.axis = .vertical
-    stack.spacing = 0
-    return stack
-  }
-
-  private func newFolderRow() -> UIView {
-    let row = UIButton(type: .custom)
-    row.heightAnchor.constraint(equalToConstant: 52).isActive = true
-    let icon = UIImageView(image: UIImage(
-      systemName: "plus",
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
-    icon.tintColor = NativeTheme.navBlue
-    icon.isUserInteractionEnabled = false
-    row.addSubview(icon)
-    icon.translatesAutoresizingMaskIntoConstraints = false
-    let label = UILabel()
-    label.text = "新建收藏夹"
-    label.font = UIFont.systemFont(ofSize: 14, weight: .medium)
-    label.textColor = NativeTheme.navBlue
-    label.isUserInteractionEnabled = false
-    row.addSubview(label)
-    label.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      icon.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-      icon.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-      icon.widthAnchor.constraint(equalToConstant: 18),
-      label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-      label.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-    ])
-    row.addAction(UIAction { [weak self] _ in
-      self?.showCreate()
+  private func folderRow(_ folder: FavoriteFolder) -> FavoriteFolderRowButton {
+    let row = FavoriteFolderRowButton(folder: folder)
+    row.addAction(UIAction { [weak self, weak row] _ in
+      guard let self = self, let row = row else { return }
+      self.toggle(row.folder, row: row)
     }, for: .touchUpInside)
     return row
   }
 
-  private func separator() -> UIView {
-    let line = UIView()
-    line.backgroundColor = NativeTheme.hairline
-    line.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
-    return line
-  }
-
-  private func showCreate() {
-    createWrap.isHidden = false
-    createHeight?.constant = 68
-    nameField.becomeFirstResponder()
-    UIView.animate(withDuration: 0.18) {
-      self.view.layoutIfNeeded()
-    }
-  }
-
-  private func select(_ folder: FavoriteFolder) {
-    onSelect?(folder)
-    closeTapped()
-  }
-
-  @objc private func createTapped() {
-    guard !creating else { return }
-    let name = nameField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    guard !name.isEmpty else {
-      nameField.becomeFirstResponder()
-      return
-    }
-    creating = true
-    createButton.isEnabled = false
-    BiliAPI.shared.createFavoriteFolder(title: name) { [weak self] result in
+  private func toggle(_ folder: FavoriteFolder, row: FavoriteFolderRowButton) {
+    guard !busy.contains(folder.id), let onToggle = onToggle else { return }
+    let next = !folder.faved
+    busy.insert(folder.id)
+    row.setBusy(true)
+    onToggle(folder, next) { [weak self, weak row] ok in
       guard let self = self else { return }
-      self.creating = false
-      self.createButton.isEnabled = true
-      switch result {
-      case .failure(let error):
-        self.status.text = error.localizedDescription
-        self.status.isHidden = false
-      case .success(let folder):
-        self.nameField.text = ""
-        self.folders.append(folder)
-        self.rebuild()
-        self.select(folder)
+      self.busy.remove(folder.id)
+      row?.setBusy(false)
+      guard ok, var current = row?.folder else { return }
+      current.faved = next
+      current.count = max(0, current.count + (next ? 1 : -1))
+      row?.apply(current)
+      if let index = self.folders.firstIndex(where: { $0.id == current.id }) {
+        self.folders[index] = current
       }
     }
   }
 
+  private func newFolderRow() -> UIView {
+    let row = UIButton(type: .custom)
+    row.heightAnchor.constraint(equalToConstant: 56).isActive = true
+    row.setTitle("新建收藏夹", for: .normal)
+    row.setTitleColor(NativeTheme.navBlue, for: .normal)
+    row.titleLabel?.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+    row.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.05)
+    row.layer.cornerRadius = 6
+    row.layer.cornerCurve = .continuous
+    row.addAction(UIAction { [weak self] _ in
+      self?.showCreateAlert()
+    }, for: .touchUpInside)
+    return row
+  }
+
+  // MARK: - Create folder alert
+
+  private func setupCreateAlert() {
+    alertScrim.backgroundColor = UIColor.black.withAlphaComponent(0.28)
+    alertScrim.alpha = 0
+    alertScrim.isHidden = true
+    alertScrim.addGestureRecognizer(UITapGestureRecognizer(
+      target: self, action: #selector(cancelCreate)))
+    view.addSubview(alertScrim)
+    alertScrim.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      alertScrim.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      alertScrim.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      alertScrim.topAnchor.constraint(equalTo: view.topAnchor),
+      alertScrim.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+    ])
+
+    alertCard.backgroundColor = NativeTheme.background
+    alertCard.layer.cornerRadius = 12
+    alertCard.layer.cornerCurve = .continuous
+    alertCard.layer.borderWidth = 0.5
+    alertCard.layer.borderColor = NativeTheme.hairline.cgColor
+    alertCard.layer.shadowColor = UIColor.black.cgColor
+    alertCard.layer.shadowOpacity = 0.18
+    alertCard.layer.shadowRadius = 22
+    alertCard.layer.shadowOffset = CGSize(width: 0, height: 8)
+    alertCard.alpha = 0
+    alertCard.isHidden = true
+    view.addSubview(alertCard)
+    alertCard.translatesAutoresizingMaskIntoConstraints = false
+
+    let content = UIStackView()
+    content.axis = .vertical
+    content.spacing = 12
+    content.alignment = .fill
+    content.isLayoutMarginsRelativeArrangement = true
+    content.layoutMargins = UIEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
+    alertCard.addSubview(content)
+    content.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: alertCard.leadingAnchor),
+      content.trailingAnchor.constraint(equalTo: alertCard.trailingAnchor),
+      content.topAnchor.constraint(equalTo: alertCard.topAnchor),
+      content.bottomAnchor.constraint(equalTo: alertCard.bottomAnchor),
+    ])
+
+    alertTitle.text = "新建收藏夹"
+    alertTitle.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+    alertTitle.textColor = NativeTheme.foreground
+    alertTitle.textAlignment = .center
+    content.addArrangedSubview(alertTitle)
+
+    nameField.placeholder = "收藏夹名称"
+    nameField.font = UIFont.systemFont(ofSize: 14, weight: .regular)
+    nameField.textColor = NativeTheme.foreground
+    nameField.backgroundColor = NativeTheme.surface
+    nameField.layer.cornerRadius = 8
+    nameField.layer.cornerCurve = .continuous
+    nameField.layer.borderWidth = 0.5
+    nameField.layer.borderColor = NativeTheme.hairline.cgColor
+    nameField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
+    nameField.leftViewMode = .always
+    nameField.returnKeyType = .done
+    nameField.addTarget(self, action: #selector(nameChanged), for: .editingChanged)
+    nameField.heightAnchor.constraint(equalToConstant: 42).isActive = true
+    content.addArrangedSubview(nameField)
+
+    alertError.font = UIFont.systemFont(ofSize: 11, weight: .regular)
+    alertError.textColor = .systemRed
+    alertError.numberOfLines = 0
+    alertError.isHidden = true
+    content.addArrangedSubview(alertError)
+
+    let buttons = UIStackView()
+    buttons.axis = .horizontal
+    buttons.spacing = 8
+    buttons.distribution = .fillEqually
+    content.addArrangedSubview(buttons)
+
+    cancelButton.setTitle("取消", for: .normal)
+    cancelButton.setTitleColor(NativeTheme.foreground, for: .normal)
+    cancelButton.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+    cancelButton.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.05)
+    cancelButton.layer.cornerRadius = 6
+    cancelButton.layer.cornerCurve = .continuous
+    cancelButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
+    cancelButton.addTarget(self, action: #selector(cancelCreate), for: .touchUpInside)
+    buttons.addArrangedSubview(cancelButton)
+
+    createButton.setTitle("创建", for: .normal)
+    createButton.setTitleColor(NativeTheme.navBlue, for: .normal)
+    createButton.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+    createButton.backgroundColor = NativeTheme.navSoft
+    createButton.layer.cornerRadius = 6
+    createButton.layer.cornerCurve = .continuous
+    createButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
+    createButton.addTarget(self, action: #selector(createTapped), for: .touchUpInside)
+    buttons.addArrangedSubview(createButton)
+
+    let width = alertCard.widthAnchor.constraint(equalToConstant: 300)
+    width.priority = UILayoutPriority(750)
+    NSLayoutConstraint.activate([
+      alertCard.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      alertCard.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor,
+                                         constant: 24),
+      alertCard.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor,
+                                          constant: -24),
+      width,
+    ])
+    alertCenterY = alertCard.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+    alertCenterY?.isActive = true
+    updateCreateEnabled()
+  }
+
+  private func showCreateAlert() {
+    alertError.isHidden = true
+    nameField.text = ""
+    updateCreateEnabled()
+    alertScrim.isHidden = false
+    alertCard.isHidden = false
+    alertScrim.alpha = 0
+    alertCard.alpha = 0
+    alertCard.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
+    UIView.animate(withDuration: 0.2, delay: 0,
+                   options: [.curveEaseOut]) {
+      self.alertScrim.alpha = 1
+      self.alertCard.alpha = 1
+      self.alertCard.transform = .identity
+    }
+    nameField.becomeFirstResponder()
+  }
+
+  @objc private func cancelCreate() {
+    nameField.resignFirstResponder()
+    UIView.animate(withDuration: 0.16, delay: 0,
+                   options: [.curveEaseIn]) {
+      self.alertScrim.alpha = 0
+      self.alertCard.alpha = 0
+      self.alertCard.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
+    } completion: { _ in
+      self.alertScrim.isHidden = true
+      self.alertCard.isHidden = true
+    }
+  }
+
+  @objc private func nameChanged() {
+    updateCreateEnabled()
+  }
+
+  private func updateCreateEnabled() {
+    let name = nameField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    createButton.isEnabled = !creating && !name.isEmpty
+    createButton.alpha = createButton.isEnabled ? 1 : 0.45
+  }
+
+  @objc private func createTapped() {
+    let name = nameField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    guard !name.isEmpty else {
+      alertError.text = "请输入收藏夹名称"
+      alertError.isHidden = false
+      return
+    }
+    guard !creating else { return }
+    creating = true
+    alertError.isHidden = true
+    updateCreateEnabled()
+    createButton.setTitle("创建中…", for: .normal)
+    BiliAPI.shared.createFavoriteFolder(title: name) { [weak self] result in
+      guard let self = self else { return }
+      self.creating = false
+      self.createButton.setTitle("创建", for: .normal)
+      self.updateCreateEnabled()
+      switch result {
+      case .failure(let error):
+        self.alertError.text = error.localizedDescription
+        self.alertError.isHidden = false
+      case .success(let folder):
+        self.cancelCreate()
+        var created = folder
+        created.faved = false
+        self.folders.append(created)
+        self.rebuild()
+        self.activate(created)
+      }
+    }
+  }
+
+  private func activate(_ folder: FavoriteFolder) {
+    guard let onToggle = onToggle else { return }
+    onToggle(folder, true) { [weak self] ok in
+      guard let self = self, ok else { return }
+      if let index = self.folders.firstIndex(where: { $0.id == folder.id }) {
+        self.folders[index].faved = true
+        self.folders[index].count = max(1, self.folders[index].count + 1)
+      }
+      self.rebuild()
+    }
+  }
+
+  // MARK: - Keyboard
+
+  @objc private func keyboardChanged(_ note: Notification) {
+    guard alertCard.isHidden == false,
+          let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+    else { return }
+    let overlap = max(0, view.bounds.maxY - frame.minY)
+    alertCenterY?.constant = overlap > 0 ? -(overlap / 2) : 0
+    UIView.animate(withDuration: 0.24) {
+      self.view.layoutIfNeeded()
+    }
+  }
+
+  // MARK: - Close
+
+  func scrollViewWillEndDragging(_ scrollView: UIScrollView,
+                                 withVelocity velocity: CGPoint,
+                                 targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+    guard scrollView === scroll, alertCard.isHidden else { return }
+    let pull = max(0, -scrollView.contentOffset.y)
+    if pull > 80 || (pull > 10 && velocity.y > 0.5) {
+      closeTapped()
+    }
+  }
+
+  func scrollViewDidEndDragging(_ scrollView: UIScrollView,
+                                willDecelerate decelerate: Bool) {
+    guard scrollView === scroll, alertCard.isHidden, !decelerate else { return }
+    if max(0, -scrollView.contentOffset.y) > 60 {
+      closeTapped()
+    }
+  }
+
   @objc private func closeTapped() {
+    if !alertCard.isHidden {
+      cancelCreate()
+      return
+    }
     onClose?()
     guard let pan = closePan else {
       dismiss(animated: true)
@@ -371,6 +488,7 @@ final class FavoriteFolderSheetViewController: UIViewController,
   }
 
   @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+    guard alertCard.isHidden else { return }
     let translation = max(0, gesture.translation(in: view).y)
     switch gesture.state {
     case .changed:
@@ -394,6 +512,89 @@ final class FavoriteFolderSheetViewController: UIViewController,
     guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
           pan === closePan else { return true }
     let velocity = pan.velocity(in: view)
-    return velocity.y > abs(velocity.x)
+    return velocity.y > 0 && abs(velocity.y) > abs(velocity.x)
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                         shouldReceive touch: UITouch) -> Bool {
+    if gestureRecognizer === closePan,
+       touch.view?.isDescendant(of: scroll) == true {
+      return false
+    }
+    return true
+  }
+}
+
+private final class FavoriteFolderRowButton: UIButton {
+  var folder: FavoriteFolder
+  private let nameLabel = UILabel()
+  private let countLabel = UILabel()
+  private let check = UIImageView()
+
+  init(folder: FavoriteFolder) {
+    self.folder = folder
+    super.init(frame: .zero)
+    layer.cornerRadius = 6
+    layer.cornerCurve = .continuous
+    heightAnchor.constraint(equalToConstant: 64).isActive = true
+
+    nameLabel.font = UIFont.systemFont(ofSize: 15, weight: .medium)
+    nameLabel.numberOfLines = 1
+    nameLabel.isUserInteractionEnabled = false
+    addSubview(nameLabel)
+    nameLabel.translatesAutoresizingMaskIntoConstraints = false
+
+    countLabel.font = UIFont.systemFont(ofSize: 11, weight: .regular)
+    countLabel.textColor = NativeTheme.tertiary
+    countLabel.numberOfLines = 1
+    countLabel.isUserInteractionEnabled = false
+    addSubview(countLabel)
+    countLabel.translatesAutoresizingMaskIntoConstraints = false
+
+    check.contentMode = .scaleAspectFit
+    check.isUserInteractionEnabled = false
+    addSubview(check)
+    check.translatesAutoresizingMaskIntoConstraints = false
+
+    NSLayoutConstraint.activate([
+      nameLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+      nameLabel.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+      nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: check.leadingAnchor,
+                                          constant: -8),
+      countLabel.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
+      countLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 3),
+      countLabel.trailingAnchor.constraint(lessThanOrEqualTo: check.leadingAnchor,
+                                           constant: -8),
+      check.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+      check.centerYAnchor.constraint(equalTo: centerYAnchor),
+      check.widthAnchor.constraint(equalToConstant: 22),
+      check.heightAnchor.constraint(equalToConstant: 22),
+    ])
+    apply(folder)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  func apply(_ value: FavoriteFolder) {
+    folder = value
+    nameLabel.text = value.title
+    nameLabel.textColor = value.faved ? NativeTheme.navBlue : NativeTheme.foreground
+    countLabel.text = "\(value.count) 个内容"
+    backgroundColor = value.faved
+      ? NativeTheme.navSoft
+      : NativeTheme.foreground.withAlphaComponent(0.05)
+    let config = UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold)
+    check.image = UIImage(systemName: value.faved ? "checkmark.circle.fill" : "circle",
+                          withConfiguration: config)
+    check.tintColor = value.faved ? NativeTheme.navBlue : NativeTheme.tertiary
+    accessibilityLabel = value.title
+    accessibilityValue = value.faved ? "已收藏" : "未收藏"
+  }
+
+  func setBusy(_ value: Bool) {
+    isEnabled = !value
+    alpha = value ? 0.55 : 1
   }
 }

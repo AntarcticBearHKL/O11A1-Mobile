@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -38,7 +39,8 @@ import java.util.concurrent.Executors;
  * hero card, metadata, stacked owner deck, pastel action row, playback
  * settings, description, and the “UP最新视频” / “UP最赞视频” pools.
  */
-final class PlayerDetailView extends FrameLayout implements FollowStore.Listener {
+final class PlayerDetailView extends FrameLayout implements FollowStore.Listener,
+    FavoriteFolderDrawer.Host {
     interface Listener {
         void onOpenProfile(long mid);
         void onOpenVideo(VideoItem item);
@@ -61,6 +63,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     private final TextView coinValue;
     private final TextView favValue;
     private final TextView shareLabel;
+    private final TextView coinMine;
     private final ImageView likeIcon;
     private final ImageView coinIcon;
     private final ImageView favIcon;
@@ -88,6 +91,11 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     private boolean likeOn = false;
     private boolean favOn = false;
     private boolean coinOn = false;
+    private int userCoins = 0;
+    private boolean likeRequesting = false;
+    private boolean coinRequesting = false;
+    private final List<FavoriteFolder> favoriteFolders = new ArrayList<>();
+    private FavoriteFolderDrawer favoriteDrawer;
     private long likeCount = 0;
     private long favCount = 0;
     private long coinCount = 0;
@@ -232,6 +240,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         coinValue = new TextView(context);
         favValue = new TextView(context);
         shareLabel = new TextView(context);
+        coinMine = new TextView(context);
         values[0] = likeValue;
         values[1] = coinValue;
         values[2] = favValue;
@@ -273,6 +282,18 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             valueParams.topMargin = NativeTheme.dp(context, 4);
             group.addView(values[i], valueParams);
+            if (i == 1) {
+                coinMine.setText("已投0");
+                coinMine.setTextColor(0xFFE6A53C);
+                coinMine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+                coinMine.setTypeface(Typeface.DEFAULT_BOLD);
+                coinMine.setGravity(Gravity.CENTER);
+                coinMine.setVisibility(View.GONE);
+                LinearLayout.LayoutParams mineParams = new LinearLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+                mineParams.topMargin = NativeTheme.dp(context, 1);
+                group.addView(coinMine, mineParams);
+            }
             actions.addView(group, new LinearLayout.LayoutParams(0,
                 LayoutParams.WRAP_CONTENT, 1f));
         }
@@ -490,11 +511,35 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
             likeCount = stat.optLong("like", 0);
             favCount = stat.optLong("favorite", 0);
             coinCount = stat.optLong("coin", 0);
-            likeOn = value.optBoolean("liked", false);
-            favOn = value.optBoolean("faved", false);
-            coinOn = value.optInt("coined", 0) > 0;
             updateActions();
         }
+        likeOn = value.optBoolean("liked", false);
+        favOn = value.optBoolean("faved", false);
+        userCoins = Math.max(0, Math.min(2, value.optInt("coined", 0)));
+        coinOn = userCoins > 0;
+        favoriteFolders.clear();
+        JSONArray folderRows = value.optJSONArray("favoriteFolders");
+        if (folderRows != null) {
+            for (int i = 0; i < folderRows.length(); i += 1) {
+                JSONObject folder = folderRows.optJSONObject(i);
+                if (folder == null) continue;
+                FavoriteFolder entry = new FavoriteFolder();
+                entry.id = folder.optLong("id", 0);
+                entry.title = folder.optString("title", "收藏夹");
+                entry.count = folder.optInt("count", 0);
+                entry.faved = folder.optBoolean("faved", false);
+                if (entry.id > 0) favoriteFolders.add(entry);
+            }
+        }
+        if (favoriteFolders.size() > 0) {
+            for (FavoriteFolder folder : favoriteFolders) {
+                if (folder.faved) {
+                    favOn = true;
+                    break;
+                }
+            }
+        }
+        updateActions();
         JSONArray ownerRows = value.optJSONArray("owners");
         List<VideoOwner> parsed = new ArrayList<>();
         if (ownerRows != null) {
@@ -855,12 +900,15 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     }
 
     private void updateActions() {
+        coinOn = userCoins > 0;
         likeValue.setText(NativeTheme.count(likeCount));
         coinValue.setText(NativeTheme.count(coinCount));
         favValue.setText(NativeTheme.count(favCount));
         likeIcon.setColorFilter(likeOn ? 0xFFE9638D : 0xFFF99FB7);
         coinIcon.setColorFilter(coinOn ? 0xFFE6A53C : 0xFFFACD72);
         favIcon.setColorFilter(favOn ? 0xFFE87F4F : 0xFFFAB080);
+        coinMine.setText("已投" + userCoins);
+        coinMine.setVisibility(userCoins > 0 ? View.VISIBLE : View.GONE);
     }
 
     private void toggleFollow(VideoOwner owner, boolean next) {
@@ -880,47 +928,242 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     }
 
     private void toggleLike() {
+        if (likeRequesting) return;
+        final long aid = detailAid > 0 ? detailAid : item.aid;
+        if (aid <= 0) return;
         final boolean next = !likeOn;
+        likeRequesting = true;
         pool.execute(() -> {
-            JSONObject value = extras.like(detailAid, next);
+            JSONObject value = extras.like(aid, next);
             main.post(() -> {
+                likeRequesting = false;
                 if (destroyed) return;
                 if (value != null && value.optBoolean("ok", false)) {
                     likeOn = next;
                     likeCount = Math.max(0, likeCount + (next ? 1 : -1));
                     updateActions();
+                    animateLike(next);
                 }
             });
         });
     }
 
     private void addCoin() {
+        if (coinRequesting) return;
+        final long aid = detailAid > 0 ? detailAid : item.aid;
+        if (aid <= 0) return;
+        if (userCoins >= 2) {
+            Toast.makeText(context, "最多投 2 个币", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        coinRequesting = true;
+        final boolean likeAlso = !likeOn;
         pool.execute(() -> {
-            JSONObject value = extras.coin(detailAid, 1, true);
+            JSONObject value = extras.coin(aid, 1, likeAlso);
             main.post(() -> {
+                coinRequesting = false;
                 if (destroyed) return;
-                if (value != null && value.optBoolean("ok", false)) {
-                    if (!coinOn) coinCount += 1;
-                    coinOn = true;
-                    updateActions();
+                if (value == null || !value.optBoolean("ok", false)) {
+                    Toast.makeText(context, value == null ? "投币失败"
+                        : value.optString("error", "投币失败"), Toast.LENGTH_SHORT).show();
+                    return;
                 }
+                boolean wasLiked = likeOn;
+                userCoins = Math.min(2, userCoins + 1);
+                coinCount += 1;
+                boolean apiLiked = value.optBoolean("liked", false);
+                if (!likeOn && (likeAlso || apiLiked)) {
+                    likeOn = true;
+                    likeCount += 1;
+                }
+                updateActions();
+                playCoinAnimation(userCoins == 2 ? 2 : 1);
+                if (!wasLiked) animateLike(true);
             });
         });
     }
 
     private void toggleFavorite() {
-        final boolean next = !favOn;
+        final long aid = detailAid > 0 ? detailAid : item.aid;
+        if (aid <= 0) return;
+        if (favoriteDrawer != null && favoriteDrawer.isShowing()) return;
+        favoriteDrawer = new FavoriteFolderDrawer(context, this, favoriteFolders);
+        favoriteDrawer.show();
+    }
+
+    private void animateLike(boolean on) {
+        likeIcon.animate().cancel();
+        likeIcon.setScaleX(on ? 0.7f : 1.18f);
+        likeIcon.setScaleY(on ? 0.7f : 1.18f);
+        likeIcon.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(on ? 280 : 180)
+            .setInterpolator(new android.view.animation.OvershootInterpolator(3f))
+            .start();
+    }
+
+    private void playCoinAnimation(int count) {
+        int[] icon = new int[2];
+        int[] root = new int[2];
+        coinIcon.getLocationInWindow(icon);
+        getLocationInWindow(root);
+        float startX = icon[0] - root[0];
+        float startY = icon[1] - root[1];
+        int total = Math.max(1, count);
+        for (int i = 0; i < total; i += 1) {
+            ImageView coin = new ImageView(context);
+            coin.setImageResource(R.drawable.ic_coin);
+            coin.setColorFilter(0xFFE6A53C);
+            coin.setAlpha(1f);
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                NativeTheme.dp(context, 18), NativeTheme.dp(context, 18));
+            int drift = total > 1 ? (i == 0 ? -NativeTheme.dp(context, 9)
+                : NativeTheme.dp(context, 9)) : 0;
+            params.leftMargin = Math.round(startX) + drift;
+            params.topMargin = Math.round(startY);
+            addView(coin, params);
+            coin.animate()
+                .translationY(-NativeTheme.dp(context, 60))
+                .translationX(drift * 0.7f)
+                .rotation(150f)
+                .scaleX(0.5f)
+                .scaleY(0.5f)
+                .alpha(0f)
+                .setStartDelay(i * 70L)
+                .setDuration(620)
+                .withEndAction(() -> removeView(coin))
+                .start();
+        }
+        TextView plus = new TextView(context);
+        plus.setText("+1");
+        plus.setTextColor(0xFFE6A53C);
+        plus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        plus.setTypeface(Typeface.DEFAULT_BOLD);
+        plus.measure(0, 0);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        params.leftMargin = Math.round(startX) - plus.getMeasuredWidth() / 2;
+        params.topMargin = Math.round(startY) - NativeTheme.dp(context, 18);
+        addView(plus, params);
+        plus.animate()
+            .translationY(-NativeTheme.dp(context, 34))
+            .alpha(0f)
+            .setDuration(600)
+            .withEndAction(() -> removeView(plus))
+            .start();
+    }
+
+    @Override public void loadFolders(FavoriteFolderDrawer.LoadCallback done) {
+        final long aid = detailAid > 0 ? detailAid : item.aid;
         pool.execute(() -> {
-            JSONObject value = extras.favorite(detailAid, next);
+            JSONObject value = extras.favoriteFolders(aid);
             main.post(() -> {
-                if (destroyed) return;
-                if (value != null && value.optBoolean("ok", false)) {
-                    favOn = next;
-                    favCount = Math.max(0, favCount + (next ? 1 : -1));
-                    updateActions();
+                if (destroyed) {
+                    done.done(null, "页面已关闭");
+                    return;
                 }
+                if (value == null || !value.optBoolean("ok", false)) {
+                    done.done(null, value == null ? "收藏夹加载失败"
+                        : value.optString("error", "收藏夹加载失败"));
+                    return;
+                }
+                List<FavoriteFolder> list = parseFolders(value.optJSONArray("folders"));
+                boolean wasFaved = favOn;
+                favoriteFolders.clear();
+                favoriteFolders.addAll(list);
+                favOn = anyFaved();
+                if (favOn != wasFaved) {
+                    favCount = Math.max(0, favCount + (favOn ? 1 : -1));
+                }
+                updateActions();
+                done.done(list, null);
             });
         });
+    }
+
+    @Override public void toggleFolder(FavoriteFolder folder, boolean on,
+                                       FavoriteFolderDrawer.ToggleCallback done) {
+        final long aid = detailAid > 0 ? detailAid : item.aid;
+        if (aid <= 0 || folder == null || folder.id <= 0) {
+            done.done(false);
+            return;
+        }
+        pool.execute(() -> {
+            JSONObject value = extras.favorite(aid, folder.id, on);
+            main.post(() -> {
+                if (destroyed) {
+                    done.done(false);
+                    return;
+                }
+                if (value == null || !value.optBoolean("ok", false)) {
+                    done.done(false);
+                    return;
+                }
+                folder.faved = on;
+                ensureFolder(folder);
+                boolean wasFaved = favOn;
+                favOn = anyFaved();
+                if (favOn != wasFaved) {
+                    favCount = Math.max(0, favCount + (favOn ? 1 : -1));
+                }
+                updateActions();
+                done.done(true);
+            });
+        });
+    }
+
+    @Override public void createFolder(String name, FavoriteFolderDrawer.CreateCallback done) {
+        pool.execute(() -> {
+            JSONObject value = extras.createFavoriteFolder(name);
+            main.post(() -> {
+                if (destroyed) {
+                    done.done(null, "页面已关闭");
+                    return;
+                }
+                if (value == null || !value.optBoolean("ok", false)) {
+                    done.done(null, value == null ? "新建收藏夹失败"
+                        : value.optString("error", "新建收藏夹失败"));
+                    return;
+                }
+                FavoriteFolder folder = new FavoriteFolder();
+                folder.id = value.optLong("id", 0);
+                folder.title = value.optString("title", name);
+                folder.count = value.optInt("count", 0);
+                folder.faved = false;
+                done.done(folder, null);
+            });
+        });
+    }
+
+    private List<FavoriteFolder> parseFolders(JSONArray rows) {
+        List<FavoriteFolder> result = new ArrayList<>();
+        if (rows == null) return result;
+        for (int i = 0; i < rows.length(); i += 1) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            FavoriteFolder folder = new FavoriteFolder();
+            folder.id = row.optLong("id", 0);
+            folder.title = row.optString("title", "收藏夹");
+            folder.count = row.optInt("count", 0);
+            folder.faved = row.optBoolean("faved", false);
+            if (folder.id > 0) result.add(folder);
+        }
+        return result;
+    }
+
+    private boolean anyFaved() {
+        for (FavoriteFolder folder : favoriteFolders) {
+            if (folder.faved) return true;
+        }
+        return false;
+    }
+
+    private void ensureFolder(FavoriteFolder folder) {
+        for (FavoriteFolder existing : favoriteFolders) {
+            if (existing.id == folder.id) return;
+        }
+        favoriteFolders.add(folder);
     }
 
     private void share() {
@@ -960,6 +1203,10 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         destroyed = true;
         FollowStore.removeListener(this);
         ownerDeck.destroy();
+        if (favoriteDrawer != null) {
+            favoriteDrawer.dismiss();
+            favoriteDrawer = null;
+        }
         pool.shutdownNow();
         main.removeCallbacksAndMessages(null);
     }

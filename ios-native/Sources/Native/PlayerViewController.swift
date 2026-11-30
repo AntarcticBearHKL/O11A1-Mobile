@@ -2880,6 +2880,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     BiliAPI.shared.like(aid: item.aid, on: true) { [weak self] ok in
       guard let self = self else { return }
       self.likeButton.tintColor = ok ? NativeTheme.accent : .white
+      if ok {
+        BiliAPI.shared.invalidateVideoInfo(aid: self.item.aid, bvid: self.item.bvid)
+      }
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
   }
@@ -2887,6 +2890,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   @objc private func coin() {
     BiliAPI.shared.coin(aid: item.aid) { [weak self] ok in
       self?.coinButton.tintColor = ok ? NativeTheme.warmOrange : .white
+      if ok {
+        BiliAPI.shared.invalidateVideoInfo(aid: self?.item.aid ?? 0,
+                                           bvid: self?.item.bvid ?? "")
+      }
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
   }
@@ -2894,6 +2901,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   @objc private func favorite() {
     BiliAPI.shared.favorite(aid: item.aid, on: true) { [weak self] ok in
       self?.favButton.tintColor = ok ? NativeTheme.warmOrange : .white
+      if ok {
+        BiliAPI.shared.invalidateVideoInfo(aid: self?.item.aid ?? 0,
+                                           bvid: self?.item.bvid ?? "")
+      }
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
   }

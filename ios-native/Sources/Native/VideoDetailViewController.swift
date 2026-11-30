@@ -57,13 +57,16 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   private let favoriteIcon = UIImageView()
   private let shareIcon = UIImageView()
   private let shareTitle = UILabel()
+  private let coinMineLabel = UILabel()
   private var likeCount: Int64 = 0
   private var favoriteCount: Int64 = 0
   private var coinCount: Int64 = 0
   private var liked = false
   private var faved = false
-  private var coined = false
-  private var favoriteFolderId: Int64 = 0
+  private var userCoins = 0
+  private var favoriteFolders: [FavoriteFolder] = []
+  private var likeRequesting = false
+  private var coinRequesting = false
   private var detailAid: Int64 = 0
   private var detailBvid = ""
   private let descLabel = UILabel()
@@ -107,8 +110,6 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .clear
-    favoriteFolderId = Int64(
-      UserDefaults.standard.integer(forKey: "o11a1.favoriteFolderId"))
 
     card.backgroundColor = NativeTheme.surface
     card.layer.cornerRadius = embedded ? 0 : NativeTheme.cornerRadius
@@ -310,12 +311,17 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       value.textAlignment = .center
       value.text = "0"
     }
+    coinMineLabel.font = UIFont.systemFont(ofSize: 8.5, weight: .semibold)
+    coinMineLabel.textColor = NativeTheme.coinPastelActive
+    coinMineLabel.textAlignment = .center
+    coinMineLabel.text = ""
+    coinMineLabel.isHidden = true
     actions.addArrangedSubview(makeActionGroup(
       icon: likeIcon, symbol: "hand.thumbsup", title: nil,
       count: likeValue, action: #selector(likeTapped)))
     actions.addArrangedSubview(makeActionGroup(
       icon: coinIcon, symbol: "bitcoinsign.circle", title: nil,
-      count: coinValue, action: #selector(coinTapped)))
+      count: coinValue, subcount: coinMineLabel, action: #selector(coinTapped)))
     actions.addArrangedSubview(makeActionGroup(
       icon: favoriteIcon, symbol: "star", title: nil,
       count: favoriteValue, action: #selector(favoriteTapped)))
@@ -905,7 +911,8 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   }
 
   private func makeActionGroup(icon: UIImageView, symbol: String, title: UILabel?,
-                               count: UILabel?, action: Selector) -> UIView {
+                               count: UILabel?, subcount: UILabel? = nil,
+                               action: Selector) -> UIView {
     let container = UIView()
     icon.image = UIImage(systemName: symbol, withConfiguration:
       UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold))
@@ -925,6 +932,9 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     }
     if let count = count {
       column.addArrangedSubview(count)
+    }
+    if let subcount = subcount {
+      column.addArrangedSubview(subcount)
     }
     container.addSubview(column)
     column.translatesAutoresizingMaskIntoConstraints = false
@@ -956,9 +966,10 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     likeIcon.image = UIImage(systemName: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
                              withConfiguration: config)
     likeIcon.tintColor = liked ? NativeTheme.likePastelActive : NativeTheme.likePastel
-    coinIcon.image = UIImage(systemName: coined ? "bitcoinsign.circle.fill" : "bitcoinsign.circle",
-                             withConfiguration: config)
-    coinIcon.tintColor = coined ? NativeTheme.coinPastelActive : NativeTheme.coinPastel
+    coinIcon.image = UIImage(
+      systemName: userCoins > 0 ? "bitcoinsign.circle.fill" : "bitcoinsign.circle",
+      withConfiguration: config)
+    coinIcon.tintColor = userCoins > 0 ? NativeTheme.coinPastelActive : NativeTheme.coinPastel
     favoriteIcon.image = UIImage(systemName: faved ? "star.fill" : "star",
                                  withConfiguration: config)
     favoriteIcon.tintColor = faved
@@ -968,65 +979,193 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     likeValue.text = o11a1Count(likeCount)
     favoriteValue.text = o11a1Count(favoriteCount)
     coinValue.text = o11a1Count(coinCount)
+    coinMineLabel.text = userCoins > 0 ? "已投\(userCoins)" : ""
+    coinMineLabel.isHidden = userCoins <= 0
   }
 
   @objc private func likeTapped() {
     let aid = actionAid
-    guard aid > 0 else { return }
+    guard aid > 0, !likeRequesting else { return }
     let next = !liked
+    likeRequesting = true
     BiliAPI.shared.like(aid: aid, on: next) { [weak self] ok in
-      guard ok, let self = self else { return }
+      guard let self = self else { return }
+      self.likeRequesting = false
+      guard ok else { return }
       self.liked = next
       self.likeCount = max(0, self.likeCount + (next ? 1 : -1))
       self.updateActions()
+      self.animateLike(next)
+      self.invalidateInfoCache()
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
   }
 
   @objc private func coinTapped() {
     let aid = actionAid
-    guard aid > 0 else { return }
-    BiliAPI.shared.coin(aid: aid) { [weak self] ok in
-      guard ok, let self = self else { return }
-      if !self.coined {
-        self.coinCount += 1
+    guard aid > 0, !coinRequesting else { return }
+    guard userCoins < 2 else {
+      UINotificationFeedbackGenerator().notificationOccurred(.warning)
+      let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
+      shake.values = [0, -4, 4, -3, 3, 0]
+      shake.duration = 0.25
+      coinIcon.layer.add(shake, forKey: "coinLimitShake")
+      return
+    }
+    coinRequesting = true
+    BiliAPI.shared.coin(aid: aid, count: 1, likeAlso: !liked) { [weak self] ok in
+      guard let self = self else { return }
+      self.coinRequesting = false
+      guard ok else { return }
+      let wasLiked = self.liked
+      self.userCoins = min(2, self.userCoins + 1)
+      self.coinCount += 1
+      if !self.liked {
+        self.liked = true
+        self.likeCount += 1
       }
-      self.coined = true
       self.updateActions()
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      self.playCoinAnimation(count: self.userCoins == 2 ? 2 : 1, added: 1)
+      if !wasLiked { self.animateLike(true) }
+      self.invalidateInfoCache()
+      UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
   }
 
   @objc private func favoriteTapped() {
     let aid = actionAid
     guard aid > 0 else { return }
-    if faved {
-      BiliAPI.shared.favorite(aid: aid, folderId: favoriteFolderId, on: false) {
-        [weak self] ok in
-        guard ok, let self = self else { return }
-        self.faved = false
-        self.favoriteCount = max(0, self.favoriteCount - 1)
-        self.updateActions()
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-      }
-      return
-    }
     let sheet = FavoriteFolderSheetViewController()
+    sheet.aid = aid
+    sheet.initialFolders = favoriteFolders
     sheet.modalPresentationStyle = .overFullScreen
-    sheet.onSelect = { [weak self] folder in
-      guard let self = self else { return }
-      self.favoriteFolderId = folder.id
-      UserDefaults.standard.set(folder.id, forKey: "o11a1.favoriteFolderId")
-      BiliAPI.shared.favorite(aid: aid, folderId: folder.id, on: true) {
+    sheet.onToggle = { [weak self] folder, on, done in
+      guard let self = self else { done(false); return }
+      BiliAPI.shared.favorite(aid: aid, folderId: folder.id, on: on) {
         [weak self] ok in
-        guard ok, let self = self else { return }
-        self.faved = true
-        self.favoriteCount += 1
-        self.updateActions()
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        guard let self = self else { done(ok); return }
+        if ok {
+          self.applyFolder(folder, faved: on)
+          let wasFaved = self.faved
+          let any = self.favoriteFolders.contains { $0.faved }
+          self.faved = any
+          if any != wasFaved {
+            self.favoriteCount = max(0, self.favoriteCount + (any ? 1 : -1))
+          }
+          self.updateActions()
+          self.invalidateInfoCache()
+          UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+        done(ok)
       }
     }
     present(sheet, animated: false)
+  }
+
+  private func applyFolder(_ folder: FavoriteFolder, faved: Bool) {
+    if let index = favoriteFolders.firstIndex(where: { $0.id == folder.id }) {
+      favoriteFolders[index].faved = faved
+      favoriteFolders[index].count = max(
+        0, favoriteFolders[index].count + (faved ? 1 : -1))
+    } else {
+      var created = folder
+      created.faved = faved
+      if faved { created.count = max(1, created.count) }
+      favoriteFolders.append(created)
+    }
+  }
+
+  private func invalidateInfoCache() {
+    BiliAPI.shared.invalidateVideoInfo(
+      aid: actionAid,
+      bvid: detailBvid.isEmpty ? item.bvid : detailBvid)
+  }
+
+  private func animateLike(_ on: Bool) {
+    likeIcon.layer.removeAllAnimations()
+    let bounce = CASpringAnimation(keyPath: "transform.scale")
+    bounce.fromValue = on ? 0.7 : 1.18
+    bounce.toValue = 1.0
+    bounce.mass = 0.5
+    bounce.stiffness = 320
+    bounce.damping = 12
+    bounce.initialVelocity = 0
+    bounce.duration = bounce.settlingDuration
+    likeIcon.layer.add(bounce, forKey: "likeBounce")
+    if on {
+      let ring = UIView(frame: likeIcon.bounds.insetBy(dx: -3, dy: -3))
+      ring.backgroundColor = .clear
+      ring.isUserInteractionEnabled = false
+      ring.layer.cornerRadius = ring.bounds.width / 2
+      ring.layer.borderWidth = 1.5
+      ring.layer.borderColor = NativeTheme.likePastelActive
+        .withAlphaComponent(0.75).cgColor
+      ring.alpha = 0.9
+      likeIcon.addSubview(ring)
+      UIView.animate(withDuration: 0.5, delay: 0, options: [.curveEaseOut]) {
+        ring.transform = CGAffineTransform(scaleX: 1.9, y: 1.9)
+        ring.alpha = 0
+      } completion: { _ in
+        ring.removeFromSuperview()
+      }
+    } else {
+      let pulse = CABasicAnimation(keyPath: "opacity")
+      pulse.fromValue = 1.0
+      pulse.toValue = 0.35
+      pulse.duration = 0.12
+      pulse.autoreverses = true
+      likeIcon.layer.add(pulse, forKey: "unlikePulse")
+    }
+  }
+
+  private func playCoinAnimation(count: Int, added: Int) {
+    let host = view
+    let start = coinIcon.convert(coinIcon.bounds, to: host)
+    let base = CGPoint(x: start.midX, y: start.midY)
+    let config = UIImage.SymbolConfiguration(pointSize: 17, weight: .bold)
+    let image = UIImage(systemName: "bitcoinsign.circle.fill", withConfiguration: config)
+    let total = max(1, count)
+    for index in 0..<total {
+      let coin = UIImageView(image: image)
+      coin.tintColor = NativeTheme.coinPastelActive
+      coin.contentMode = .scaleAspectFit
+      coin.isUserInteractionEnabled = false
+      coin.frame = CGRect(x: base.x - 11, y: base.y - 11, width: 22, height: 22)
+      host.addSubview(coin)
+      let offset = total > 1 ? CGFloat(index == 0 ? -9 : 9) : 0
+      UIView.animateKeyframes(
+        withDuration: 0.68,
+        delay: Double(index) * 0.07,
+        options: [.calculationModeCubic]) {
+        UIView.addKeyframe(withRelativeStartTime: 0, duration: 0.45) {
+          coin.center = CGPoint(x: base.x + offset, y: base.y - 38)
+          coin.transform = CGAffineTransform(scaleX: 1.2, y: 1.2)
+            .rotated(by: .pi * 0.35)
+        }
+        UIView.addKeyframe(withRelativeStartTime: 0.45, duration: 0.55) {
+          coin.center = CGPoint(x: base.x + offset * 1.7, y: base.y - 70)
+          coin.alpha = 0
+          coin.transform = CGAffineTransform(scaleX: 0.45, y: 0.45)
+            .rotated(by: .pi * 0.9)
+        }
+      } completion: { _ in
+        coin.removeFromSuperview()
+      }
+    }
+    let plus = UILabel()
+    plus.text = "+\(max(1, added))"
+    plus.font = UIFont.systemFont(ofSize: 11, weight: .bold)
+    plus.textColor = NativeTheme.coinPastelActive
+    plus.sizeToFit()
+    plus.center = CGPoint(x: base.x, y: base.y - 18)
+    host.addSubview(plus)
+    UIView.animate(withDuration: 0.6, delay: 0.05,
+                   options: [.curveEaseOut]) {
+      plus.center.y -= 34
+      plus.alpha = 0
+    } completion: { _ in
+      plus.removeFromSuperview()
+    }
   }
 
   @objc private func shareTapped() {
@@ -1095,11 +1234,22 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
         self.likeCount = o11a1Int64(stat["like"])
         self.favoriteCount = o11a1Int64(stat["favorite"])
         self.coinCount = o11a1Int64(stat["coin"])
-        self.liked = o11a1Bool(json["liked"])
-        self.faved = o11a1Bool(json["faved"])
-        self.coined = o11a1Int(json["coined"]) > 0
-        self.updateActions()
       }
+      self.liked = o11a1Bool(json["liked"])
+      self.faved = o11a1Bool(json["faved"])
+      self.userCoins = max(0, min(2, o11a1Int(json["coined"])))
+      if let rows = json["favoriteFolders"] as? [[String: Any]] {
+        self.favoriteFolders = rows.map { row in
+          FavoriteFolder(id: o11a1Int64(row["id"]),
+                         title: o11a1String(row["title"]),
+                         count: o11a1Int(row["count"]),
+                         faved: o11a1Bool(row["faved"]))
+        }
+        if self.favoriteFolders.contains(where: { $0.faved }) {
+          self.faved = true
+        }
+      }
+      self.updateActions()
     }
   }
 

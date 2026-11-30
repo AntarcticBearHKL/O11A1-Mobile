@@ -384,6 +384,11 @@ final class BiliAPI {
     }
   }
 
+  func invalidateVideoInfo(aid: Int64, bvid: String) {
+    if aid > 0 { infoCache.remove("aid:\(aid)") }
+    if !bvid.isEmpty { infoCache.remove("bvid:\(bvid)") }
+  }
+
   func shareText(aid: Int64, bvid: String, title: String,
                  completion: @escaping (String) -> Void) {
     let link: String
@@ -676,8 +681,9 @@ final class BiliAPI {
     }
   }
 
-  func coin(aid: Int64, completion: ((Bool) -> Void)? = nil) {
-    run({ self.client.coin(aid: aid, count: 1, likeAlso: true) }) { result in
+  func coin(aid: Int64, count: Int = 1, likeAlso: Bool = true,
+            completion: ((Bool) -> Void)? = nil) {
+    run({ self.client.coin(aid: aid, count: count, likeAlso: likeAlso) }) { result in
       if case .failure = result { completion?(false) } else { completion?(true) }
     }
   }
@@ -695,8 +701,9 @@ final class BiliAPI {
     }
   }
 
-  func favoriteFolders(completion: @escaping (Result<[FavoriteFolder], Error>) -> Void) {
-    run({ self.client.favoriteFolders() }) { result in
+  func favoriteFolders(aid: Int64 = 0,
+                       completion: @escaping (Result<[FavoriteFolder], Error>) -> Void) {
+    run({ self.client.favoriteFolders(aid: aid) }) { result in
       switch result {
       case .failure(let error): completion(.failure(error))
       case .success(let json):
@@ -704,7 +711,8 @@ final class BiliAPI {
         let folders = rows.map { row -> FavoriteFolder in
           FavoriteFolder(id: o11a1Int64(row["id"]),
                          title: o11a1String(row["title"]),
-                         count: o11a1Int(row["count"]))
+                         count: o11a1Int(row["count"]),
+                         faved: o11a1Bool(row["faved"]))
         }
         completion(.success(folders))
       }

@@ -1108,6 +1108,7 @@ final class BiliExtras {
                 }
             }
             row.put("pages", pageItems);
+            long aid = data.optLong("aid", 0);
             if (cookies.loggedIn()) {
                 try {
                     JSONObject relation = fetch("https://api.bilibili.com/x/web-interface/archive/relation?bvid=" + bvid)
@@ -1120,6 +1121,37 @@ final class BiliExtras {
                         row.put("coined", relation.optInt("coin", 0));
                         row.put("faved", relation.optBoolean("favorite", false));
                         row.put("followed", relation.optBoolean("attention", false));
+                    }
+                } catch (Throwable ignored) {}
+            }
+            if (cookies.loggedIn() && aid > 0) {
+                try {
+                    long folderMid = accountMid();
+                    if (folderMid > 0) {
+                        JSONObject folderJson = fetch(
+                            "https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid="
+                                + folderMid + "&type=2&rid=" + aid);
+                        JSONObject folderData = folderJson.optJSONObject("data");
+                        JSONArray list = folderData == null ? null
+                            : folderData.optJSONArray("list");
+                        JSONArray folders = new JSONArray();
+                        boolean anyFaved = false;
+                        if (list != null) {
+                            for (int i = 0; i < list.length(); i += 1) {
+                                JSONObject folder = list.optJSONObject(i);
+                                if (folder == null) continue;
+                                boolean faved = folder.optInt("fav_state", 0) == 1;
+                                JSONObject item = new JSONObject();
+                                item.put("id", folder.optLong("id", 0));
+                                item.put("title", folder.optString("title", "收藏夹"));
+                                item.put("count", folder.optInt("media_count", 0));
+                                item.put("faved", faved);
+                                folders.put(item);
+                                anyFaved = anyFaved || faved;
+                            }
+                        }
+                        row.put("favoriteFolders", folders);
+                        if (anyFaved) row.put("faved", true);
                     }
                 } catch (Throwable ignored) {}
             }
@@ -1165,7 +1197,7 @@ final class BiliExtras {
         if (!canWrite()) return needLogin("请先登录");
         try {
             JSONObject json = post("https://api.bilibili.com/x/web-interface/archive/like",
-                form("aid", String.valueOf(aid), "like", on ? "1" : "0", "csrf", csrf()));
+                form("aid", String.valueOf(aid), "like", on ? "1" : "2", "csrf", csrf()));
             return writeResult(json, "liked", on);
         } catch (Throwable error) {
             return error(error);
@@ -1179,7 +1211,11 @@ final class BiliExtras {
                 form("aid", String.valueOf(aid), "multiply", String.valueOf(Math.max(1, Math.min(2, count))),
                     "select_like", likeAlso ? "1" : "0", "csrf", csrf()));
             JSONObject out = writeResult(json, "coined", true);
-            if (out.optBoolean("ok")) out.put("count", Math.max(1, Math.min(2, count)));
+            if (out.optBoolean("ok")) {
+                out.put("count", Math.max(1, Math.min(2, count)));
+                JSONObject data = json.optJSONObject("data");
+                out.put("liked", data != null && data.optBoolean("like", false));
+            }
             return out;
         } catch (Throwable error) {
             return error(error);
@@ -1187,9 +1223,13 @@ final class BiliExtras {
     }
 
     JSONObject favorite(long aid, boolean on) {
+        return favorite(aid, 0, on);
+    }
+
+    JSONObject favorite(long aid, long folderId, boolean on) {
         if (!canWrite()) return needLogin("请先登录");
         try {
-            long folder = defaultFolderId();
+            long folder = folderId > 0 ? folderId : defaultFolderId();
             if (folder <= 0) return apiFailure(-1, "没有可用的收藏夹");
             String body = form(
                 "rid", String.valueOf(aid),
@@ -1200,6 +1240,62 @@ final class BiliExtras {
             );
             JSONObject json = post("https://api.bilibili.com/x/v3/fav/resource/deal", body);
             return writeResult(json, "faved", on);
+        } catch (Throwable error) {
+            return error(error);
+        }
+    }
+
+    JSONObject favoriteFolders(long aid) {
+        if (!canWrite()) return needLogin("请先登录");
+        try {
+            long mid = accountMid();
+            if (mid <= 0) return needLogin("请先登录");
+            String url = "https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid="
+                + mid + "&type=2" + (aid > 0 ? "&rid=" + aid : "");
+            JSONObject json = fetch(url);
+            int code = json.optInt("code", -1);
+            if (code != 0) return apiFailure(code, json.optString("message", "收藏夹加载失败"));
+            JSONObject data = json.optJSONObject("data");
+            JSONArray list = data == null ? null : data.optJSONArray("list");
+            JSONArray folders = new JSONArray();
+            if (list != null) {
+                for (int i = 0; i < list.length(); i += 1) {
+                    JSONObject folder = list.optJSONObject(i);
+                    if (folder == null) continue;
+                    JSONObject item = new JSONObject();
+                    item.put("id", folder.optLong("id", 0));
+                    item.put("title", folder.optString("title", "收藏夹"));
+                    item.put("count", folder.optInt("media_count", 0));
+                    item.put("faved", folder.optInt("fav_state", 0) == 1);
+                    folders.put(item);
+                }
+            }
+            JSONObject out = new JSONObject();
+            out.put("ok", true);
+            out.put("folders", folders);
+            return out;
+        } catch (Throwable error) {
+            return error(error);
+        }
+    }
+
+    JSONObject createFavoriteFolder(String title) {
+        if (!canWrite()) return needLogin("请先登录");
+        String name = title == null ? "" : title.trim();
+        if (name.isEmpty()) return apiFailure(-1, "收藏夹名称不能为空");
+        try {
+            JSONObject json = post("https://api.bilibili.com/x/v3/fav/folder/add",
+                form("title", name, "privacy", "0", "csrf", csrf()));
+            int code = json.optInt("code", -1);
+            if (code != 0) return apiFailure(code, json.optString("message", "新建收藏夹失败"));
+            JSONObject data = json.optJSONObject("data");
+            JSONObject out = new JSONObject();
+            out.put("ok", true);
+            out.put("id", data == null ? 0 : data.optLong("id", 0));
+            out.put("title", name);
+            out.put("count", data == null ? 0 : data.optInt("media_count", 0));
+            out.put("faved", false);
+            return out;
         } catch (Throwable error) {
             return error(error);
         }
