@@ -98,7 +98,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     FrictionlessSettings.enabled = sender.isOn
   }
 
-  func numberOfSections(in tableView: UITableView) -> Int { return 5 }
+  func numberOfSections(in tableView: UITableView) -> Int { return 6 }
 
   func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
     switch section {
@@ -106,7 +106,8 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     case 1: return qualities.count + 1
     case 2: return 2
     case 3: return 1
-    case 4: return account.loggedIn ? 2 : 1
+    case 4: return 1
+    case 5: return account.loggedIn ? 2 : 1
     default: return 0
     }
   }
@@ -117,7 +118,8 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     case 1: return "播放"
     case 2: return "播放列表"
     case 3: return "弹幕"
-    case 4: return "账号"
+    case 4: return "侧躺模式"
+    case 5: return "账号"
     default: return nil
     }
   }
@@ -151,6 +153,23 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
       speedCell.tintColor = NativeTheme.accent
       speedCell.selectionStyle = .default
       return speedCell
+    }
+    if indexPath.section == 4, indexPath.row == 0 {
+      let switchCell = tableView.dequeueReusableCell(withIdentifier: "sideLyingSwitchCell")
+        ?? UITableViewCell(style: .subtitle, reuseIdentifier: "sideLyingSwitchCell")
+      switchCell.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.04)
+      switchCell.textLabel?.textColor = NativeTheme.foreground
+      switchCell.detailTextLabel?.textColor = NativeTheme.secondary
+      switchCell.textLabel?.text = "反转横竖屏判定"
+      switchCell.detailTextLabel?.text = "横屏手机按竖屏显示，竖屏手机按横屏显示"
+      switchCell.selectionStyle = .none
+      let toggle = UISwitch()
+      toggle.isOn = SideLyingMode.enabled
+      toggle.onTintColor = NativeTheme.navBlue
+      toggle.addTarget(self, action: #selector(sideLyingSwitchChanged(_:)),
+                       for: .valueChanged)
+      switchCell.accessoryView = toggle
+      return switchCell
     }
     if indexPath.section == 2, indexPath.row == 1 {
       let switchCell = tableView.dequeueReusableCell(withIdentifier: "previewSwitchCell")
@@ -216,7 +235,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
       cell.detailTextLabel?.text = "显示 · 字号 · 速度 · 区域"
       cell.accessoryType = .disclosureIndicator
       cell.tintColor = NativeTheme.accent
-    case 4:
+    case 5:
       if account.loggedIn {
         if indexPath.row == 0 {
           cell.textLabel?.text = account.name.isEmpty ? "已登录" : account.name
@@ -259,7 +278,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
       }
     case 3:
       showDanmakuSettings()
-    case 4:
+    case 5:
       if account.loggedIn && indexPath.row == 1 {
         BiliAPI.shared.logout()
         account = AccountInfo()
@@ -274,6 +293,10 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
 
   @objc private func previewSwitchChanged(_ sender: UISwitch) {
     FeedPreviewSettings.enabled = sender.isOn
+  }
+
+  @objc private func sideLyingSwitchChanged(_ sender: UISwitch) {
+    SideLyingMode.enabled = sender.isOn
   }
 
   private func showLoopSettings() {

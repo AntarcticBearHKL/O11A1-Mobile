@@ -469,6 +469,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             "自动播放预览：" + (NativeTheme.prefs(this).getBoolean("feed_preview", true)
                 ? "开" : "关"),
             "弹幕设置",
+            "侧躺模式：" + (NativeTheme.prefs(this).getBoolean("side_lying", false)
+                ? "开" : "关"),
             loggedIn ? "退出登录" : "扫码登录"
         };
         new AlertDialog.Builder(this)
@@ -502,6 +504,13 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                     } else if (which == 6) {
                         showDanmakuSettings();
                     } else if (which == 7) {
+                        boolean next = !NativeTheme.prefs(this)
+                            .getBoolean("side_lying", false);
+                        NativeTheme.prefs(this).edit()
+                            .putBoolean("side_lying", next).apply();
+                        Toast.makeText(this, next ? "侧躺模式已开启" : "侧躺模式已关闭",
+                            Toast.LENGTH_SHORT).show();
+                    } else if (which == 8) {
                         if (loggedIn) {
                             cookies.clear();
                             FollowStore.clear();

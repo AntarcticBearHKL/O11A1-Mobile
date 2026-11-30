@@ -90,6 +90,22 @@ enum FeedPreviewSettings {
   }
 }
 
+/// Inverts the player's automatic landscape/portrait decision so a phone held
+/// sideways but viewed in portrait stays portrait, and a phone held upright but
+/// viewed sideways turns landscape.
+enum SideLyingMode {
+  static let changed = Notification.Name("o11a1.sideLying.changed")
+  private static let key = "o11a1.sideLying"
+
+  static var enabled: Bool {
+    get { UserDefaults.standard.bool(forKey: key) }
+    set {
+      UserDefaults.standard.set(newValue, forKey: key)
+      NotificationCenter.default.post(name: changed, object: nil)
+    }
+  }
+}
+
 /// Optional constant-speed cruise after a fast upward feed flick.
 enum FrictionlessSettings {
   static let changed = Notification.Name("o11a1.frictionless.changed")

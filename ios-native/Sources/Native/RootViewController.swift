@@ -157,6 +157,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     searchEdge.cancelsTouchesInView = true
     view.addGestureRecognizer(searchEdge)
     homeSearchPan = searchEdge
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(sideLyingModeChanged),
+      name: SideLyingMode.changed, object: nil)
 
     BiliAPI.shared.client.prewarm()
     if BiliAPI.shared.isLoggedIn {
@@ -184,9 +187,19 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     case "player", "player-detail", "player-comments", "player-related",
          "player-landscape", "player-portrait", "player-controls", "player-panel", "player-up",
          "player-danmaku", "player-stage-comments", "player-mini", "player-paused",
-         "player-owner-deck":
+         "player-owner-deck", "player-side-lying":
+      if flow == "player-side-lying" {
+        SideLyingMode.enabled = true
+      }
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
         self?.feed?.openFirstForTest()
+      }
+      if flow == "player-side-lying" {
+        // Simulated device held upright; side-lying mode must ask the
+        // interface to go landscape instead.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak self] in
+          self?.requestPlayerOrientation(for: .portrait)
+        }
       }
     case "feed-scroll", "feed-grid-scroll":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
@@ -634,6 +647,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       UIViewController.attemptRotationToDeviceOrientation()
     }
     beginOrientationTracking()
+    requestPlayerOrientation(for: UIDevice.current.orientation)
     setNeedsStatusBarAppearanceUpdate()
     let flow = ProcessInfo.processInfo.environment["O11A1_TEST_FLOW"] ?? ""
     if flow.hasPrefix("player-") {
@@ -764,22 +778,39 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   }
 
   private func requestPlayerOrientation(for device: UIDeviceOrientation) {
-    guard device.isPortrait || device.isLandscape else { return }
+    guard let mask = playerInterfaceMask(for: device) else { return }
     if #available(iOS 16.0, *) {
-      let mask: UIInterfaceOrientationMask
-      switch device {
-      case .landscapeLeft:
-        mask = .landscapeRight
-      case .landscapeRight:
-        mask = .landscapeLeft
-      default:
-        mask = .portrait
-      }
       view.window?.windowScene?.requestGeometryUpdate(
         .iOS(interfaceOrientations: mask))
     } else {
       UIViewController.attemptRotationToDeviceOrientation()
     }
+  }
+
+  private func playerInterfaceMask(
+    for device: UIDeviceOrientation
+  ) -> UIInterfaceOrientationMask? {
+    let sideLying = SideLyingMode.enabled
+    O11A1Trace.mark(
+      "orientation",
+      "device=\(device.rawValue) sideLying=\(sideLying)")
+    switch device {
+    case .portrait:
+      return sideLying ? .landscapeRight : .portrait
+    case .portraitUpsideDown:
+      return sideLying ? .landscapeLeft : .portrait
+    case .landscapeLeft:
+      return sideLying ? .portrait : .landscapeRight
+    case .landscapeRight:
+      return sideLying ? .portrait : .landscapeLeft
+    default:
+      return nil
+    }
+  }
+
+  @objc private func sideLyingModeChanged() {
+    guard playerCoversHome else { return }
+    requestPlayerOrientation(for: UIDevice.current.orientation)
   }
 
   private func openProfile(_ mid: Int64, pausePlayer: Bool = false) {
