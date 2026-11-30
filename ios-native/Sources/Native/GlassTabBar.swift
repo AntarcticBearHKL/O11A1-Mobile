@@ -4,9 +4,9 @@ import UIKit
 /// the first four rows; the four utility entries follow. The compact bar and
 /// the list share the same views, so nothing is cross-faded or replaced.
 final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
-  var onSelect: ((Int) -> Void)?
-  var onReselect: (() -> Void)?
-  var onMenu: ((Int) -> Void)?
+  var onSelect: ((String) -> Void)?
+  var onReselect: ((String) -> Void)?
+  var onMenu: ((String) -> Void)?
 
   private let blur = UIVisualEffectView(effect: nil)
   private let tint = UIView()
@@ -15,11 +15,14 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   private var items: [TabItemView] = []
   private var separators: [UIView] = []
 
-  private let tabTitles = ["推荐", "关注", "动态", "养鱼"]
-  private let tabSymbols = ["house.fill", "person.2.fill", "waveform", "fish.fill"]
-  private let menuTitles = ["直播", "番剧", "消息", "历史"]
-  private let menuSymbols = ["play.rectangle.fill", "rectangle.split.3x1",
-                             "text.bubble.fill", "clock.arrow.circlepath"]
+  private var tabTitles = ["推荐", "动态", "养鱼", "设置"]
+  private var tabSymbols = ["house.fill", "waveform", "fish.fill", "gearshape.fill"]
+  private var tabIDs = ["recommend", "dynamic", "fish", "settings"]
+  private var menuTitles = ["关注", "直播", "番剧", "消息", "历史"]
+  private var menuSymbols = ["person.2.fill", "play.rectangle.fill",
+                             "rectangle.split.3x1", "text.bubble.fill",
+                             "clock.arrow.circlepath"]
+  private var menuIDs = ["following", "live", "bangumi", "messages", "history"]
   private let macaronSoft: [UIColor] = [
     UIColor(red: 0.965, green: 0.788, blue: 0.835, alpha: 1),
     UIColor(red: 0.804, green: 0.922, blue: 0.867, alpha: 1),
@@ -29,6 +32,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     UIColor(red: 0.980, green: 0.847, blue: 0.780, alpha: 1),
     UIColor(red: 0.949, green: 0.827, blue: 0.898, alpha: 1),
     UIColor(red: 0.867, green: 0.910, blue: 0.831, alpha: 1),
+    UIColor(red: 0.880, green: 0.890, blue: 0.920, alpha: 1),
   ]
   private let macaronDeep: [UIColor] = [
     UIColor(red: 0.714, green: 0.365, blue: 0.471, alpha: 1),
@@ -39,6 +43,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     UIColor(red: 0.655, green: 0.380, blue: 0.271, alpha: 1),
     UIColor(red: 0.635, green: 0.349, blue: 0.502, alpha: 1),
     UIColor(red: 0.365, green: 0.498, blue: 0.322, alpha: 1),
+    UIColor(red: 0.420, green: 0.450, blue: 0.520, alpha: 1),
   ]
   private(set) var selectedIndex = 0
   private(set) var barHidden = false
@@ -125,27 +130,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     pill.isUserInteractionEnabled = false
     contentClip.addSubview(pill)
 
-    for _ in 0..<7 {
-      let line = UIView()
-      line.backgroundColor = NativeTheme.hairline
-      line.alpha = 0
-      line.isUserInteractionEnabled = false
-      contentClip.addSubview(line)
-      separators.append(line)
-    }
-
-    let allTitles = tabTitles + menuTitles
-    let allSymbols = tabSymbols + menuSymbols
-    for index in 0..<allTitles.count {
-      let item = TabItemView()
-      item.tag = index
-      item.configure(title: allTitles[index], symbol: allSymbols[index],
-                     menu: index >= tabTitles.count,
-                     soft: macaronSoft[index], deep: macaronDeep[index])
-      item.addTarget(self, action: #selector(itemTapped(_:)), for: .touchUpInside)
-      contentClip.addSubview(item)
-      items.append(item)
-    }
+    rebuildItems()
 
     let expandPan = UIPanGestureRecognizer(target: self, action: #selector(handleExpandPan(_:)))
     expandPan.cancelsTouchesInView = true
@@ -155,6 +140,41 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     selectionFeedback.prepare()
     select(index: 0, notify: false)
     applyExpansion(0)
+  }
+
+  private func rebuildItems() {
+    for item in items {
+      item.removeFromSuperview()
+    }
+    items.removeAll()
+    for line in separators {
+      line.removeFromSuperview()
+    }
+    separators.removeAll()
+
+    let allTitles = tabTitles + menuTitles
+    let allSymbols = tabSymbols + menuSymbols
+    for _ in 0..<max(0, allTitles.count - 1) {
+      let line = UIView()
+      line.backgroundColor = NativeTheme.hairline
+      line.alpha = 0
+      line.isUserInteractionEnabled = false
+      contentClip.addSubview(line)
+      separators.append(line)
+    }
+    for index in 0..<allTitles.count {
+      let item = TabItemView()
+      item.tag = index
+      let colorIndex = index % macaronSoft.count
+      item.configure(title: allTitles[index], symbol: allSymbols[index],
+                     menu: index >= tabTitles.count,
+                     soft: macaronSoft[colorIndex], deep: macaronDeep[colorIndex])
+      item.addTarget(self, action: #selector(itemTapped(_:)), for: .touchUpInside)
+      contentClip.addSubview(item)
+      items.append(item)
+    }
+    selectedIndex = min(max(0, selectedIndex), tabTitles.count - 1)
+    applyExpansion(min(1, max(0, expansion)))
   }
 
   required init?(coder: NSCoder) {
@@ -334,13 +354,40 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     updatePillColor(animated: changed)
     if changed {
       layoutPill(animated: true)
-      bounce(items[index])
+      if items.indices.contains(index) { bounce(items[index]) }
       selectionFeedback.selectionChanged()
       selectionFeedback.prepare()
     } else {
       layoutItems(expansion)
     }
-    if notify { onSelect?(index) }
+    if notify { onSelect?(tabIDs[index]) }
+  }
+
+  func selectEntry(_ id: String, notify: Bool) {
+    guard let index = tabIDs.firstIndex(of: id) else { return }
+    select(index: index, notify: notify)
+  }
+
+  /// Moves a menu entry into the fourth compact slot and puts the old fourth
+  /// entry back at that menu position.
+  func swapFourth(withMenuID id: String) {
+    guard let menuIndex = menuIDs.firstIndex(of: id), menuIndex < menuTitles.count,
+          menuIndex < menuSymbols.count else { return }
+    let oldID = tabIDs[3]
+    tabIDs[3] = id
+    menuIDs[menuIndex] = oldID
+    let oldTitle = tabTitles[3]
+    tabTitles[3] = menuTitles[menuIndex]
+    menuTitles[menuIndex] = oldTitle
+    let oldSymbol = tabSymbols[3]
+    tabSymbols[3] = menuSymbols[menuIndex]
+    menuSymbols[menuIndex] = oldSymbol
+    selectedIndex = 3
+    rebuildItems()
+    select(index: 3, notify: false)
+    if expansion > 0.01 {
+      setExpansion(0, animated: true)
+    }
   }
 
   private func layoutPill(animated: Bool) {
@@ -400,7 +447,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     if index < tabTitles.count {
       if index == selectedIndex {
         bounce(item)
-        onReselect?()
+        onReselect?(tabIDs[index])
       } else {
         select(index: index, notify: true)
       }
@@ -408,8 +455,10 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
         setExpansion(0, animated: true)
       }
     } else {
+      let menuIndex = index - tabTitles.count
+      guard menuIndex >= 0 && menuIndex < menuIDs.count else { return }
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
-      onMenu?(index - tabTitles.count)
+      onMenu?(menuIDs[menuIndex])
       if expansion > 0.01 {
         setExpansion(0, animated: true)
       }

@@ -13,6 +13,7 @@ final class MediaGridViewController: UIViewController, UICollectionViewDataSourc
 
   var onClose: (() -> Void)?
   var onSelect: ((VideoItem) -> Void)?
+  var embedded = false
 
   private let kind: Kind
   private let layout = UICollectionViewFlowLayout()
@@ -66,7 +67,8 @@ final class MediaGridViewController: UIViewController, UICollectionViewDataSourc
       collection.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
       collection.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
-    collection.contentInset = UIEdgeInsets(top: 4, left: 0, bottom: 16, right: 0)
+    collection.contentInset = UIEdgeInsets(top: 4, left: 0,
+                                           bottom: embedded ? 120 : 16, right: 0)
     self.collection = collection
 
     status.font = NativeTheme.bodyFont(13)
@@ -83,11 +85,13 @@ final class MediaGridViewController: UIViewController, UICollectionViewDataSourc
       status.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -32),
     ])
 
-    let pan = UIPanGestureRecognizer(target: self, action: #selector(handleClosePan(_:)))
-    pan.delegate = self
-    view.addGestureRecognizer(pan)
-    closePan = pan
-    collection.panGestureRecognizer.require(toFail: pan)
+    if !embedded {
+      let pan = UIPanGestureRecognizer(target: self, action: #selector(handleClosePan(_:)))
+      pan.delegate = self
+      view.addGestureRecognizer(pan)
+      closePan = pan
+      collection.panGestureRecognizer.require(toFail: pan)
+    }
 
     if kind == .live {
       loadLive()

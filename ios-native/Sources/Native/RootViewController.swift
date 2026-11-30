@@ -17,13 +17,19 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private var dynamic: DynamicViewController?
   private var messages: MessagesViewController?
   private var fish: AIViewController?
+  private var moduleCache: [String: UIViewController] = [:]
+  private var currentEntryID = "recommend"
+  private var homeSearch: SearchViewController?
+  private var homeSearchOpen = false
+  private var homeSearchPan: UIPanGestureRecognizer?
+  private var homeSearchStartX: CGFloat = 0
+  private var homeSearchEntryDirection: CGFloat = 1
+  private var homeSearchDirection: CGFloat = 1
   private var sidebar: SidebarView?
   private var sidebarProgress: CGFloat = 0
   private var sidebarDragStartProgress: CGFloat = 0
   private var sidebarEdgePan: UIScreenEdgePanGestureRecognizer?
   private var sidebarClosePan: UIPanGestureRecognizer?
-  private var settingsPan: UIPanGestureRecognizer?
-  private var settingsPanStartX: CGFloat = 0
   private var myController: MyViewController?
   private var feedScrollingAtEdgeTouch = false
   private var orientationObserver: NSObjectProtocol?
@@ -101,24 +107,14 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       contentView.bottomAnchor.constraint(equalTo: mainHost.bottomAnchor),
     ])
 
-    tabBar.onSelect = { [weak self] index in
-      self?.selectTab(index)
+    tabBar.onSelect = { [weak self] id in
+      self?.selectEntry(id)
     }
-    tabBar.onReselect = { [weak self] in
-      self?.closeMessages()
+    tabBar.onReselect = { [weak self] id in
+      self?.reselectEntry(id)
     }
-    tabBar.onMenu = { [weak self] index in
-      guard let self = self else { return }
-      switch index {
-      case 0:
-        self.presentModule(from: self, mode: .live, target: 0, title: "直播")
-      case 1:
-        self.presentModule(from: self, mode: .bangumi, target: 0, title: "番剧")
-      case 2:
-        self.openMessages()
-      default:
-        self.presentModule(from: self, mode: .history, target: 0, title: "历史")
-      }
+    tabBar.onMenu = { [weak self] id in
+      self?.selectMenuEntry(id)
     }
     mainHost.addSubview(tabBar)
     tabBar.translatesAutoresizingMaskIntoConstraints = false
@@ -146,12 +142,12 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     view.addGestureRecognizer(closePan)
     sidebarClosePan = closePan
 
-    let settings = UIPanGestureRecognizer(
-      target: self, action: #selector(handleSettingsPan(_:)))
-    settings.delegate = self
-    settings.cancelsTouchesInView = true
-    view.addGestureRecognizer(settings)
-    settingsPan = settings
+    let searchEdge = UIPanGestureRecognizer(
+      target: self, action: #selector(handleHomeSearchEdge(_:)))
+    searchEdge.delegate = self
+    searchEdge.cancelsTouchesInView = false
+    view.addGestureRecognizer(searchEdge)
+    homeSearchPan = searchEdge
 
     BiliAPI.shared.client.prewarm()
     if BiliAPI.shared.isLoggedIn {
@@ -161,7 +157,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         }
       }
     }
-    selectTab(0, force: true)
+    selectEntry("recommend")
     showHomeLoading()
   }
 
@@ -217,7 +213,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       }
     case "fish":
       DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-        self?.selectTab(3)
+        self?.selectEntry("fish")
       }
     case "toolbar":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
@@ -225,11 +221,18 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       }
     case "search":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        self?.feed?.openSearchFromHost()
+        guard let self = self else { return }
+        self.selectEntry("recommend")
+        self.openHomeSearch(from: 1)
       }
     case "search-results":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        self?.feed?.openSearchResultsForTest(term: "原神")
+        guard let self = self else { return }
+        self.selectEntry("recommend")
+        self.openHomeSearch(from: 1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+          self.homeSearch?.testSearch("原神")
+        }
       }
     case "player-bvid":
       let bvid = ProcessInfo.processInfo.environment["O11A1_TEST_BVID"] ?? ""
@@ -371,31 +374,57 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     return controller
   }
 
-  private func selectTab(_ index: Int, force: Bool = false) {
-    closeMessages()
-    if index != 0 {
-      feed?.suspendPreview()
+  private func selectEntry(_ id: String) {
+    let compactIndex: Int
+    switch id {
+    case "recommend": compactIndex = 0
+    case "dynamic": compactIndex = 1
+    case "fish": compactIndex = 2
+    default: compactIndex = 3
     }
+    showEntry(id, compactIndex: compactIndex)
+  }
+
+  private func selectMenuEntry(_ id: String) {
+    tabBar.swapFourth(withMenuID: id)
+    showEntry(id, compactIndex: 3)
+  }
+
+  private func reselectEntry(_ id: String) {
+    guard id == currentEntryID else { return }
+    if let scroll = currentChild?.view as? UIScrollView {
+      scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top),
+                              animated: true)
+    }
+  }
+
+  private func showEntry(_ id: String, compactIndex: Int) {
     feed?.setToolbarHidden(false)
     tabBar.isHidden = false
     searchButton.isHidden = false
     avatarButton.isHidden = false
     setTopChromeHidden(false, animated: true)
-    if tabBar.selectedIndex != index {
-      tabBar.select(index: index, notify: false)
+    if tabBar.selectedIndex != compactIndex {
+      tabBar.select(index: compactIndex, notify: false)
     }
-    let controller: UIViewController
-    switch index {
-    case 0:
-      controller = makeFeed()
-    case 1:
-      if following == nil {
-        let list = VideoListViewController(mode: .following, title: "关注")
-        list.onOpen = { [weak self] item, cell in self?.openPlayer(item, from: cell) }
-        following = list
-      }
-      controller = following!
-    case 2:
+    if id != "recommend" {
+      feed?.suspendPreview()
+    } else {
+      feed?.resumePreview()
+    }
+    currentEntryID = id
+    let controller = controller(for: id)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+      guard let self = self, self.currentEntryID == id else { return }
+      self.showChild(controller)
+    }
+  }
+
+  private func controller(for id: String) -> UIViewController {
+    switch id {
+    case "recommend":
+      return makeFeed()
+    case "dynamic":
       if dynamic == nil {
         let list = DynamicViewController()
         list.onOpenVideo = { [weak self] item in self?.openPlayer(item, from: nil) }
@@ -408,17 +437,61 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         }
         dynamic = list
       }
-      controller = dynamic!
-    default:
+      return dynamic!
+    case "fish":
       if fish == nil { fish = AIViewController() }
-      controller = fish!
+      return fish!
+    default:
+      if let cached = moduleCache[id] { return cached }
+      let controller = makeModule(id)
+      moduleCache[id] = controller
+      return controller
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-      guard let self = self, self.tabBar.selectedIndex == index else { return }
-      self.showChild(controller)
-      if index == 0 {
-        self.feed?.resumePreview()
+  }
+
+  private func makeModule(_ id: String) -> UIViewController {
+    switch id {
+    case "following":
+      let list = VideoListViewController(mode: .following, title: "关注")
+      list.onOpen = { [weak self] item, cell in self?.openPlayer(item, from: cell) }
+      return list
+    case "live":
+      let grid = MediaGridViewController(kind: .live)
+      grid.embedded = true
+      grid.onSelect = { [weak self] item in
+        self?.openPlayer(item, from: nil)
       }
+      return grid
+    case "bangumi":
+      let grid = MediaGridViewController(kind: .bangumi)
+      grid.embedded = true
+      grid.onSelect = { [weak self] item in
+        self?.openPlayer(item, from: nil)
+      }
+      return grid
+    case "messages":
+      let list = MessagesViewController()
+      list.onLogin = { [weak self, weak list] in
+        guard let self = self else { return }
+        let login = LoginViewController()
+        login.modalPresentationStyle = .formSheet
+        login.onLogin = { [weak list] in list?.reload() }
+        self.present(login, animated: true)
+      }
+      return list
+    case "history":
+      let list = ModuleListViewController(mode: .history, targetId: 0, title: "历史")
+      list.embedded = true
+      return list
+    case "settings":
+      let settings = SettingsViewController()
+      settings.embedded = true
+      let nav = UINavigationController(rootViewController: settings)
+      nav.navigationBar.prefersLargeTitles = false
+      nav.navigationBar.tintColor = NativeTheme.foreground
+      return nav
+    default:
+      return makeFeed()
     }
   }
 
@@ -435,20 +508,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     contentView.addSubview(controller.view)
     controller.didMove(toParent: self)
     currentChild = controller
-    installSettingsPanDependency(in: controller.view)
     mainHost.bringSubviewToFront(tabBar)
     mainHost.bringSubviewToFront(searchButton)
     mainHost.bringSubviewToFront(avatarButton)
-  }
-
-  private func installSettingsPanDependency(in root: UIView) {
-    guard let settingsPan = settingsPan else { return }
-    if let scroll = root as? UIScrollView {
-      scroll.panGestureRecognizer.require(toFail: settingsPan)
-    }
-    for child in root.subviews {
-      installSettingsPanDependency(in: child)
-    }
   }
 
   private func openPlayer(_ item: VideoItem, from source: UIView?,
@@ -565,6 +627,13 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   }
 
   private func playerDidMinimize() {
+    if homeSearchOpen {
+      tabBar.isHidden = true
+      searchButton.isHidden = true
+      avatarButton.isHidden = true
+      setNeedsStatusBarAppearanceUpdate()
+      return
+    }
     tabBar.isHidden = false
     searchButton.isHidden = false
     avatarButton.isHidden = false
@@ -588,16 +657,27 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     player = nil
     profileCoveredByPlayer = false
     endOrientationTracking()
-    tabBar.isHidden = false
-    searchButton.isHidden = false
-    avatarButton.isHidden = false
-    let searchOpen = feed?.isSearchOpen() == true
-    feed?.setToolbarHidden(searchOpen)
-    setTopChromeHidden(searchOpen, animated: true)
+    if homeSearchOpen {
+      tabBar.isHidden = true
+      searchButton.isHidden = true
+      avatarButton.isHidden = true
+      if let search = homeSearch {
+        search.view.frame = view.bounds
+        search.view.transform = .identity
+        view.bringSubviewToFront(search.view)
+      }
+    } else {
+      tabBar.isHidden = false
+      searchButton.isHidden = false
+      avatarButton.isHidden = false
+      feed?.setToolbarHidden(false)
+      setTopChromeHidden(false, animated: true)
+    }
     setPlayerOrientation(false)
     setNeedsStatusBarAppearanceUpdate()
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
       guard let self = self, self.player == nil else { return }
+      if self.homeSearchOpen { return }
       self.feed?.resumePreview()
     }
   }
@@ -704,12 +784,12 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     if let sidebar = sidebar { return sidebar }
     let view = SidebarView()
     view.onHome = { [weak self] in
-      self?.selectTab(0)
+      self?.selectEntry("recommend")
     }
     view.onModule = { [weak self] mode, title in
       guard let self = self else { return }
       if mode == .messages {
-        self.openMessages()
+        self.selectMenuEntry("messages")
       } else {
         self.presentModule(from: self, mode: mode, target: 0, title: title)
       }
@@ -719,8 +799,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
     view.onSearch = { [weak self] in
       guard let self = self else { return }
-      self.selectTab(0)
-      self.feed?.openSearchFromHost()
+      self.selectEntry("recommend")
+      self.openHomeSearch(from: 1)
     }
     view.onClose = { [weak self] in
       guard let self = self else { return }
@@ -836,33 +916,38 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     if gestureRecognizer === sidebarEdgePan {
       feedScrollingAtEdgeTouch = feed?.isFeedScrolling() ?? false
     }
-    if gestureRecognizer === settingsPan {
+    if gestureRecognizer === homeSearchPan {
+      if homeSearchOpen { return false }
       if touch.view?.isDescendant(of: tabBar) == true { return false }
       if touch.view?.isDescendant(of: searchButton) == true { return false }
       if touch.view?.isDescendant(of: avatarButton) == true { return false }
-      settingsPanStartX = touch.location(in: view).x
+      homeSearchStartX = touch.location(in: view).x
     }
     return true
   }
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-    if gestureRecognizer === settingsPan {
-      guard player == nil || player?.isMiniWindow == true || player?.isSystemPip == true,
+    if gestureRecognizer === homeSearchPan {
+      guard !homeSearchOpen, player == nil,
             presentedViewController == nil,
-            myController == nil, upProfile == nil,
-            sidebar?.superview == nil,
-            feed?.isSearchOpen() != true,
-            feed?.isFeedScrolling() != true,
+            sidebar?.superview == nil, myController == nil,
+            upProfile == nil,
             let pan = gestureRecognizer as? UIPanGestureRecognizer else {
         return false
       }
-      guard settingsPanStartX <= view.bounds.width / 3.0 else { return false }
+      let width = max(1, view.bounds.width)
       let translation = pan.translation(in: view)
       let velocity = pan.velocity(in: view)
-      let movingRight = translation.x > 2 || velocity.x > 80
-      let horizontal = abs(translation.x) > abs(translation.y) * 1.6
-        || abs(velocity.x) > abs(velocity.y) * 1.6
-      return movingRight && horizontal
+      let horizontal = abs(translation.x) > abs(translation.y) * 1.25
+        || abs(velocity.x) > abs(velocity.y) * 1.5
+      guard horizontal else { return false }
+      if homeSearchStartX < width / 6.0 {
+        return translation.x > 1 || velocity.x > 1
+      }
+      if homeSearchStartX > width * 5.0 / 6.0 {
+        return translation.x < -1 || velocity.x < -1
+      }
+      return false
     }
     if gestureRecognizer === sidebarEdgePan {
       guard player == nil, presentedViewController == nil,
@@ -879,6 +964,138 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         || abs(velocity.x) > abs(velocity.y) * 1.1)
     }
     return true
+  }
+
+  @objc private func handleHomeSearchEdge(_ gesture: UIPanGestureRecognizer) {
+    guard gesture.state == .ended || gesture.state == .cancelled else { return }
+    let width = max(1, view.bounds.width)
+    let translation = gesture.translation(in: view).x
+    let velocity = gesture.velocity(in: view).x
+    let fromLeft = homeSearchStartX < width / 6.0
+    let fromRight = homeSearchStartX > width * 5.0 / 6.0
+    guard fromLeft || fromRight else { return }
+    let distance = fromLeft ? translation : -translation
+    let speed = fromLeft ? velocity : -velocity
+    guard distance > 55 || speed > 420 else { return }
+    openHomeSearch(from: fromLeft ? -1 : 1)
+  }
+
+  private func ensureHomeSearch() -> SearchViewController {
+    if let search = homeSearch { return search }
+    let search = SearchViewController()
+    search.onClose = { [weak self] in self?.closeHomeSearch(animated: true) }
+    search.onInteractiveClose = { [weak self] progress, direction in
+      guard let self = self else { return }
+      self.homeSearchDirection = direction
+      self.updateHomeSearchProgress(progress)
+    }
+    search.onCloseSettled = { [weak self] shouldClose, direction in
+      guard let self = self else { return }
+      self.homeSearchDirection = direction
+      if shouldClose {
+        self.closeHomeSearch(animated: true)
+      } else {
+        self.settleHomeSearch(open: true)
+      }
+    }
+    search.onOpenVideo = { [weak self] item in
+      self?.openPlayer(item, from: nil)
+    }
+    search.onOpenUser = { [weak self] mid in
+      self?.openProfile(mid)
+    }
+    search.onOpenSeason = { [weak self] seasonId, title in
+      guard let self = self else { return }
+      self.presentModule(from: self, mode: .season, target: seasonId,
+                         title: title.isEmpty ? "番剧" : title)
+    }
+    addChild(search)
+    search.view.frame = view.bounds
+    search.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    view.addSubview(search.view)
+    search.didMove(toParent: self)
+    search.view.isHidden = true
+    homeSearch = search
+    return search
+  }
+
+  private func openHomeSearch(from side: CGFloat) {
+    guard !homeSearchOpen, player == nil,
+          myController == nil, upProfile == nil,
+          sidebar?.superview == nil else { return }
+    let search = ensureHomeSearch()
+    homeSearchOpen = true
+    homeSearchEntryDirection = side
+    homeSearchDirection = side
+    search.view.isHidden = false
+    search.view.frame = view.bounds
+    search.view.transform = CGAffineTransform(
+      translationX: max(1, view.bounds.width) * side, y: 0)
+    view.bringSubviewToFront(search.view)
+    tabBar.isHidden = true
+    searchButton.isHidden = true
+    avatarButton.isHidden = true
+    feed?.setToolbarHidden(true)
+    feed?.suspendPreview()
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    UIView.animate(withDuration: 0.30, delay: 0,
+                   usingSpringWithDamping: 0.9, initialSpringVelocity: 0,
+                   options: [.curveEaseOut, .allowUserInteraction]) {
+      search.view.transform = .identity
+    } completion: { _ in
+      search.focusNow()
+    }
+  }
+
+  private func updateHomeSearchProgress(_ value: CGFloat) {
+    guard let search = homeSearch else { return }
+    let progress = max(0, min(1, value))
+    search.view.isHidden = false
+    search.view.transform = CGAffineTransform(
+      translationX: max(1, view.bounds.width) * (1 - progress) * homeSearchDirection,
+      y: 0)
+  }
+
+  private func settleHomeSearch(open: Bool) {
+    guard let search = homeSearch else { return }
+    if open {
+      homeSearchOpen = true
+      UIView.animate(withDuration: 0.26, delay: 0,
+                     options: [.curveEaseOut, .allowUserInteraction]) {
+        search.view.transform = .identity
+      }
+    } else {
+      closeHomeSearch(animated: true)
+    }
+  }
+
+  private func closeHomeSearch(animated: Bool) {
+    guard homeSearchOpen, let search = homeSearch else { return }
+    homeSearchOpen = false
+    search.resignKeyboard()
+    let finish = { [weak self, weak search] in
+      guard let self = self, let search = search else { return }
+      search.view.isHidden = true
+      search.view.transform = .identity
+      search.reset()
+      self.tabBar.isHidden = false
+      self.searchButton.isHidden = false
+      self.avatarButton.isHidden = false
+      if self.currentChild is FeedViewController {
+        self.feed?.setToolbarHidden(false)
+        self.feed?.resumePreview()
+      }
+    }
+    if animated {
+      UIView.animate(withDuration: 0.24, delay: 0,
+                     options: [.curveEaseIn, .beginFromCurrentState]) {
+        search.view.transform = CGAffineTransform(
+          translationX: max(1, self.view.bounds.width) * self.homeSearchDirection,
+          y: 0)
+      } completion: { _ in finish() }
+    } else {
+      finish()
+    }
   }
 
   private func openMessages() {
@@ -964,8 +1181,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   }
 
   @objc private func openSearchFromTop() {
-    selectTab(0)
-    feed?.openSearchFromHost()
+    selectEntry("recommend")
+    openHomeSearch(from: 1)
   }
 
   private func loadTopAvatar() {
@@ -998,10 +1215,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     let my = MyViewController()
     my.onClose = { [weak self] in self?.removeMyController() }
     my.onFish = { [weak self] in
-      self?.closeMy { [weak self] in self?.selectTab(3) }
-    }
-    my.onSettings = { [weak self] in
-      self?.closeMy { [weak self] in self?.openSettings() }
+      self?.closeMy { [weak self] in self?.selectEntry("fish") }
     }
     my.onOpenModule = { [weak self, weak my] mode, target, title in
       guard let self = self, let my = my else { return }
@@ -1051,7 +1265,6 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       return
     }
     myController = nil
-    settingsPan?.isEnabled = false
     UIView.animate(withDuration: 0.24, delay: 0,
                    options: [.curveEaseIn, .beginFromCurrentState]) {
       my.view.transform = CGAffineTransform(
@@ -1060,7 +1273,6 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       my.willMove(toParent: nil)
       my.view.removeFromSuperview()
       my.removeFromParent()
-      self.settingsPan?.isEnabled = true
       if let feed = self.feed, self.currentChild === feed {
         feed.resumePreview()
       }
@@ -1078,31 +1290,6 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       feed.resumePreview()
     }
     animateRecede(to: 0)
-  }
-
-  @objc private func handleSettingsPan(_ gesture: UIPanGestureRecognizer) {
-    let width = max(1, view.bounds.width)
-    switch gesture.state {
-    case .began:
-      beginMyDrag()
-    case .changed:
-      guard myController != nil else { return }
-      let translation = max(0, gesture.translation(in: view).x)
-      setMyProgress(translation / width)
-    case .ended, .cancelled:
-      guard myController != nil else { return }
-      let translation = max(0, gesture.translation(in: view).x)
-      let velocity = gesture.velocity(in: view).x
-      let progress = translation / width
-      let open = (progress > 0.28 && velocity > -450) || velocity > 550
-      if open {
-        finishMyOpen()
-      } else {
-        closeMy {}
-      }
-    default:
-      break
-    }
   }
 
   private func presentModule(from host: UIViewController,
@@ -1149,10 +1336,4 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     host.present(player, animated: false)
   }
 
-  @objc private func openSettings() {
-    let settings = SettingsViewController()
-    let nav = UINavigationController(rootViewController: settings)
-    nav.modalPresentationStyle = .pageSheet
-    present(nav, animated: true)
-  }
 }

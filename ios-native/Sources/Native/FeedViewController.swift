@@ -183,6 +183,7 @@ final class FeedViewController: UIViewController,
     pan.delegate = self
     view.addGestureRecognizer(pan)
     searchPan = pan
+    pan.isEnabled = false
     table.panGestureRecognizer.require(toFail: pan)
 
     let sidebar = UIPanGestureRecognizer(target: self, action: #selector(handleSidebarPan(_:)))

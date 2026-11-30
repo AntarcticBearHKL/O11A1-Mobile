@@ -9,6 +9,7 @@ final class ModuleListViewController: UIViewController, UITableViewDataSource, U
   var onSelect: ((VideoItem) -> Void)?
   var onLogin: (() -> Void)?
   var onClose: (() -> Void)?
+  var embedded = false
 
   private let mode: Mode
   private let targetId: Int64
@@ -139,12 +140,14 @@ final class ModuleListViewController: UIViewController, UITableViewDataSource, U
     ])
     if mode == .history {
       configureHistoryPage()
-      let pan = UIPanGestureRecognizer(target: self,
-                                       action: #selector(handleHistoryClosePan(_:)))
-      pan.delegate = self
-      view.addGestureRecognizer(pan)
-      closePan = pan
-      table.panGestureRecognizer.require(toFail: pan)
+      if !embedded {
+        let pan = UIPanGestureRecognizer(target: self,
+                                         action: #selector(handleHistoryClosePan(_:)))
+        pan.delegate = self
+        view.addGestureRecognizer(pan)
+        closePan = pan
+        table.panGestureRecognizer.require(toFail: pan)
+      }
     }
     load(reset: true)
   }
@@ -156,7 +159,8 @@ final class ModuleListViewController: UIViewController, UITableViewDataSource, U
     tableTopConstraint?.isActive = false
     table.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor).isActive = true
     table.contentInsetAdjustmentBehavior = .never
-    table.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 12, right: 0)
+    table.contentInset = UIEdgeInsets(top: 0, left: 0,
+                                      bottom: embedded ? 120 : 12, right: 0)
   }
 
   @objc private func handleHistoryClosePan(_ gesture: UIPanGestureRecognizer) {

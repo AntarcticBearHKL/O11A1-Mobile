@@ -1,6 +1,7 @@
 import UIKit
 
 final class SettingsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+  var embedded = false
   private let table = UITableView(frame: .zero, style: .insetGrouped)
   private let closeButton = UIButton(type: .system)
   private var account = AccountInfo()
@@ -12,17 +13,22 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     super.viewDidLoad()
     view.backgroundColor = NativeTheme.background
     navigationItem.title = "设置"
-    navigationItem.rightBarButtonItem = UIBarButtonItem(
-      image: UIImage(systemName: "xmark"),
-      style: .plain,
-      target: self,
-      action: #selector(close)
-    )
+    if !embedded {
+      navigationItem.rightBarButtonItem = UIBarButtonItem(
+        image: UIImage(systemName: "xmark"),
+        style: .plain,
+        target: self,
+        action: #selector(close)
+      )
+    }
 
     table.backgroundColor = .clear
     table.dataSource = self
     table.delegate = self
     table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+    if embedded {
+      table.contentInset.bottom = 120
+    }
     view.addSubview(table)
     table.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
