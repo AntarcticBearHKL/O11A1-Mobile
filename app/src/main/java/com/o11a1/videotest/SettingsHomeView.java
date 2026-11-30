@@ -176,7 +176,6 @@ final class SettingsHomeView extends FrameLayout {
         LinearLayout holder = new LinearLayout(context);
         holder.setOrientation(LinearLayout.VERTICAL);
         holder.setPadding(dp(8), dp(8), dp(8), dp(8));
-        holder.setBackground(NativeTheme.rounded(rowColor(), dp(6)));
 
         LinearLayout titleRow = new LinearLayout(context);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -248,7 +247,6 @@ final class SettingsHomeView extends FrameLayout {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(8), 0, dp(10), 0);
-        row.setBackground(NativeTheme.rounded(rowColor(), dp(6)));
         row.setClickable(true);
         return row;
     }

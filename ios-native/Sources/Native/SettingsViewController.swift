@@ -363,7 +363,6 @@ private final class SettingsRowCell: UITableViewCell {
     contentView.backgroundColor = .clear
     selectionStyle = .none
 
-    pill.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.04)
     pill.layer.cornerRadius = 6
     pill.layer.cornerCurve = .continuous
     pill.translatesAutoresizingMaskIntoConstraints = false
