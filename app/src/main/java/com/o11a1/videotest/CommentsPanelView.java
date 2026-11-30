@@ -290,8 +290,12 @@ final class CommentsPanelView extends FrameLayout {
                 current.loading = false;
                 current.pendingExpand = false;
                 if (value == null || !value.optBoolean("ok", false)) {
-                    current.hasMore = false;
-                    if (current.items.isEmpty()) current.expanded = false;
+                    if (current.items.isEmpty()) {
+                        current.hasMore = false;
+                        current.expanded = false;
+                    } else {
+                        current.hasMore = true;
+                    }
                     notifyRow(rpid);
                     return;
                 }
@@ -314,6 +318,7 @@ final class CommentsPanelView extends FrameLayout {
                 }
                 boolean serverMore = value.optBoolean("hasMore", false);
                 current.hasMore = current.visible < current.items.size() || serverMore;
+                if (!expand) current.exhausted = !current.hasMore;
                 if (current.visible == 0 && !current.items.isEmpty()) {
                     current.visible = Math.min(5, current.items.size());
                 }
@@ -473,6 +478,7 @@ final class CommentsPanelView extends FrameLayout {
         boolean expanded = false;
         boolean loadedOnce = false;
         boolean pendingExpand = false;
+        boolean exhausted = false;
     }
 
     static final class CommentItem {
@@ -701,21 +707,27 @@ final class CommentsPanelView extends FrameLayout {
                         if (i > 0) params.topMargin = NativeTheme.dp(getContext(), 22);
                         repliesStack.addView(row, params);
                     }
-                    if (state.hasMore) {
+                    if (state.hasMore || state.exhausted) {
+                        boolean showMore = state.hasMore;
                         TextView more = new TextView(getContext());
-                        more.setText(state.loading ? "加载中…" : "加载更多回复");
-                        more.setTextColor(NativeTheme.navBlue(getContext()));
+                        more.setText(showMore
+                            ? (state.loading ? "加载中…" : "加载更多回复")
+                            : "没有更多回复");
+                        more.setTextColor(showMore
+                            ? NativeTheme.navBlue(getContext())
+                            : NativeTheme.tertiary(getContext()));
                         more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                         more.setTypeface(NativeTheme.titleTypeface());
                         more.setGravity(Gravity.CENTER);
-                        int border = (NativeTheme.navBlue(getContext()) & 0x00FFFFFF)
-                            | 0x8C000000;
+                        int base = showMore ? NativeTheme.navBlue(getContext())
+                            : NativeTheme.tertiary(getContext());
+                        int border = (base & 0x00FFFFFF) | 0x8C000000;
                         GradientDrawable outline = new GradientDrawable();
                         outline.setColor(Color.TRANSPARENT);
                         outline.setCornerRadius(NativeTheme.dp(getContext(), 3.5f));
                         outline.setStroke(Math.max(1, NativeTheme.dp(getContext(), 1)), border);
                         more.setBackground(outline);
-                        more.setEnabled(!state.loading);
+                        more.setEnabled(showMore && !state.loading);
                         more.setOnClickListener(v -> {
                             if (onLoadMore != null) onLoadMore.run();
                         });

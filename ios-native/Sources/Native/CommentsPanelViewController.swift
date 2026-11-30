@@ -41,6 +41,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   private var replyNextPage: [Int64: Int] = [:]
   private var replyHasMore: [Int64: Bool] = [:]
   private var replyServerMore: [Int64: Bool] = [:]
+  private var replyExhausted: Set<Int64> = []
   private var expandedRoots: Set<Int64> = []
   private var pendingExpansionRoots: Set<Int64> = []
   private var loadingReplies: Set<Int64> = []
@@ -437,7 +438,8 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       replies: visible,
       expanded: expanded,
       loading: loadingReplies.contains(item.rpid),
-      hasMoreReplies: expanded && hasMore)
+      hasMoreReplies: hasMore,
+      replyExhausted: replyExhausted.contains(item.rpid))
     cell.onLoadMoreReplies = { [weak self] in
       guard let self = self else { return }
       self.suppressCommentSelection = true
@@ -521,7 +523,11 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     if count < all.count {
       let next = min(all.count, count + 5)
       replyVisibleCount[root] = next
-      replyHasMore[root] = next < all.count || replyServerMore[root] == true
+      let more = next < all.count || replyServerMore[root] == true
+      replyHasMore[root] = more
+      if !more {
+        replyExhausted.insert(root)
+      }
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
       reloadComment(root)
       return
@@ -560,8 +566,11 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
         let previous = self.replyVisibleCount[root] ?? 0
         self.replyVisibleCount[root] = min(existing.count, previous + 5)
         let shown = self.replyVisibleCount[root] ?? 0
-        self.replyHasMore[root] = shown < existing.count
-          || self.replyServerMore[root] == true
+        let more = shown < existing.count || self.replyServerMore[root] == true
+        self.replyHasMore[root] = more
+        if !expandWhenLoaded && !more {
+          self.replyExhausted.insert(root)
+        }
         if expandWhenLoaded, self.pendingExpansionRoots.remove(root) != nil {
           // First page arrived: expand once, now that the real replies are
           // known. Nothing changes height a second time after this.
@@ -582,6 +591,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     // the toggled comment keeps its height, so pinning that row keeps the
     // tapped comment (and the rest of the visible list) at the same spot.
     let anchor = scrollAnchor()
+    let oldOffset = table.contentOffset.y
     let oldHeight = rowHeightOverrides[root]
       ?? table.rectForRow(at: indexPath).height
     let targetHeight = measuredCommentHeight(row: index, expanded: expanded,
@@ -592,6 +602,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     // Core Animation actions as well stops UIKit from implicitly animating the
     // row bounds, which used to look like the row's spacing grew and snapped
     // back before the list settled.
+    var desiredOffset: CGFloat?
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     UIView.performWithoutAnimation {
@@ -607,9 +618,31 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
           self.table.layoutIfNeeded()
         }
       }
-      self.restoreScrollAnchor(anchor)
+      if let anchor = anchor {
+        let minY = -self.table.adjustedContentInset.top
+        let maxY = max(minY, self.table.contentSize.height
+          - self.table.bounds.height + self.table.adjustedContentInset.bottom)
+        if index >= anchor.index {
+          // The tapped row is visible, so every row above it keeps its height.
+          // Restore the exact offset instead of letting UIKit chase the new
+          // content size; this is what made the list jump on load more.
+          desiredOffset = min(maxY, max(minY, oldOffset))
+        } else {
+          let rowTop = self.table.rectForRow(
+            at: IndexPath(row: anchor.index, section: 0)).minY
+          desiredOffset = min(maxY, max(minY, rowTop - anchor.screenY))
+        }
+      } else {
+        desiredOffset = oldOffset
+      }
     }
     CATransaction.commit()
+    if let target = desiredOffset {
+      // Apply after the transaction: UIKit can otherwise adjust the offset
+      // again when the row's committed height lands.
+      table.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+      table.layoutIfNeeded()
+    }
     if table.numberOfRows(inSection: 0) > index {
       O11A1Trace.mark(
         "comments",
@@ -655,8 +688,9 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     cell.configure(item, replies: Array(all.prefix(count)),
                    expanded: expanded,
                    loading: loadingReplies.contains(item.rpid),
-                   hasMoreReplies: expanded
-                     && (replyHasMore[item.rpid] ?? (item.replies > count)))
+                   hasMoreReplies: replyHasMore[item.rpid]
+                     ?? (item.replies > count),
+                   replyExhausted: replyExhausted.contains(item.rpid))
     cell.frame = CGRect(x: 0, y: 0, width: width, height: 10)
     cell.contentView.frame = CGRect(x: 0, y: 0, width: width, height: 10)
     cell.setNeedsLayout()
@@ -977,7 +1011,8 @@ private final class PanelCommentCell: UITableViewCell {
   }
 
   func configure(_ item: CommentItem, replies items: [CommentItem],
-                 expanded: Bool, loading: Bool, hasMoreReplies: Bool) {
+                 expanded: Bool, loading: Bool, hasMoreReplies: Bool,
+                 replyExhausted: Bool) {
     let displayName = item.name.isEmpty ? "用户" : item.name
     name.attributedText = NSAttributedString(
       string: displayName,
@@ -1033,16 +1068,21 @@ private final class PanelCommentCell: UITableViewCell {
     for reply in items {
       repliesStack.addArrangedSubview(makeReplyRow(reply))
     }
-    if hasMoreReplies {
+    if hasMoreReplies || replyExhausted {
+      let showMore = hasMoreReplies
       let button = OutlineBorderButton(type: .system)
-      button.setTitle(loading ? "加载中…" : "加载更多回复", for: .normal)
-      button.setTitleColor(NativeTheme.navBlue, for: .normal)
+      button.setTitle(
+        showMore ? (loading ? "加载中…" : "加载更多回复") : "没有更多回复",
+        for: .normal)
+      let titleColor = showMore ? NativeTheme.navBlue : NativeTheme.tertiary
+      button.setTitleColor(titleColor, for: .normal)
+      button.setTitleColor(titleColor, for: .disabled)
       button.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .medium)
       button.backgroundColor = .clear
       button.layer.cornerRadius = 3.5
       button.layer.cornerCurve = .continuous
       button.clipsToBounds = true
-      button.isEnabled = !loading
+      button.isEnabled = showMore && !loading
       button.addTarget(self, action: #selector(loadMoreRepliesTapped),
                        for: .touchUpInside)
       button.heightAnchor.constraint(equalToConstant: 48).isActive = true
@@ -1265,7 +1305,7 @@ private final class OutlineBorderButton: UIButton {
   override func layoutSubviews() {
     super.layoutSubviews()
     borderLayer.frame = bounds
-    borderLayer.strokeColor = NativeTheme.navBlue
+    borderLayer.strokeColor = (isEnabled ? NativeTheme.navBlue : NativeTheme.tertiary)
       .withAlphaComponent(0.55).cgColor
     let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
     borderLayer.path = UIBezierPath(
