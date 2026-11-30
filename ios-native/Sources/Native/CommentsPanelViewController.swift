@@ -990,7 +990,7 @@ private final class PanelCommentCell: UITableViewCell {
 
       bodyStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       bodyStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 12),
+      bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 6),
       bodyStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -20),
 
       separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),

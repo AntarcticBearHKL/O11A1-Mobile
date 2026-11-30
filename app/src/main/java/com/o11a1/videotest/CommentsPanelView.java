@@ -601,7 +601,7 @@ final class CommentsPanelView extends FrameLayout {
             body.setOrientation(VERTICAL);
             LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            bodyParams.topMargin = NativeTheme.dp(context, 12);
+            bodyParams.topMargin = NativeTheme.dp(context, 6);
             addView(body, bodyParams);
 
             message = new TextView(context);
