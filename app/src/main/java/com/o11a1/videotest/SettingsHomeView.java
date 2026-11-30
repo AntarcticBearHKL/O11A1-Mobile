@@ -16,7 +16,6 @@ import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -190,27 +189,15 @@ final class SettingsHomeView extends FrameLayout {
         holder.addView(titleRow, new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        SeekBar bar = new SeekBar(context);
-        bar.setMax(1000);
-        bar.setProgress(Math.round(speedFraction(
-            FrictionlessSettings.multiplier(context)) * 1000));
+        SettingsBarSlider bar = new SettingsBarSlider(context);
+        bar.setValue(speedFraction(FrictionlessSettings.multiplier(context)));
         LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, dp(30));
         barParams.topMargin = dp(2);
         holder.addView(bar, barParams);
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress,
-                                                    boolean fromUser) {
-                float value = speedValue(progress / 1000f);
-                valueView.setText(speedLabel(value));
-                if (fromUser) FrictionlessSettings.setMultiplier(context, value);
-            }
-
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {
-            }
+        bar.setOnValueChangedListener(value -> {
+            valueView.setText(speedLabel(speedValue(value)));
+            FrictionlessSettings.setMultiplier(context, speedValue(value));
         });
 
         LinearLayout.LayoutParams holderParams = new LinearLayout.LayoutParams(

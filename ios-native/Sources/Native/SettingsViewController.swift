@@ -347,7 +347,7 @@ private final class SettingsRowCell: UITableViewCell {
   private let valueLabel = UILabel()
   private let chevron = UIImageView()
   private let toggle = UISwitch()
-  private let slider = UISlider()
+  private let slider = SettingsBarSlider()
   private let logoutButton = UIButton(type: .custom)
   private var sliderHandler: ((Float) -> Void)?
   private var sliderFormat: ((Float) -> String)?
@@ -403,8 +403,6 @@ private final class SettingsRowCell: UITableViewCell {
     }
     body.addArrangedSubview(titleRow)
 
-    slider.minimumTrackTintColor = NativeTheme.navBlue
-    slider.maximumTrackTintColor = NativeTheme.foreground.withAlphaComponent(0.12)
     slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
     body.addArrangedSubview(slider)
 
@@ -493,8 +491,6 @@ private final class SettingsRowCell: UITableViewCell {
     titleLabel.text = title
     valueLabel.isHidden = false
     slider.isHidden = false
-    slider.minimumValue = 0
-    slider.maximumValue = 1
     slider.value = max(0, min(1, fraction))
     sliderFormat = format
     sliderHandler = action
@@ -521,5 +517,64 @@ private final class SettingsRowCell: UITableViewCell {
 
   @objc private func logoutTapped() {
     logoutHandler?()
+  }
+}
+
+private final class SettingsBarSlider: UIControl {
+  private let track = UIView()
+  private let fill = UIView()
+  private let barHeight: CGFloat = 8
+
+  var value: Float = 0 {
+    didSet { setNeedsLayout() }
+  }
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = true
+    track.isUserInteractionEnabled = false
+    fill.isUserInteractionEnabled = false
+    track.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.10)
+    fill.backgroundColor = NativeTheme.navBlue
+    addSubview(track)
+    addSubview(fill)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override var intrinsicContentSize: CGSize {
+    CGSize(width: UIView.noIntrinsicMetric, height: 30)
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let y = (bounds.height - barHeight) / 2
+    track.frame = CGRect(x: 0, y: y, width: bounds.width, height: barHeight)
+    let width = bounds.width * CGFloat(max(0, min(1, value)))
+    fill.frame = CGRect(x: 0, y: y, width: width, height: barHeight)
+    track.layer.cornerRadius = 3
+    fill.layer.cornerRadius = 3
+  }
+
+  override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+    updateValue(touch)
+    return true
+  }
+
+  override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+    updateValue(touch)
+    return true
+  }
+
+  private func updateValue(_ touch: UITouch) {
+    guard bounds.width > 1 else { return }
+    let x = touch.location(in: self).x
+    let next = Float(max(0, min(1, x / bounds.width)))
+    if abs(next - value) > 0.0001 {
+      value = next
+      sendActions(for: .valueChanged)
+    }
   }
 }
