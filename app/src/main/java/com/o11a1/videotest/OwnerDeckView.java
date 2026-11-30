@@ -43,26 +43,27 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
 
     private final List<OwnerCard> cards = new ArrayList<>();
     private final List<VideoOwner> owners = new ArrayList<>();
+    private final List<Integer> stack = new ArrayList<>();
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ringTrack = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF ringRect = new RectF();
     private final int touchSlop;
+    private final int singleDeckHeight;
+    private final int stackedDeckHeight;
+    private final int singleCardHeight;
+    private final int stackedCardHeight;
     private Listener listener;
     private int currentIndex = 0;
-    private float dragX = 0;
-    private float spread = 0;
+    private float flipValue = 0;
+    private float flipBaseValue = 0;
+    private float lastDirection = -1;
     private boolean snapping = false;
-    private float panBaseDrag = 0;
-    private float panBaseSpread = 0;
-    private ValueAnimator snapAnimator;
-    private int snapToken = 0;
     private boolean dragging = false;
     private boolean moved = false;
     private float downX = 0;
     private float downY = 0;
-    private final int deckHeight;
-    private final int cardHeight;
-    private final int queueGap;
+    private ValueAnimator snapAnimator;
+    private int snapToken = 0;
 
     OwnerDeckView(Context context) {
         super(context);
@@ -70,11 +71,12 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
         setClipToPadding(false);
         setBackgroundColor(Color.TRANSPARENT);
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-        deckHeight = NativeTheme.dp(context, 180);
-        cardHeight = NativeTheme.dp(context, 138);
-        queueGap = NativeTheme.dp(context, 24);
+        singleDeckHeight = NativeTheme.dp(context, 108);
+        stackedDeckHeight = NativeTheme.dp(context, 180);
+        singleCardHeight = NativeTheme.dp(context, 108);
+        stackedCardHeight = NativeTheme.dp(context, 138);
         setLayoutParams(new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, deckHeight));
+            ViewGroup.LayoutParams.MATCH_PARENT, singleDeckHeight));
         FollowStore.addListener(this);
         ringPaint.setStyle(Paint.Style.STROKE);
         ringTrack.setStyle(Paint.Style.STROKE);
@@ -85,6 +87,32 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
 
     void setListener(Listener value) {
         listener = value;
+    }
+
+    private int deckHeight() {
+        return cards.size() > 1 ? stackedDeckHeight : singleDeckHeight;
+    }
+
+    private int cardHeight() {
+        return cards.size() > 1 ? stackedCardHeight : singleCardHeight;
+    }
+
+    private void updateHeight() {
+        int height = deckHeight();
+        ViewGroup.LayoutParams params = getLayoutParams();
+        if (params != null && params.height != height) {
+            params.height = height;
+            setLayoutParams(params);
+        }
+        int ch = cardHeight();
+        for (OwnerCard card : cards) {
+            ViewGroup.LayoutParams lp = card.getLayoutParams();
+            if (lp != null && lp.height != ch) {
+                lp.height = ch;
+                card.setLayoutParams(lp);
+            }
+        }
+        requestLayout();
     }
 
     void setOwners(List<VideoOwner> values) {
@@ -124,6 +152,9 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
         owners.addAll(merged);
         if (sameMids && cards.size() == owners.size()) {
             for (int i = 0; i < owners.size(); i++) cards.get(i).update(owners.get(i));
+            normalizeStack(previousMid);
+            updateHeight();
+            applyTransforms();
             return;
         }
         removeAllViews();
@@ -137,23 +168,47 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
                     listener.onFollow(owners.get(index), next);
                 }
             };
-            addView(card, new LayoutParams(LayoutParams.MATCH_PARENT, cardHeight));
+            addView(card, new LayoutParams(LayoutParams.MATCH_PARENT, cardHeight()));
             cards.add(card);
         }
-        currentIndex = 0;
-        if (previousMid > 0) {
-            for (int i = 0; i < owners.size(); i++) {
-                if (owners.get(i).mid == previousMid) {
-                    currentIndex = i;
-                    break;
-                }
+        normalizeStack(previousMid);
+        flipValue = 0;
+        lastDirection = -1;
+        for (OwnerCard card : cards) applyFollowState(card);
+        updateHeight();
+        requestLayout();
+        applyTransforms();
+    }
+
+    private void normalizeStack(long preferredMid) {
+        stack.clear();
+        if (owners.isEmpty()) {
+            currentIndex = 0;
+            return;
+        }
+        int preferred = -1;
+        for (int i = 0; i < owners.size(); i++) {
+            if (owners.get(i).mid == preferredMid) {
+                preferred = i;
+                break;
             }
         }
-        dragX = 0;
-        spread = 0;
-        for (OwnerCard card : cards) applyFollowState(card);
-        requestLayout();
-        applyTransforms(0, 0);
+        if (preferred >= 0) stack.add(preferred);
+        for (int i = 0; i < owners.size(); i++) {
+            if (!stack.contains(i)) stack.add(i);
+        }
+        currentIndex = stack.get(0);
+    }
+
+    private List<Integer> pendingOrder() {
+        List<Integer> result = new ArrayList<>(stack.size());
+        if (stack.size() > 1) {
+            result.add(stack.get(stack.size() - 1));
+            for (int i = 0; i < stack.size() - 1; i++) result.add(stack.get(i));
+        } else {
+            result.addAll(stack);
+        }
+        return result;
     }
 
     void updateOwner(VideoOwner owner) {
@@ -200,33 +255,36 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
         super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(deckHeight, MeasureSpec.EXACTLY));
+            MeasureSpec.makeMeasureSpec(deckHeight(), MeasureSpec.EXACTLY));
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         int width = r - l;
-        int height = b - t;
-        int top = (height - cardHeight) / 2;
+        int ch = cardHeight();
+        int top = (b - t - ch) / 2;
         for (OwnerCard card : cards) {
-            card.layout(0, top, width, top + cardHeight);
+            card.layout(0, top, width, top + ch);
         }
-        if (!snapping) applyTransforms(dragX, spread);
+        if (!snapping) applyTransforms();
     }
 
-    private int relativeOffset(int index, int count, float drag) {
-        int relative = (index - currentIndex + count) % count;
-        if (relative > count / 2) {
-            relative -= count;
-        } else if (relative == count / 2 && drag > 0) {
-            relative -= count;
+    private float[] restPose(int position, int cardIndex) {
+        if (cards.size() <= 1) return new float[]{0f, 0f, 0f, 1f};
+        switch (position) {
+            case 0:
+                return new float[]{0f, 0f, cardIndex % 2 == 0 ? 1.03f : -1.03f, 1f};
+            case 1:
+                return new float[]{NativeTheme.dp(getContext(), 10),
+                    NativeTheme.dp(getContext(), 8), 3.15f, 0.97f};
+            default:
+                return new float[]{NativeTheme.dp(getContext(), -12),
+                    NativeTheme.dp(getContext(), 16), -3.7f, 0.945f};
         }
-        return relative;
     }
 
-    private void applyTransforms(float drag, float spreadValue) {
+    private void applyTransforms() {
         int count = cards.size();
         if (count == 0) return;
-        int width = Math.max(1, getWidth());
         if (count == 1) {
             OwnerCard card = cards.get(0);
             card.setTranslationX(0);
@@ -234,51 +292,52 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             card.setScaleX(1f);
             card.setScaleY(1f);
             card.setRotation(0);
+            card.setRotationY(0);
             card.setAlpha(1f);
+            card.setTranslationZ(0f);
             card.setClickable(true);
             return;
         }
-        float spread = Math.max(0f, Math.min(1f, spreadValue));
-        float step = width + queueGap;
+        if (stack.size() != count) normalizeStack(currentIndex < owners.size() ? owners.get(currentIndex).mid : 0);
+        if (stack.isEmpty()) return;
+        int width = Math.max(1, getWidth());
+        float p = Math.max(0f, Math.min(1f, Math.abs(flipValue)));
+        float eased = p * p * (3f - 2f * p);
+        List<Integer> order = p > 0.001f ? pendingOrder() : stack;
+        float direction = flipValue < 0 ? -1f : (flipValue > 0 ? 1f : lastDirection);
+        int promoted = stack.get(stack.size() - 1);
         for (int i = 0; i < count; i++) {
             OwnerCard card = cards.get(i);
-            int relative = relativeOffset(i, count, drag);
-            int order = (i - currentIndex + count) % count;
-            int depth = Math.min(2, order);
-            float restX = depth == 1 ? NativeTheme.dp(getContext(), 10)
-                : depth == 2 ? NativeTheme.dp(getContext(), -12) : 0;
-            float restY = depth == 1 ? NativeTheme.dp(getContext(), 8)
-                : depth == 2 ? NativeTheme.dp(getContext(), 16) : 0;
-            float restRotation = depth == 1 ? 3.4f : depth == 2 ? -4.3f : 0f;
-            float restScale = depth == 1 ? 0.97f : depth == 2 ? 0.945f : 1f;
-            float queueX = i == currentIndex ? drag : relative * step + drag;
-            // The front card tracks the finger exactly; behind cards fan out.
-            float x = i == currentIndex ? drag
-                : restX + (queueX - restX) * spread;
-            float y = restY * (1f - spread);
-            float scale = restScale + (1f - restScale) * spread;
-            float dragTilt = i == currentIndex ? drag / width * 0.7f : 0f;
-            float rotation = restRotation * (1f - spread) + dragTilt;
+            int fromPosition = stack.indexOf(i);
+            int toPosition = order.indexOf(i);
+            if (fromPosition < 0 || toPosition < 0) continue;
+            float[] from = restPose(fromPosition, i);
+            float[] to = restPose(toPosition, i);
+            float x = from[0] + (to[0] - from[0]) * eased;
+            float y = from[1] + (to[1] - from[1]) * eased;
+            float rotation = from[2] + (to[2] - from[2]) * eased;
+            float scale = from[3] + (to[3] - from[3]) * eased;
+            float rotationY = 0f;
+            if (i == promoted) {
+                float arc = (float) Math.sin(p * Math.PI);
+                x += direction * arc * width * 0.24f;
+                y -= arc * NativeTheme.dp(getContext(), 30);
+                rotation += direction * arc * 5.2f;
+                rotationY = direction * arc * 95f;
+            }
             card.setTranslationX(x);
             card.setTranslationY(y);
             card.setScaleX(scale);
             card.setScaleY(scale);
             card.setRotation(rotation);
-            card.setAlpha(i == currentIndex ? 1f :
-                Math.max(0.35f, 1f - depth * 0.18f));
-            card.setClickable(i == currentIndex && !snapping);
-            card.setElevation(0);
+            card.setRotationY(rotationY);
+            card.setAlpha(1f);
+            int reference = p > 0.5f ? toPosition : fromPosition;
+            card.setTranslationZ(i == promoted && p > 0.25f
+                ? NativeTheme.dp(getContext(), 30)
+                : NativeTheme.dp(getContext(), -Math.min(2, reference)));
+            card.setClickable(i == stack.get(0) && !snapping && p < 0.01f);
         }
-    }
-
-    private int maxSteps() {
-        return Math.max(1, cards.size() / 2);
-    }
-
-    private float fanProgress(float distance) {
-        float ramp = Math.max(NativeTheme.dp(getContext(), 140), getWidth() * 0.5f);
-        float t = Math.max(0f, Math.min(1f, distance / Math.max(1f, ramp)));
-        return t * t * (3f - 2f * t);
     }
 
     private void stopSnap() {
@@ -289,93 +348,69 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
         }
         if (snapping) {
             snapping = false;
-            applyTransforms(dragX, spread);
+            applyTransforms();
         }
     }
 
-    private void snap(final int steps) {
+    private void snap(final float target) {
         stopSnap();
-        if (cards.isEmpty()) return;
-        snapping = true;
-        final int count = cards.size();
-        final float step = Math.max(1, getWidth()) + queueGap;
-        final float startDrag = dragX;
-        final float startSpread = spread;
-        final int target = ((currentIndex + steps) % count + count) % count;
-        final float targetDrag = -steps * step;
-        if (steps == 0) {
-            final int token = ++snapToken;
-            ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-            animator.setDuration(300);
-            animator.setInterpolator(new DecelerateInterpolator());
-            animator.addUpdateListener(value -> {
-                if (token != snapToken) return;
-                float t = (float) value.getAnimatedValue();
-                dragX = startDrag * (1f - t);
-                spread = startSpread * (1f - t);
-                applyTransforms(dragX, spread);
-            });
-            animator.addListener(new android.animation.AnimatorListenerAdapter() {
-                @Override public void onAnimationEnd(android.animation.Animator animation) {
-                    if (token != snapToken) return;
-                    snapAnimator = null;
-                    dragX = 0;
-                    spread = 0;
-                    snapping = false;
-                    applyTransforms(0, 0);
-                }
-            });
-            snapAnimator = animator;
-            animator.start();
+        if (cards.size() <= 1) return;
+        if (Math.abs(flipValue - target) < 0.001f) {
+            flipValue = target == 0 ? 0 : flipValue;
+            applyTransforms();
+            if (target != 0) commitFlip();
             return;
         }
+        snapping = true;
         final int token = ++snapToken;
-        ValueAnimator move = ValueAnimator.ofFloat(0f, 1f);
-        move.setDuration(220);
-        move.setInterpolator(new DecelerateInterpolator());
-        move.addUpdateListener(value -> {
+        final float from = flipValue;
+        final float to = target;
+        final List<Integer> targetOrder = target == 0 ? null : pendingOrder();
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(300);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(value -> {
             if (token != snapToken) return;
             float t = (float) value.getAnimatedValue();
-            dragX = startDrag + (targetDrag - startDrag) * t;
-            spread = startSpread + (1f - startSpread) * t;
-            applyTransforms(dragX, spread);
+            flipValue = from + (to - from) * t;
+            applyTransforms();
         });
-        move.addListener(new android.animation.AnimatorListenerAdapter() {
+        animator.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator animation) {
                 if (token != snapToken) return;
-                currentIndex = target;
-                dragX = 0;
-                spread = 1f;
-                applyTransforms(0, 1f);
-                ValueAnimator fold = ValueAnimator.ofFloat(1f, 0f);
-                fold.setDuration(240);
-                fold.setInterpolator(new DecelerateInterpolator());
-                fold.addUpdateListener(value -> {
-                    if (token != snapToken) return;
-                    spread = (float) value.getAnimatedValue();
-                    applyTransforms(0, spread);
-                });
-                fold.addListener(new android.animation.AnimatorListenerAdapter() {
-                    @Override public void onAnimationEnd(android.animation.Animator animation) {
-                        if (token != snapToken) return;
-                        snapAnimator = null;
-                        dragX = 0;
-                        spread = 0;
-                        snapping = false;
-                        applyTransforms(0, 0);
-                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-                    }
-                });
-                snapAnimator = fold;
-                fold.start();
+                snapAnimator = null;
+                flipValue = to;
+                if (targetOrder != null) {
+                    stack.clear();
+                    stack.addAll(targetOrder);
+                    currentIndex = stack.get(0);
+                }
+                flipValue = 0;
+                snapping = false;
+                applyTransforms();
+                if (targetOrder != null) {
+                    performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                }
             }
         });
-        snapAnimator = move;
-        move.start();
+        snapAnimator = animator;
+        animator.start();
+    }
+
+    private void commitFlip() {
+        List<Integer> order = pendingOrder();
+        stack.clear();
+        stack.addAll(order);
+        currentIndex = stack.get(0);
+        flipValue = 0;
+        snapping = false;
+        applyTransforms();
+        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
         if (cards.size() <= 1) return false;
+        if (dragging) return true;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = event.getX();
@@ -388,15 +423,13 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
                 float dy = event.getY() - downY;
                 if (Math.abs(dx) > touchSlop * 1.2f
                     && Math.abs(dx) > Math.abs(dy) * 1.15f) {
+                    float distance = Math.max(NativeTheme.dp(getContext(), 90),
+                        getWidth() * 0.30f);
                     if (snapping) {
-                        // Take over the release animation without jumping:
-                        // the current visual drag becomes the base.
                         stopSnap();
-                        panBaseDrag = dragX - dx;
-                        panBaseSpread = spread;
+                        flipBaseValue = flipValue - dx / distance;
                     } else {
-                        panBaseDrag = dragX;
-                        panBaseSpread = spread;
+                        flipBaseValue = flipValue;
                     }
                     dragging = true;
                     moved = true;
@@ -411,14 +444,13 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (cards.size() <= 1) return super.onTouchEvent(event);
-        int width = Math.max(1, getWidth());
-        float step = width + queueGap;
-        float limit = maxSteps() * step;
+        float distance = Math.max(NativeTheme.dp(getContext(), 90), getWidth() * 0.30f);
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = event.getX();
                 downY = event.getY();
                 dragging = false;
+                moved = false;
                 return true;
             case MotionEvent.ACTION_MOVE:
                 float dx = event.getX() - downX;
@@ -427,11 +459,9 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
                     if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.15f) {
                         if (snapping) {
                             stopSnap();
-                            panBaseDrag = dragX - dx;
-                            panBaseSpread = spread;
+                            flipBaseValue = flipValue - dx / distance;
                         } else {
-                            panBaseDrag = dragX;
-                            panBaseSpread = spread;
+                            flipBaseValue = flipValue;
                         }
                         dragging = true;
                         moved = true;
@@ -439,9 +469,11 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
                         return true;
                     }
                 }
-                dragX = Math.max(-limit, Math.min(limit, panBaseDrag + dx));
-                spread = Math.max(panBaseSpread, fanProgress(Math.abs(dragX)));
-                applyTransforms(dragX, spread);
+                flipValue = Math.max(-1f, Math.min(1f, flipBaseValue + dx / distance));
+                if (Math.abs(flipValue) > 0.001f) {
+                    lastDirection = flipValue < 0 ? -1f : 1f;
+                }
+                applyTransforms();
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
@@ -453,10 +485,9 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
                     }
                     return true;
                 }
-                float projected = dragX;
-                int steps = Math.round(-projected / step);
-                steps = Math.max(-maxSteps(), Math.min(maxSteps(), steps));
-                snap(steps);
+                float target = Math.abs(flipValue) >= 0.38f
+                    ? (flipValue < 0 ? -1f : 1f) : 0f;
+                snap(target);
                 dragging = false;
                 return true;
             default:
@@ -507,6 +538,7 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             this.owner = value;
             setClipChildren(false);
             setClickable(true);
+            setCameraDistance(getResources().getDisplayMetrics().density * 900f);
 
             hero = new View(context);
             GradientDrawable heroBackground = NativeTheme.ownerGradient(
