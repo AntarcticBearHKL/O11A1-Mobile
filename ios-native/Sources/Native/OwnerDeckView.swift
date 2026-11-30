@@ -60,6 +60,9 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     super.didMoveToWindow()
     if window == nil {
       stopSettle()
+      dragX = 0
+      spread = 0
+      applyCardTransforms(drag: 0, spread: 0)
     }
   }
 

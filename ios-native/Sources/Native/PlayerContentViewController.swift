@@ -136,7 +136,7 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     swipe.cancelsTouchesInView = true
     view.addGestureRecognizer(swipe)
     tabSwipePan = swipe
-    detail?.requireTabSwipe(swipe)
+    detail.requireTabSwipe(swipe)
   }
 
   override func viewDidLayoutSubviews() {
