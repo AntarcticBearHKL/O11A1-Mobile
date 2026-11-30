@@ -63,9 +63,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     private final TextView coinValue;
     private final TextView favValue;
     private final TextView shareLabel;
-    private final LinearLayout coinMineIcons;
     private final ImageView likeIcon;
-    private final ImageView coinIcon;
+    private final CoinStateView coinIcon;
     private final ImageView favIcon;
     private final ImageView cover;
     private final TextView durationChip;
@@ -90,7 +89,6 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     private int pendingOwnerRequests = 0;
     private boolean likeOn = false;
     private boolean favOn = false;
-    private boolean coinOn = false;
     private int userCoins = 0;
     private boolean likeRequesting = false;
     private boolean coinRequesting = false;
@@ -233,14 +231,13 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         stack.addView(actions, actionParams);
 
         likeIcon = new ImageView(context);
-        coinIcon = new ImageView(context);
+        coinIcon = new CoinStateView(context);
         favIcon = new ImageView(context);
         TextView[] values = new TextView[4];
         likeValue = new TextView(context);
         coinValue = new TextView(context);
         favValue = new TextView(context);
         shareLabel = new TextView(context);
-        coinMineIcons = new LinearLayout(context);
         values[0] = likeValue;
         values[1] = coinValue;
         values[2] = favValue;
@@ -250,7 +247,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
             R.drawable.ic_share};
         int[] tints = {0xFFF99FB7, 0xFFFACD72, 0xFFFAB080, 0xFF8BCDEC};
         String[] labels = {"点赞", "投币", "收藏", "分享"};
-        ImageView[] iconViews = {likeIcon, coinIcon, favIcon, null};
+        ImageView[] iconViews = {likeIcon, null, favIcon, null};
         View.OnClickListener[] clicks = {
             v -> toggleLike(),
             v -> addCoin(),
@@ -262,7 +259,10 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
             group.setOrientation(LinearLayout.VERTICAL);
             group.setGravity(Gravity.CENTER);
             group.setOnClickListener(clicks[i]);
-            if (iconViews[i] != null) {
+            if (i == 1) {
+                group.addView(coinIcon, new LinearLayout.LayoutParams(
+                    NativeTheme.dp(context, 24), NativeTheme.dp(context, 24)));
+            } else if (iconViews[i] != null) {
                 iconViews[i].setImageResource(icons[i]);
                 iconViews[i].setColorFilter(tints[i]);
                 group.addView(iconViews[i], new LinearLayout.LayoutParams(
@@ -282,15 +282,6 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             valueParams.topMargin = NativeTheme.dp(context, 4);
             group.addView(values[i], valueParams);
-            if (i == 1) {
-                coinMineIcons.setOrientation(LinearLayout.HORIZONTAL);
-                coinMineIcons.setGravity(Gravity.CENTER);
-                coinMineIcons.setVisibility(View.GONE);
-                LinearLayout.LayoutParams mineParams = new LinearLayout.LayoutParams(
-                    LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-                mineParams.topMargin = NativeTheme.dp(context, 1);
-                group.addView(coinMineIcons, mineParams);
-            }
             actions.addView(group, new LinearLayout.LayoutParams(0,
                 LayoutParams.WRAP_CONTENT, 1f));
         }
@@ -513,7 +504,6 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         likeOn = value.optBoolean("liked", false);
         favOn = value.optBoolean("faved", false);
         userCoins = Math.max(0, Math.min(2, value.optInt("coined", 0)));
-        coinOn = userCoins > 0;
         favoriteFolders.clear();
         JSONArray folderRows = value.optJSONArray("favoriteFolders");
         if (folderRows != null) {
@@ -897,28 +887,16 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     }
 
     private void updateActions() {
-        coinOn = userCoins > 0;
+        updateActions(false);
+    }
+
+    private void updateActions(boolean animateCoin) {
         likeValue.setText(NativeTheme.count(likeCount));
         coinValue.setText(NativeTheme.count(coinCount));
         favValue.setText(NativeTheme.count(favCount));
         likeIcon.setColorFilter(likeOn ? 0xFFE9638D : 0xFFF99FB7);
-        coinIcon.setColorFilter(coinOn ? 0xFFE6A53C : 0xFFFACD72);
         favIcon.setColorFilter(favOn ? 0xFFE87F4F : 0xFFFAB080);
-        updateCoinMineIcons();
-    }
-
-    private void updateCoinMineIcons() {
-        coinMineIcons.removeAllViews();
-        coinMineIcons.setVisibility(userCoins > 0 ? View.VISIBLE : View.GONE);
-        for (int i = 0; i < userCoins; i += 1) {
-            ImageView icon = new ImageView(context);
-            icon.setImageResource(R.drawable.ic_coin);
-            icon.setColorFilter(0xFFE6A53C);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 10), NativeTheme.dp(context, 10));
-            if (i > 0) params.leftMargin = NativeTheme.dp(context, 1);
-            coinMineIcons.addView(icon, params);
-        }
+        coinIcon.setCoins(userCoins, animateCoin);
     }
 
     private void toggleFollow(VideoOwner owner, boolean next) {
@@ -979,7 +957,6 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
                     return;
                 }
                 boolean wasLiked = likeOn;
-                int previousCoins = userCoins;
                 userCoins = Math.min(2, userCoins + 1);
                 coinCount += 1;
                 boolean apiLiked = value.optBoolean("liked", false);
@@ -987,8 +964,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
                     likeOn = true;
                     likeCount += 1;
                 }
-                updateActions();
-                playCoinAnimation(userCoins == 2 ? 2 : 1, previousCoins);
+                updateActions(true);
+                playCoinAnimation();
                 if (!wasLiked) animateLike(true);
             });
         });
@@ -1043,77 +1020,15 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
             .start();
     }
 
-    private void playCoinAnimation(int count, int previousCoins) {
-        coinIcon.animate().cancel();
-        coinIcon.setScaleX(0.6f);
-        coinIcon.setScaleY(0.6f);
-        coinIcon.animate()
+    private void playCoinAnimation() {
+        coinValue.animate().cancel();
+        coinValue.setScaleX(0.72f);
+        coinValue.setScaleY(0.72f);
+        coinValue.animate()
             .scaleX(1f)
             .scaleY(1f)
             .setDuration(300)
-            .setInterpolator(new android.view.animation.OvershootInterpolator(2.5f))
-            .start();
-        for (int i = previousCoins; i < coinMineIcons.getChildCount(); i += 1) {
-            View badge = coinMineIcons.getChildAt(i);
-            badge.setAlpha(0f);
-            badge.setScaleX(0.2f);
-            badge.setScaleY(0.2f);
-            badge.animate()
-                .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setStartDelay(60L + (i - previousCoins) * 60L)
-                .setDuration(260)
-                .setInterpolator(new android.view.animation.OvershootInterpolator(2f))
-                .start();
-        }
-        int[] icon = new int[2];
-        int[] root = new int[2];
-        coinIcon.getLocationInWindow(icon);
-        getLocationInWindow(root);
-        float startX = icon[0] - root[0];
-        float startY = icon[1] - root[1];
-        int total = Math.max(1, count);
-        for (int i = 0; i < total; i += 1) {
-            ImageView coin = new ImageView(context);
-            coin.setImageResource(R.drawable.ic_coin);
-            coin.setColorFilter(0xFFE6A53C);
-            coin.setAlpha(1f);
-            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                NativeTheme.dp(context, 18), NativeTheme.dp(context, 18));
-            int drift = total > 1 ? (i == 0 ? -NativeTheme.dp(context, 9)
-                : NativeTheme.dp(context, 9)) : 0;
-            params.leftMargin = Math.round(startX) + drift;
-            params.topMargin = Math.round(startY);
-            addView(coin, params);
-            coin.animate()
-                .translationY(-NativeTheme.dp(context, 60))
-                .translationX(drift * 0.7f)
-                .rotation(150f)
-                .scaleX(0.5f)
-                .scaleY(0.5f)
-                .alpha(0f)
-                .setStartDelay(i * 70L)
-                .setDuration(620)
-                .withEndAction(() -> removeView(coin))
-                .start();
-        }
-        TextView plus = new TextView(context);
-        plus.setText("+1");
-        plus.setTextColor(0xFFE6A53C);
-        plus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        plus.setTypeface(Typeface.DEFAULT_BOLD);
-        plus.measure(0, 0);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        params.leftMargin = Math.round(startX) - plus.getMeasuredWidth() / 2;
-        params.topMargin = Math.round(startY) - NativeTheme.dp(context, 18);
-        addView(plus, params);
-        plus.animate()
-            .translationY(-NativeTheme.dp(context, 34))
-            .alpha(0f)
-            .setDuration(600)
-            .withEndAction(() -> removeView(plus))
+            .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f))
             .start();
     }
 
