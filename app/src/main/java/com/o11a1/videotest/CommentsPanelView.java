@@ -250,8 +250,10 @@ final class CommentsPanelView extends FrameLayout {
             notifyRow(item.rpid);
             return;
         }
+        if (state.pendingExpand) return;
         state.expanded = true;
         if (!state.loadedOnce && !state.loading) {
+            state.pendingExpand = true;
             fetchReplyPage(item.rpid, 1, true);
         } else {
             notifyRow(item.rpid);
@@ -286,6 +288,7 @@ final class CommentsPanelView extends FrameLayout {
                 ReplyState current = replyStates.get(rpid);
                 if (current == null) return;
                 current.loading = false;
+                current.pendingExpand = false;
                 if (value == null || !value.optBoolean("ok", false)) {
                     current.hasMore = false;
                     if (current.items.isEmpty()) current.expanded = false;
@@ -469,6 +472,7 @@ final class CommentsPanelView extends FrameLayout {
         boolean loading = false;
         boolean expanded = false;
         boolean loadedOnce = false;
+        boolean pendingExpand = false;
     }
 
     static final class CommentItem {

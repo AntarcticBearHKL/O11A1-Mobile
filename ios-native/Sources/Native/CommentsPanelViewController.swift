@@ -539,9 +539,8 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       return
     }
     if pendingExpansionRoots.contains(root) {
-      // A second tap while the first page is still loading cancels the
-      // expansion; the response will be cached for the next tap.
-      pendingExpansionRoots.remove(root)
+      // The first page is still on its way; ignore repeated taps so the row
+      // expands exactly once when the replies are ready.
       return
     }
     let all = cached ?? []
@@ -552,6 +551,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       // layout again a moment later.
       pendingExpansionRoots.insert(root)
       loadingReplies.insert(root)
+      setReplyLoading(true, root: root)
       fetchReplyPage(root: root, page: 1, expandWhenLoaded: true)
       return
     }
@@ -564,6 +564,14 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
         || (all.isEmpty && item.replies > 0)
     }
     reloadComment(root)
+  }
+
+  private func setReplyLoading(_ loading: Bool, root: Int64) {
+    guard let index = items.firstIndex(where: { $0.rpid == root }),
+          let cell = table.cellForRow(
+            at: IndexPath(row: index, section: 0)) as? PanelCommentCell
+    else { return }
+    cell.setReplyLoading(loading)
   }
 
   private func loadMoreReplies(_ item: CommentItem) {
@@ -592,6 +600,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     BiliAPI.shared.commentReplies(aid: aid, root: root, page: page) { [weak self] result in
       guard let self = self else { return }
       self.loadingReplies.remove(root)
+      self.setReplyLoading(false, root: root)
       switch result {
       case .failure:
         self.pendingExpansionRoots.remove(root)
@@ -684,7 +693,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   }
 
   private func restoreScrollAnchor(_ anchor: ScrollAnchor?) {
-    guard let anchor,
+    guard let anchor = anchor,
           table.numberOfRows(inSection: 0) > anchor.index else { return }
     let rowTop = table.rectForRow(
       at: IndexPath(row: anchor.index, section: 0)).minY
@@ -862,6 +871,7 @@ private final class PanelCommentCell: UITableViewCell {
   private let likes = UILabel()
   private let repliesCount = UILabel()
   private let time = UILabel()
+  private let replySpinner = UIActivityIndicatorView(style: .medium)
   private let message = CommentMessageLabel()
   private let imageStrip = CommentImageStrip()
   private let repliesStack = UIStackView()
@@ -939,6 +949,15 @@ private final class PanelCommentCell: UITableViewCell {
     contentView.addSubview(titleRow)
     titleRow.translatesAutoresizingMaskIntoConstraints = false
 
+    replySpinner.hidesWhenStopped = true
+    replySpinner.color = NativeTheme.navBlue
+    replySpinner.translatesAutoresizingMaskIntoConstraints = false
+    contentView.addSubview(replySpinner)
+    NSLayoutConstraint.activate([
+      replySpinner.centerXAnchor.constraint(equalTo: repliesCount.centerXAnchor),
+      replySpinner.centerYAnchor.constraint(equalTo: repliesCount.centerYAnchor),
+    ])
+
     message.font = UIFont.systemFont(ofSize: 16.5, weight: .regular)
     message.textColor = NativeTheme.foreground.withAlphaComponent(0.9)
     message.textAlignment = .left
@@ -997,6 +1016,16 @@ private final class PanelCommentCell: UITableViewCell {
     imageStrip.setImages([])
     repliesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
     onLoadMoreReplies = nil
+    setReplyLoading(false)
+  }
+
+  func setReplyLoading(_ loading: Bool) {
+    repliesCount.alpha = loading ? 0 : 1
+    if loading {
+      replySpinner.startAnimating()
+    } else {
+      replySpinner.stopAnimating()
+    }
   }
 
   func configure(_ item: CommentItem, replies items: [CommentItem],
@@ -1026,6 +1055,9 @@ private final class PanelCommentCell: UITableViewCell {
                                          tint: NativeTheme.navBlue,
                                          value: count,
                                          size: 10.5)
+    if !measureOnly {
+      setReplyLoading(loading && !expanded)
+    }
     separator.backgroundColor = NativeTheme.commentSeparator
     if !measureOnly {
       ImageLoader.shared.load(item.face, into: avatar)
