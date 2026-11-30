@@ -15,8 +15,22 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   private var dragX: CGFloat = 0
   private var spread: CGFloat = 0
   private var isSnapping = false
-  private let deckHeight: CGFloat = 126
+  private let deckHeight: CGFloat = 180
+  private let cardHeight: CGFloat = 138
   private let queueGap: CGFloat = 24
+  private var panBaseDrag: CGFloat = 0
+  private var panBaseSpread: CGFloat = 0
+
+  private var settleLink: CADisplayLink?
+  private var settleStartTime: CFTimeInterval = 0
+  private var settleDuration: CFTimeInterval = 0
+  private var settleFromDrag: CGFloat = 0
+  private var settleFromSpread: CGFloat = 0
+  private var settleToDrag: CGFloat = 0
+  private var settleToSpread: CGFloat = 0
+  private var settleTargetIndex = 0
+  private var settlePhase = 0
+  private var settleSteps = 0
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -38,6 +52,17 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     fatalError("init(coder:) has not been implemented")
   }
 
+  deinit {
+    settleLink?.invalidate()
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window == nil {
+      stopSettle()
+    }
+  }
+
   var deckPan: UIPanGestureRecognizer { pan }
 
   var isStacked: Bool { cards.count > 1 }
@@ -46,14 +71,14 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     super.layoutSubviews()
     let width = bounds.width
     guard width > 1 else { return }
-    let height = deckHeight
+    let top = (deckHeight - cardHeight) / 2
     for card in cards {
       if cards.count == 1 {
         card.transform = .identity
-        card.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        card.frame = CGRect(x: 0, y: top, width: width, height: cardHeight)
       } else {
-        card.bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        card.center = CGPoint(x: width / 2, y: height / 2)
+        card.bounds = CGRect(x: 0, y: 0, width: width, height: cardHeight)
+        card.center = CGPoint(x: width / 2, y: deckHeight / 2)
       }
     }
     if !isSnapping {
@@ -69,6 +94,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   // MARK: - Data
 
   func setOwners(_ newOwners: [VideoOwner]) {
+    stopSettle()
     let previousMid = owners.indices.contains(currentIndex) ? owners[currentIndex].mid : 0
     let sameMids = owners.map { $0.mid } == newOwners.map { $0.mid }
     var merged = newOwners
@@ -148,90 +174,128 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   }
 
   @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
-    guard cards.count > 1, !isSnapping else { return }
+    guard cards.count > 1 else { return }
     let limit = CGFloat(maxSteps) * stepWidth
     switch gesture.state {
     case .began:
-      dragX = 0
-      spread = 0
+      // A new touch takes over the release animation immediately. The deck
+      // continues from its current on-screen position instead of waiting for
+      // the previous snap to finish.
+      stopSettle()
+      panBaseDrag = dragX
+      panBaseSpread = spread
       applyCardTransforms(drag: dragX, spread: spread)
     case .changed:
       let translation = gesture.translation(in: self).x
-      dragX = max(-limit, min(limit, translation))
-      // The deck fans out from the scattered stack during the first part of
-      // the drag; the progress stays tied to the finger.
-      spread = fanProgress(abs(dragX))
+      dragX = max(-limit, min(limit, panBaseDrag + translation))
+      // A longer ramp makes the stack-to-queue fan visible while the finger
+      // moves; the front card itself always tracks the finger one-to-one.
+      spread = max(panBaseSpread, fanProgress(abs(dragX)))
       applyCardTransforms(drag: dragX, spread: spread)
     case .ended, .cancelled:
       let velocity = gesture.velocity(in: self).x
       let projected = dragX + velocity * 0.16
       var steps = Int((-projected / stepWidth).rounded())
       steps = max(-maxSteps, min(maxSteps, steps))
-      settle(steps: steps, velocity: velocity)
+      startSettle(steps: steps, velocity: velocity)
     default:
       break
     }
   }
 
   private func fanProgress(_ distance: CGFloat) -> CGFloat {
-    let t = max(0, min(1, distance / 56))
+    let width = max(1, bounds.width)
+    let ramp = max(140, width * 0.5)
+    let t = max(0, min(1, distance / ramp))
     return t * t * (3 - 2 * t)
   }
 
-  /// Releases always play to the end. The cards first finish moving to a real
-  /// queue position, then the queue folds back into the stack; the current
-  /// card is swapped while both layouts look identical, so nothing flashes.
-  private func settle(steps: Int, velocity: CGFloat) {
-    let count = cards.count
-    let targetDrag = -CGFloat(steps) * stepWidth
-    let targetIndex = ((currentIndex + steps) % count + count) % count
+  /// Release animation. It is driven by a display link so a new drag can stop
+  /// it mid-flight and continue from the exact positions on screen.
+  private func startSettle(steps: Int, velocity: CGFloat) {
+    stopSettle()
+    guard !cards.isEmpty else { return }
+    settleSteps = steps
+    settleTargetIndex = ((currentIndex + steps) % cards.count + cards.count) % cards.count
     isSnapping = true
     if steps == 0 {
-      UIView.animate(
-        withDuration: 0.44,
-        delay: 0,
-        usingSpringWithDamping: 0.82,
-        initialSpringVelocity: min(1.8, abs(velocity) / 900),
-        options: [.allowUserInteraction, .beginFromCurrentState]
-      ) {
-        self.applyCardTransforms(drag: 0, spread: 0)
-      } completion: { _ in
-        self.dragX = 0
-        self.spread = 0
-        self.isSnapping = false
-        self.applyCardTransforms(drag: 0, spread: 0)
-      }
+      beginSettlePhase(
+        phase: 0,
+        fromDrag: dragX,
+        fromSpread: spread,
+        toDrag: 0,
+        toSpread: 0,
+        duration: 0.30)
+    } else {
+      beginSettlePhase(
+        phase: 0,
+        fromDrag: dragX,
+        fromSpread: spread,
+        toDrag: -CGFloat(steps) * stepWidth,
+        toSpread: 1,
+        duration: 0.22)
+    }
+  }
+
+  private func beginSettlePhase(phase: Int, fromDrag: CGFloat,
+                                fromSpread: CGFloat, toDrag: CGFloat,
+                                toSpread: CGFloat, duration: CFTimeInterval) {
+    settlePhase = phase
+    settleFromDrag = fromDrag
+    settleFromSpread = fromSpread
+    settleToDrag = toDrag
+    settleToSpread = toSpread
+    settleDuration = duration
+    settleStartTime = CACurrentMediaTime()
+    let link = CADisplayLink(target: self, selector: #selector(settleTick(_:)))
+    link.add(to: .main, forMode: .common)
+    settleLink = link
+  }
+
+  @objc private func settleTick(_ link: CADisplayLink) {
+    let elapsed = CACurrentMediaTime() - settleStartTime
+    let t = max(0, min(1, elapsed / max(0.001, settleDuration)))
+    let eased = 1 - pow(1 - t, 3)
+    dragX = settleFromDrag + (settleToDrag - settleFromDrag) * eased
+    spread = settleFromSpread + (settleToSpread - settleFromSpread) * eased
+    applyCardTransforms(drag: dragX, spread: spread)
+    if t >= 1 {
+      link.invalidate()
+      settleLink = nil
+      finishSettlePhase()
+    }
+  }
+
+  private func finishSettlePhase() {
+    if settlePhase == 0, settleSteps != 0 {
+      // Same visual position, new logical front card.
+      currentIndex = settleTargetIndex
+      dragX = 0
+      spread = 1
+      applyCardTransforms(drag: 0, spread: 1)
+      beginSettlePhase(
+        phase: 1,
+        fromDrag: 0,
+        fromSpread: 1,
+        toDrag: 0,
+        toSpread: 0,
+        duration: 0.24)
       return
     }
-    UIView.animate(
-      withDuration: 0.26,
-      delay: 0,
-      usingSpringWithDamping: 0.9,
-      initialSpringVelocity: min(2.0, abs(velocity) / 1000),
-      options: [.allowUserInteraction, .beginFromCurrentState]
-    ) {
-      self.applyCardTransforms(drag: targetDrag, spread: 1)
-    } completion: { _ in
-      // Same visual position, new logical front card.
-      self.currentIndex = targetIndex
-      self.dragX = 0
-      self.spread = 1
-      self.applyCardTransforms(drag: 0, spread: 1)
-      UIView.animate(
-        withDuration: 0.42,
-        delay: 0.03,
-        usingSpringWithDamping: 0.80,
-        initialSpringVelocity: 0.15,
-        options: [.allowUserInteraction, .beginFromCurrentState]
-      ) {
-        self.applyCardTransforms(drag: 0, spread: 0)
-      } completion: { _ in
-        self.spread = 0
-        self.isSnapping = false
-        self.applyCardTransforms(drag: 0, spread: 0)
-        UISelectionFeedbackGenerator().selectionChanged()
-      }
+    dragX = 0
+    spread = 0
+    isSnapping = false
+    settleLink = nil
+    applyCardTransforms(drag: 0, spread: 0)
+    if settleSteps != 0 {
+      UISelectionFeedbackGenerator().selectionChanged()
     }
+  }
+
+  private func stopSettle() {
+    settleLink?.invalidate()
+    settleLink = nil
+    isSnapping = false
   }
 
   private func relativeOffset(index: Int, count: Int, drag: CGFloat) -> Int {
@@ -254,9 +318,9 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   private func restPose(depth: Int) -> RestPose {
     switch depth {
     case 1:
-      return RestPose(x: 9, y: 9, rotation: 0.045, scale: 0.975)
+      return RestPose(x: 10, y: 8, rotation: 0.06, scale: 0.97)
     case 2:
-      return RestPose(x: -11, y: 18, rotation: -0.055, scale: 0.952)
+      return RestPose(x: -12, y: 16, rotation: -0.075, scale: 0.945)
     default:
       return RestPose(x: 0, y: 0, rotation: 0, scale: 1)
     }
@@ -315,7 +379,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     guard gestureRecognizer === pan else { return true }
-    guard cards.count > 1, !isSnapping else { return false }
+    guard cards.count > 1 else { return false }
     let velocity = pan.velocity(in: self)
     return abs(velocity.x) > abs(velocity.y) * 1.15
   }

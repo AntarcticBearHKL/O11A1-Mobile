@@ -192,7 +192,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
 
         ownerDeck = new OwnerDeckView(context);
         LinearLayout.LayoutParams deckParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 126));
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 180));
         deckParams.topMargin = NativeTheme.dp(context, 14);
         stack.addView(ownerDeck, deckParams);
         ownerDeck.setListener(new OwnerDeckView.Listener() {

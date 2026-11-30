@@ -123,9 +123,11 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     tabSwipeSuppressedUntil = max(tabSwipeSuppressedUntil, tabSwitchLockedUntil)
     configureTabButtons()
     show(selected, animated: false)
-    // Build the detail page immediately so its ten recommended videos start
-    // loading as soon as the player opens, not when the tab is first shown.
-    _ = ensureDetail()
+    // Build and load the detail page immediately so the owner colours/info and
+    // the ten UP recommendations start fetching as soon as the player opens,
+    // not when the user first opens the 详情 tab.
+    let detail = ensureDetail()
+    detail.loadViewIfNeeded()
     loadPages()
 
     let swipe = UIPanGestureRecognizer(
