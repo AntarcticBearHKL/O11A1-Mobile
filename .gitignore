@@ -7,3 +7,4 @@ local.properties
 ios-native/O11A1.xcodeproj/
 ios-native/build-*/
 ios-native/artifacts/
+sideloadlydaemon.log
