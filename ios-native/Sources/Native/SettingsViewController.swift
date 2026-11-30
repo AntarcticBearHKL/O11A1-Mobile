@@ -25,6 +25,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   ]
   private let feedLayouts = ["单列大卡", "双列瀑布"]
   private var sections: [Section] = []
+  private var sideLyingObserver: NSObjectProtocol?
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -55,6 +56,18 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     BiliAPI.shared.account { [weak self] info in
       self?.account = info
       self?.rebuildSections()
+    }
+    sideLyingObserver = NotificationCenter.default.addObserver(
+      forName: SideLyingMode.changed, object: nil, queue: .main
+    ) { [weak self] _ in
+      guard let self = self, self.viewIfLoaded?.window != nil else { return }
+      DispatchQueue.main.async { [weak self] in self?.rebuildSections() }
+    }
+  }
+
+  deinit {
+    if let observer = sideLyingObserver {
+      NotificationCenter.default.removeObserver(observer)
     }
   }
 

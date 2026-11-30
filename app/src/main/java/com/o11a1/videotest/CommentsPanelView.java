@@ -934,7 +934,7 @@ final class CommentsPanelView extends FrameLayout {
     static final class CommentImageViewer {
         static void show(Context context, List<String> urls, int start) {
             if (urls == null || urls.isEmpty()) return;
-            Dialog dialog = new Dialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+            Dialog dialog = new SideLyingDialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             dialog.setCancelable(true);
             if (dialog.getWindow() != null) {

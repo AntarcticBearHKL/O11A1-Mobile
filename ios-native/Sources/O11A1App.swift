@@ -15,6 +15,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     window.rootViewController = RootViewController()
     self.window = window
     window.makeKeyAndVisible()
+    SideLyingShortcut.shared.install(on: window)
     ThemeManager.shared.apply()
     UIApplication.shared.isIdleTimerDisabled = true
     do {

@@ -44,7 +44,7 @@ final class LoginDialog {
     private LoginDialog(Context context, BiliApi api, OnLogin onLogin) {
         this.api = api;
         this.onLogin = onLogin;
-        dialog = new Dialog(context);
+        dialog = new SideLyingDialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(

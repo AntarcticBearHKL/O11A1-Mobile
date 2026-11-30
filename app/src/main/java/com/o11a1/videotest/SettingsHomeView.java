@@ -24,7 +24,7 @@ import android.widget.Toast;
  * Settings tab, mirroring the iOS settings page: no page title, flat
  * small-radius rows, two-line sliders, and bottom drawers for choices.
  */
-final class SettingsHomeView extends FrameLayout {
+final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listener {
     interface Host {
         boolean settingsLoggedIn();
         void settingsLogin();
@@ -52,12 +52,14 @@ final class SettingsHomeView extends FrameLayout {
     private TextView qualityValue;
     private TextView layoutValue;
     private TextView timeValue;
+    private Switch sideLyingToggle;
     private Dialog drawer;
 
     SettingsHomeView(Context context, Host host) {
         super(context);
         this.context = context;
         this.host = host;
+        SideLyingMode.addListener(this);
         setBackgroundColor(NativeTheme.background(context));
 
         ScrollView scroll = new ScrollView(context);
@@ -81,13 +83,19 @@ final class SettingsHomeView extends FrameLayout {
         if (list.getChildCount() > 0) rebuild();
     }
 
+    @Override public void onSideLyingChanged(boolean enabled) {
+        if (sideLyingToggle != null) {
+            sideLyingToggle.setChecked(enabled);
+        }
+    }
+
     private void rebuild() {
         list.removeAllViews();
 
         addSection("外观");
         themeValue = addNavigation("色彩主题", themeLabel(), this::showThemeDrawer);
-        addToggle("侧躺模式", prefs().getBoolean("side_lying", false),
-            (button, checked) -> prefs().edit().putBoolean("side_lying", checked).apply());
+        sideLyingToggle = addToggle("侧躺模式", SideLyingMode.enabled(context),
+            (button, checked) -> SideLyingMode.setEnabled(context, checked));
         addToggle("无摩擦模式", FrictionlessSettings.enabled(context),
             (button, checked) -> FrictionlessSettings.setEnabled(context, checked));
         addSpeedSlider();
@@ -158,7 +166,7 @@ final class SettingsHomeView extends FrameLayout {
         return valueView;
     }
 
-    private void addToggle(String title, boolean isOn,
+    private Switch addToggle(String title, boolean isOn,
                            CompoundButton.OnCheckedChangeListener listener) {
         LinearLayout row = row();
         TextView titleView = titleView(title);
@@ -178,6 +186,7 @@ final class SettingsHomeView extends FrameLayout {
         row.addView(toggle, new LinearLayout.LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         list.addView(row, rowParams());
+        return toggle;
     }
 
     private void addSpeedSlider() {
@@ -330,7 +339,7 @@ final class SettingsHomeView extends FrameLayout {
 
     private void showDrawer(String[] labels, int selected, final Picker picker) {
         if (drawer != null && drawer.isShowing()) drawer.dismiss();
-        final Dialog dialog = new Dialog(context,
+        final Dialog dialog = new SideLyingDialog(context,
             android.R.style.Theme_Translucent_NoTitleBar);
         drawer = dialog;
 

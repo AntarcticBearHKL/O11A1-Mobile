@@ -101,7 +101,7 @@ final class FavoriteFolderDrawer {
 
     void show() {
         if (isShowing()) return;
-        final Dialog value = new Dialog(context,
+        final Dialog value = new SideLyingDialog(context,
             android.R.style.Theme_Translucent_NoTitleBar);
         dialog = value;
 

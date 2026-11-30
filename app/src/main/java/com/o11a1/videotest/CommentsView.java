@@ -67,7 +67,7 @@ final class CommentsView {
         this.extras = extras;
         this.aid = aid;
         this.rootId = rootId;
-        dialog = new Dialog(context);
+        dialog = new SideLyingDialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCanceledOnTouchOutside(true);
         if (dialog.getWindow() != null) {

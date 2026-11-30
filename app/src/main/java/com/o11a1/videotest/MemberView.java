@@ -45,7 +45,7 @@ final class MemberView {
         this.context = context;
         this.extras = extras;
         this.onLogin = onLogin;
-        dialog = new Dialog(context);
+        dialog = new SideLyingDialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCanceledOnTouchOutside(true);
 

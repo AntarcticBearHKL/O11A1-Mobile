@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.Rational;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -45,6 +46,7 @@ public final class MainActivity extends Activity
     private String fourthTitle = "设置";
     private int fourthIcon = android.R.drawable.ic_menu_manage;
     private View fourthView;
+    private MultiFingerDoubleTap sideLyingGesture;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -62,6 +64,8 @@ public final class MainActivity extends Activity
         root = new FrameLayout(this);
         root.setBackgroundColor(NativeTheme.background(this));
         setContentView(root);
+        sideLyingGesture = new MultiFingerDoubleTap(this,
+            () -> SideLyingToggle.toggle(this, root));
 
         content = new FrameLayout(this);
         content.setBackgroundColor(NativeTheme.background(this));
@@ -114,6 +118,11 @@ public final class MainActivity extends Activity
 
         showTab(0);
         showHomeLoading();
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (sideLyingGesture != null) sideLyingGesture.onTouch(event);
+        return super.dispatchTouchEvent(event);
     }
 
     private void showHomeLoading() {
@@ -348,7 +357,7 @@ public final class MainActivity extends Activity
         holder.setBackgroundColor(NativeTheme.background(this));
         holder.addView(view, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        android.app.Dialog dialog = new android.app.Dialog(this,
+        android.app.Dialog dialog = new SideLyingDialog(this,
             android.R.style.Theme_Material_NoActionBar_Fullscreen);
         dialog.setContentView(holder);
         profileDialog = dialog;
