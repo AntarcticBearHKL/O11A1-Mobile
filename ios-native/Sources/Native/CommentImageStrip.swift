@@ -185,6 +185,7 @@ final class CommentImageViewer: UIViewController, UIScrollViewDelegate,
     case .ended, .cancelled:
       let velocity = gesture.velocity(in: view).y
       if translation > 90 || velocity > 650 {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         UIView.animate(withDuration: 0.22, delay: 0,
                        options: [.curveEaseIn]) {
           self.view.transform = CGAffineTransform(

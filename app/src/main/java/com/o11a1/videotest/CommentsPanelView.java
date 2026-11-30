@@ -16,7 +16,9 @@ import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -880,10 +882,11 @@ final class CommentsPanelView extends FrameLayout {
             dialog.setCancelable(true);
             if (dialog.getWindow() != null) {
                 dialog.getWindow().setBackgroundDrawable(
-                    new android.graphics.drawable.ColorDrawable(Color.BLACK));
+                    new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                dialog.getWindow().setDimAmount(0f);
                 dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
             }
-            FrameLayout root = new FrameLayout(context);
+            DismissRoot root = new DismissRoot(context);
             root.setBackgroundColor(Color.BLACK);
 
             ViewPager2 pager = new ViewPager2(context);
@@ -961,6 +964,16 @@ final class CommentsPanelView extends FrameLayout {
                     counter.setText((position + 1) + " / " + urls.size());
                 }
             });
+            root.setHost(new DismissRoot.Host() {
+                @Override public boolean canDismiss() {
+                    int index = pager.getCurrentItem();
+                    return index < 0 || index >= pages.size() || !pages.get(index).isZoomed();
+                }
+
+                @Override public void dismiss() {
+                    dialog.dismiss();
+                }
+            });
             dialog.setContentView(root);
             dialog.setOnDismissListener(d -> {
                 for (ZoomImageView page : pages) page.release();
@@ -1034,6 +1047,10 @@ final class CommentsPanelView extends FrameLayout {
             setImageDrawable(null);
         }
 
+        boolean isZoomed() {
+            return scale > 1.01f;
+        }
+
         private void resetMatrix() {
             if (bitmap == null || getWidth() <= 0 || getHeight() <= 0) return;
             scale = 1f;
@@ -1084,6 +1101,137 @@ final class CommentsPanelView extends FrameLayout {
             scaleDetector.onTouchEvent(event);
             tapDetector.onTouchEvent(event);
             return true;
+        }
+    }
+
+    /** Full-screen viewer root that can be dragged down to close. */
+    private static final class DismissRoot extends FrameLayout {
+        interface Host {
+            boolean canDismiss();
+            void dismiss();
+        }
+
+        private Host host;
+        private float downX = 0f;
+        private float downY = 0f;
+        private boolean dragging = false;
+        private VelocityTracker tracker;
+        private final int slop;
+        private final float threshold;
+        private final float fling;
+        private final float fadeDistance;
+
+        DismissRoot(Context context) {
+            super(context);
+            slop = ViewConfiguration.get(context).getScaledTouchSlop();
+            threshold = NativeTheme.dp(context, 90);
+            fling = NativeTheme.dp(context, 650);
+            fadeDistance = Math.max(1, NativeTheme.dp(context, 520));
+        }
+
+        void setHost(Host value) {
+            host = value;
+        }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    animate().cancel();
+                    setTranslationY(0f);
+                    setScaleX(1f);
+                    setScaleY(1f);
+                    setAlpha(1f);
+                    downX = event.getX();
+                    downY = event.getY();
+                    dragging = false;
+                    recycleTracker();
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (!dragging) {
+                        float dx = event.getX() - downX;
+                        float dy = event.getY() - downY;
+                        if (dy > slop && dy > Math.abs(dx) * 1.15f
+                            && (host == null || host.canDismiss())) {
+                            dragging = true;
+                            tracker = VelocityTracker.obtain();
+                            tracker.addMovement(event);
+                            return true;
+                        }
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return super.onInterceptTouchEvent(event);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            if (!dragging) return super.onTouchEvent(event);
+            if (tracker != null) tracker.addMovement(event);
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE: {
+                    float dy = Math.max(0f, event.getY() - downY);
+                    float scale = Math.max(0.72f, 1f - dy / Math.max(1, getHeight()) * 0.55f);
+                    setTranslationY(dy);
+                    setScaleX(scale);
+                    setScaleY(scale);
+                    setAlpha(Math.max(0.25f, 1f - dy / fadeDistance));
+                    return true;
+                }
+                case MotionEvent.ACTION_UP: {
+                    float velocity = 0f;
+                    if (tracker != null) {
+                        tracker.computeCurrentVelocity(1000);
+                        velocity = tracker.getYVelocity();
+                    }
+                    float dy = Math.max(0f, event.getY() - downY);
+                    if (dy > threshold || velocity > fling) {
+                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                        animate()
+                            .translationY(Math.max(dy, getHeight() * 0.55f))
+                            .scaleX(0.7f)
+                            .scaleY(0.7f)
+                            .alpha(0f)
+                            .setDuration(220)
+                            .withEndAction(() -> {
+                                if (host != null) host.dismiss();
+                            })
+                            .start();
+                    } else {
+                        animate()
+                            .translationY(0f)
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .alpha(1f)
+                            .setDuration(220)
+                            .start();
+                    }
+                    dragging = false;
+                    recycleTracker();
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL: {
+                    animate()
+                        .translationY(0f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .alpha(1f)
+                        .setDuration(220)
+                        .start();
+                    dragging = false;
+                    recycleTracker();
+                    return true;
+                }
+                default:
+                    return true;
+            }
+        }
+
+        private void recycleTracker() {
+            if (tracker != null) {
+                tracker.recycle();
+                tracker = null;
+            }
         }
     }
 }
