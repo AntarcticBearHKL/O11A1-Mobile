@@ -1041,7 +1041,17 @@ final class FeedViewController: UIViewController,
   private func frictionlessDriveTick(_ link: CADisplayLink) {
     let now = link.targetTimestamp > 0 ? link.targetTimestamp : CACurrentMediaTime()
     let elapsed = max(0, now - frictionlessAnchorTime)
-    let target = frictionlessAnchorOffset + frictionlessSpeed * CGFloat(elapsed)
+    var target = frictionlessAnchorOffset + frictionlessSpeed * CGFloat(elapsed)
+    let current = table.contentOffset.y
+    // A late main-thread frame must not turn into a jump: cap the visible step
+    // and re-anchor, so a one-off hitch slows the stream instead of teleporting
+    // it. A backward anchor (content inserted at the bottom) is re-based too.
+    let maxStep = max(1.0, frictionlessSpeed * (1.0 / 60.0) * 2.0)
+    if target - current > maxStep || target < current - 2 {
+      target = target - current > maxStep ? current + maxStep : current
+      frictionlessAnchorTime = now
+      frictionlessAnchorOffset = target
+    }
     let maxOffset = maxFrictionlessOffset(table)
     if target >= maxOffset - 0.5 {
       table.setContentOffset(CGPoint(x: table.contentOffset.x, y: maxOffset),
