@@ -407,6 +407,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       page = 1
       items = []
       hasMore = true
+      rowHeightOverrides.removeAll()
       table.reloadData()
       status.text = "正在加载评论…"
       status.isHidden = false

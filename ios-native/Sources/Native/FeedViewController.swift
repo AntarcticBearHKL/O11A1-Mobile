@@ -40,7 +40,7 @@ final class FeedViewController: UIViewController,
   private var previewItemKey = ""
   private var previewPendingKey = ""
   private var nextPage = 1
-  private var fresh = 1
+  private var fresh = RecommendSeedStore.next
   private var loading = false
   private var hasMore = true
   private let maxFeedItems = 100
@@ -290,7 +290,7 @@ final class FeedViewController: UIViewController,
       sourceToken += 1
       loading = false
       nextPage = 1
-      fresh = 1
+      fresh = RecommendSeedStore.next
       hasMore = homeSource != "none" && homeSource != "dynamic" && homeSource != "fish"
       unloadPreviewMedia()
       items = []
@@ -359,7 +359,9 @@ final class FeedViewController: UIViewController,
     case "live":
       BiliAPI.shared.live(page: pageValue, completion: done)
     default:
-      BiliAPI.shared.recommend(page: pageValue, fresh: fresh) { [weak self] result in
+      let fetchRow = recommendFetchRow(page: pageValue)
+      BiliAPI.shared.recommend(page: pageValue, fresh: fresh,
+                               fetchRow: fetchRow) { [weak self] result in
         guard let self = self, token == self.sourceToken else { return }
         self.loading = false
         switch result {
@@ -372,10 +374,19 @@ final class FeedViewController: UIViewController,
         case .success(let feed):
           self.finish(feed.items, reset: reset)
           self.fresh += 1
-          BiliAPI.shared.prefetchRecommend(page: self.nextPage, fresh: self.fresh)
+          RecommendSeedStore.advance(to: self.fresh)
+          BiliAPI.shared.prefetchRecommend(
+            page: self.nextPage, fresh: self.fresh,
+            fetchRow: self.recommendFetchRow(page: self.nextPage))
         }
       }
     }
+  }
+
+  /// The recommend endpoint uses fetch_row as a row cursor inside one feed.
+  /// We show four cards per row, so a 20-video page advances it by five.
+  private func recommendFetchRow(page: Int) -> Int {
+    return 1 + (max(1, page) - 1) * 5
   }
 
   private func finish(_ values: [VideoItem], reset: Bool) {
@@ -1723,5 +1734,30 @@ final class FeedViewController: UIViewController,
 
   func closeSearchFromHost() {
     closeSearch(animated: true)
+  }
+}
+
+/// The home recommend endpoint advances through one ordered stream with
+/// `fresh_idx`; sending 1 on every refresh returns the same opening page. Keep
+/// the cursor across refreshes (but start a new stream after a long pause), so
+/// pulling to refresh does not put the same videos back on top.
+private enum RecommendSeedStore {
+  private static let nextKey = "o11a1_recommend_next_fresh"
+  private static let atKey = "o11a1_recommend_fresh_at"
+  private static let window: TimeInterval = 6 * 60 * 60
+
+  static var next: Int {
+    let defaults = UserDefaults.standard
+    let last = defaults.double(forKey: atKey)
+    guard last > 0,
+          Date().timeIntervalSince1970 - last <= window else { return 1 }
+    let value = defaults.integer(forKey: nextKey)
+    return value > 0 ? min(value, 10_000) : 1
+  }
+
+  static func advance(to value: Int) {
+    let defaults = UserDefaults.standard
+    defaults.set(min(max(1, value), 10_000), forKey: nextKey)
+    defaults.set(Date().timeIntervalSince1970, forKey: atKey)
   }
 }

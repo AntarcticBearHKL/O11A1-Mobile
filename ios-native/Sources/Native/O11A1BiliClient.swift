@@ -251,21 +251,27 @@ final class O11A1BiliClient {
     return o11a1Data(["ok": true, "items": items, "page": pageNumber])
   }
 
-  func recommend(page: Int, ps: Int, fresh: Int) -> Data {
+  func recommend(page: Int, ps: Int, fresh: Int, fetchRow: Int) -> Data {
     ensureBuvid()
     let pageNumber = max(1, page)
     let pageSize = max(1, ps)
     let freshIndex = max(1, fresh)
+    let rowCursor = max(1, fetchRow)
     guard let payload = json(
       base: Self.apiBase,
       path: "/x/web-interface/index/top/feed/rcmd",
       query: [
         "ps": "\(pageSize)",
-        "fresh_type": "3",
+        "fresh_type": "4",
         "fresh_idx": "\(freshIndex)",
         "fresh_idx_1h": "\(freshIndex)",
+        "fetch_row": "\(rowCursor)",
+        "y_num": "4",
+        "last_y_num": "5",
+        "feed_version": "V8",
         "homepage_ver": "1",
-        "brush": "\(max(0, freshIndex - 1))",
+        "brush": "\(freshIndex)",
+        "web_location": "1430650",
         "screen": "1920-1080",
         "platform": "web"
       ]
@@ -283,7 +289,7 @@ final class O11A1BiliClient {
       items.append(video(item, search: false))
     }
     if items.isEmpty { return popular(page: page, ps: ps) }
-    print("[O11A1] recommend page=\(pageNumber) fresh=\(freshIndex) items=\(items.count)")
+    print("[O11A1] recommend page=\(pageNumber) fresh=\(freshIndex) row=\(rowCursor) items=\(items.count)")
     return o11a1Data(["ok": true, "items": items, "page": pageNumber, "fresh": freshIndex])
   }
 

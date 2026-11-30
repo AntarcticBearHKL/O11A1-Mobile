@@ -45,13 +45,15 @@ final class BiliAPI {
     }
   }
 
-  func recommend(page: Int, fresh: Int, completion: @escaping (Result<FeedResult, Error>) -> Void) {
-    let key = "recommend:\(page):\(fresh)"
+  func recommend(page: Int, fresh: Int, fetchRow: Int = 1,
+                 completion: @escaping (Result<FeedResult, Error>) -> Void) {
+    let key = "recommend:\(page):\(fresh):\(fetchRow)"
     if let cached = feedCache.get(key) {
       DispatchQueue.main.async { completion(.success(cached)) }
       return
     }
-    run({ self.client.recommend(page: page, ps: 20, fresh: fresh) }) { result in
+    run({ self.client.recommend(page: page, ps: 20, fresh: fresh,
+                                fetchRow: fetchRow) }) { result in
       switch result {
       case .failure(let error):
         completion(.failure(error))
@@ -66,8 +68,8 @@ final class BiliAPI {
     }
   }
 
-  func prefetchRecommend(page: Int, fresh: Int) {
-    let key = "recommend:\(page):\(fresh)"
+  func prefetchRecommend(page: Int, fresh: Int, fetchRow: Int = 1) {
+    let key = "recommend:\(page):\(fresh):\(fetchRow)"
     if feedCache.get(key) != nil { return }
     prefetchLock.lock()
     if prefetching.contains(key) {
@@ -76,7 +78,7 @@ final class BiliAPI {
     }
     prefetching.insert(key)
     prefetchLock.unlock()
-    recommend(page: page, fresh: fresh) { [weak self] _ in
+    recommend(page: page, fresh: fresh, fetchRow: fetchRow) { [weak self] _ in
       guard let self = self else { return }
       self.prefetchLock.lock()
       self.prefetching.remove(key)

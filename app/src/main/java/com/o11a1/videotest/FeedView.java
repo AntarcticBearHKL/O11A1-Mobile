@@ -1,6 +1,7 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
@@ -93,6 +94,7 @@ final class FeedView extends FrameLayout {
         this.extras = extras;
         this.cookies = cookies;
         this.host = host;
+        fresh = storedFresh();
         frictionlessSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         grid = NativeTheme.prefs(context).getBoolean("home_grid", false);
         setBackgroundColor(NativeTheme.background(context));
@@ -232,6 +234,25 @@ final class FeedView extends FrameLayout {
         return id > 0 ? getResources().getDimensionPixelSize(id) : NativeTheme.dp(context, 24);
     }
 
+    private int storedFresh() {
+        SharedPreferences prefs = context.getSharedPreferences(
+            "o11a1_feed_seed", Context.MODE_PRIVATE);
+        long now = System.currentTimeMillis() / 1000L;
+        long last = prefs.getLong("fresh_at", 0L);
+        if (last <= 0L || now - last > 6L * 60L * 60L) return 1;
+        int value = prefs.getInt("fresh_next", 1);
+        return value > 0 ? Math.min(value, 10000) : 1;
+    }
+
+    private void storeFresh(int value) {
+        SharedPreferences prefs = context.getSharedPreferences(
+            "o11a1_feed_seed", Context.MODE_PRIVATE);
+        prefs.edit()
+            .putInt("fresh_next", Math.min(Math.max(1, value), 10000))
+            .putLong("fresh_at", System.currentTimeMillis() / 1000L)
+            .apply();
+    }
+
     private void loadInitial() {
         load(true);
     }
@@ -245,14 +266,15 @@ final class FeedView extends FrameLayout {
         if (!reset && isFrictionless() && !allowCruise) return;
         if (reset) {
             nextPage = 1;
-            fresh = 1;
+            fresh = storedFresh();
             hasMore = true;
         }
         loading = true;
         final int page = nextPage;
         final int freshIndex = fresh;
+        final int fetchRow = 1 + (Math.max(1, page) - 1) * 5;
         pool.execute(() -> {
-            JSONObject result = api.recommend(page, 20, freshIndex);
+            JSONObject result = api.recommend(page, 20, freshIndex, fetchRow);
             if (result == null || !result.optBoolean("ok", false)) {
                 result = api.popular(page, 20);
             }
@@ -267,6 +289,7 @@ final class FeedView extends FrameLayout {
                 hasMore = !rows.isEmpty();
                 nextPage += 1;
                 fresh += 1;
+                storeFresh(fresh);
                 if (reset) {
                     deferredRows.clear();
                     adapter.setItems(rows);

@@ -42,17 +42,21 @@ final class BiliApi {
         return out;
     }
 
-    JSONObject recommend(int page, int ps, int fresh) {
+    JSONObject recommend(int page, int ps, int fresh, int fetchRow) {
         JSONObject out = new JSONObject();
         try {
             int pn = Math.max(1, page);
             int size = ps <= 0 ? 20 : ps;
             int freshIndex = fresh <= 0 ? pn : fresh;
+            int rowCursor = Math.max(1, fetchRow);
             String raw = cookies.request(
                 "https://api.bilibili.com/x/web-interface/index/top/feed/rcmd?ps=" + size
-                    + "&fresh_type=3&fresh_idx=" + freshIndex
+                    + "&fresh_type=4&fresh_idx=" + freshIndex
                     + "&fresh_idx_1h=" + freshIndex
-                    + "&homepage_ver=1&brush=" + Math.max(0, freshIndex - 1)
+                    + "&fetch_row=" + rowCursor
+                    + "&y_num=4&last_y_num=5&feed_version=V8"
+                    + "&homepage_ver=1&brush=" + freshIndex
+                    + "&web_location=1430650"
                     + "&screen=1920-1080&platform=web",
                 null, null);
             JSONObject data = new JSONObject(raw).optJSONObject("data");
