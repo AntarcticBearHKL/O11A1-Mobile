@@ -10,6 +10,8 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
   private let list = UIStackView()
   private let closeShield = UIView()
   private let avatar = UIImageView()
+  private let heroBackground = ProfileHeroBackground()
+  private let avatarRing = ProfileAvatarRing()
   private let nameLabel = UILabel()
   private let metaLabel = UILabel()
   private let accountButton = UIButton(type: .system)
@@ -46,7 +48,6 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
       accountCard.heightAnchor.constraint(equalToConstant: 104),
     ])
 
-    let heroBackground = ProfileHeroBackground()
     accountCard.addSubview(heroBackground)
     heroBackground.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
@@ -56,7 +57,6 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
       heroBackground.bottomAnchor.constraint(equalTo: accountCard.bottomAnchor),
     ])
 
-    let avatarRing = ProfileAvatarRing()
     avatarRing.isUserInteractionEnabled = false
     accountCard.addSubview(avatarRing)
     avatarRing.translatesAutoresizingMaskIntoConstraints = false
@@ -495,11 +495,14 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
     info.level = cached.level
     info.vip = cached.vip
     info.sign = cached.sign
+    info.follower = cached.follower ?? 0
     showAccount(info)
   }
 
   private func showAccount(_ info: AccountInfo) {
     account = info
+    heroBackground.follower = info.loggedIn ? info.follower : 0
+    avatarRing.follower = info.loggedIn ? info.follower : 0
     mid = info.mid
     nameLabel.text = info.loggedIn ? (info.name.isEmpty ? "已登录" : info.name) : "未登录"
     metaLabel.text = info.loggedIn
@@ -529,6 +532,7 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
         level: info.level,
         vip: info.vip,
         sign: info.sign,
+        follower: info.follower,
         updatedAt: Date().timeIntervalSince1970
       )
       ProfileCache.saveAccount(cached)

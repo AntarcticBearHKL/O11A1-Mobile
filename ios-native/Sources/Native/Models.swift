@@ -233,6 +233,7 @@ struct AccountInfo {
   var level = 0
   var vip = false
   var sign = ""
+  var follower: Int64 = 0
 }
 
 struct CommentItem {

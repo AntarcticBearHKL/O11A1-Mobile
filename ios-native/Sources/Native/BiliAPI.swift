@@ -448,6 +448,7 @@ final class BiliAPI {
         info.level = o11a1Int(json["level"])
         info.vip = (json["vip"] as? Bool) ?? false
         info.sign = o11a1String(json["sign"])
+        info.follower = o11a1Int64(json["follower"])
       }
       completion(info)
     }

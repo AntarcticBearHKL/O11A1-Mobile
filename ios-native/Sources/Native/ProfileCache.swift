@@ -20,6 +20,7 @@ struct CachedAccount: Codable {
   var level = 0
   var vip = false
   var sign = ""
+  var follower: Int64?
   var updatedAt: TimeInterval = 0
 }
 
