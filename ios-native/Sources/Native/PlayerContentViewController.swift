@@ -63,6 +63,8 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
   private var dockHidden = false
   private var dockScrollAccumulator: CGFloat = 0
   private var dockLastChange: CFTimeInterval = 0
+  private var tabSwitchLockedUntil: CFTimeInterval = 0
+  private var initialTabApplied = false
 
   private var tabs: [(title: String, tab: Tab)] = [
     ("详情", .detail),
@@ -115,6 +117,10 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     ])
 
     currentCid = item.cid
+    selected = .comments
+    initialTabApplied = false
+    tabSwitchLockedUntil = CACurrentMediaTime() + 0.7
+    tabSwipeSuppressedUntil = max(tabSwipeSuppressedUntil, tabSwitchLockedUntil)
     configureTabButtons()
     show(selected, animated: false)
     // Build the detail page immediately so its ten recommended videos start
@@ -184,6 +190,12 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     if view.isHidden, reveal > 0.01 {
       tabSwipeSuppressedUntil = CACurrentMediaTime() + 0.5
     }
+    if reveal > 0.01, !initialTabApplied {
+      initialTabApplied = true
+      tabSwitchLockedUntil = max(tabSwitchLockedUntil, CACurrentMediaTime() + 0.7)
+      selected = .comments
+      show(.comments, animated: false)
+    }
     view.alpha = reveal
     view.isHidden = reveal < 0.01
     view.isUserInteractionEnabled = reveal > 0.01
@@ -198,6 +210,10 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     if let tab = tab {
       selected = tab
     }
+    selected = .comments
+    initialTabApplied = false
+    tabSwitchLockedUntil = CACurrentMediaTime() + 0.7
+    tabSwipeSuppressedUntil = max(tabSwipeSuppressedUntil, tabSwitchLockedUntil)
     clearContent()
     pages = []
     currentCid = item.cid
@@ -684,6 +700,7 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
   }
 
   private func selectAdjacentTab(_ step: Int) {
+    guard CACurrentMediaTime() >= tabSwitchLockedUntil else { return }
     let all = tabs.map { $0.tab }
     guard let index = all.firstIndex(of: selected) else { return }
     let next = index + step

@@ -90,6 +90,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private final int statusInset;
     private final int navInset;
     private int selectedTab = TAB_COMMENTS;
+    private long tabLockUntil = 0;
     private int qualityQn;
     private int loadToken = 0;
     private long initialStartMs = 0;
@@ -577,6 +578,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             refreshFollow();
             FollowStore.addListener(this);
         }
+        tabLockUntil = System.currentTimeMillis() + 700;
         selectTab(TAB_COMMENTS);
         // Prepare the detail page up front so its ten recommended videos load
         // with the player instead of waiting for the tab to be opened.
@@ -1089,6 +1091,9 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
 
     private void selectTab(int index) {
         if (index < 0 || index > 2) return;
+        if (index != TAB_COMMENTS && System.currentTimeMillis() < tabLockUntil) {
+            return;
+        }
         selectedTab = index;
         if (detailView != null) detailView.setVisibility(index == TAB_DETAIL
             ? View.VISIBLE : View.GONE);
