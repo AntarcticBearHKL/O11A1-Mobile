@@ -213,10 +213,11 @@ final class DanmakuOverlayView: UIView {
 
   func setTime(_ seconds: Double) {
     guard enabled, playbackActive, seconds.isFinite, seconds >= 0 else { return }
-    if lastTime.isFinite, lastTime >= 0, abs(seconds - lastTime) > 1.5 {
-      // A real seek/resume jump must not leave the old position's comments
-      // flying over the new frame. Small backward samples are kept as-is.
-      resetPlayback(clearLabels: true)
+    if lastTime.isFinite, lastTime >= 0, seconds + 1.2 < lastTime {
+      // Keep the labels that are already on screen; a transient backward time
+      // sample must not blank the whole overlay. Real seeks are cleared through
+      // setPlaybackActive(false) by the player.
+      resetPlayback(clearLabels: false)
     }
     lastTime = seconds
     while index < items.count {
@@ -236,6 +237,7 @@ final class DanmakuOverlayView: UIView {
   /// nothing may be on screen; when playback starts again the overlay restarts
   /// exactly at the supplied playback time instead of racing ahead of the video.
   func setPlaybackActive(_ active: Bool, at seconds: Double) {
+    guard active != playbackActive else { return }
     let target = seconds.isFinite ? max(0, seconds) : 0
     O11A1Trace.mark(
       "danmaku", "playback active=\(active) at=\(String(format: "%.2f", target))")

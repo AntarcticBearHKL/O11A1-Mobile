@@ -77,6 +77,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var wasPlayingBeforeScrub = false
   private var scrubGeneration = 0
   private var scrubLoadingShown = false
+  private var danmakuHoldWork: DispatchWorkItem?
   private var panProgress: CGFloat = 0
   private var closing = false
   private var currentQuality = 80
@@ -948,6 +949,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     pausedVeil.isHidden = true
     videoContainer.backgroundColor = .clear
     if playing {
+      cancelDanmakuHold()
       if scrubLoadingShown {
         loadingView.hide()
         scrubLoadingShown = false
@@ -964,7 +966,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       stopProgressLink()
       progressTick()
       if becamePaused, item.roomId == 0 {
-        danmakuOverlay.setPlaybackActive(false, at: 0)
+        scheduleDanmakuHold()
       }
     }
     updatePauseButton()
@@ -973,8 +975,23 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
   }
 
-  private func updatePauseButton() {
-    let show = userPaused && !mediaLoadActive && !closing
+  private func scheduleDanmakuHold() {
+    danmakuHoldWork?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, !self.closing, self.item.roomId == 0,
+            !self.engine.isPlaying, !self.isScrubbing else { return }
+      self.danmakuOverlay.setPlaybackActive(false, at: 0)
+    }
+    danmakuHoldWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+  }
+
+  private func cancelDanmakuHold() {
+    danmakuHoldWork?.cancel()
+    danmakuHoldWork = nil
+  }
+
+  private func updatePauseButton() {    let show = userPaused && !mediaLoadActive && !closing
       && !isMiniWindow && !isSystemPip
     let wasHidden = playButton.isHidden
     playButton.isHidden = !show
@@ -2708,6 +2725,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     cancelUpgradePreload()
     loadingView.hide()
     danmakuErrorView.hide()
+    cancelDanmakuHold()
     danmakuOverlay.load(cid: 0)
     saveWatchProgress()
     engine.stop()
@@ -2778,6 +2796,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       if !isScrubbing {
         isScrubbing = true
         scrubGeneration += 1
+        cancelDanmakuHold()
         danmakuOverlay.setPlaybackActive(false, at: 0)
         if scrubLoadingShown {
           loadingView.hide()
@@ -2818,6 +2837,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     scrubGeneration += 1
     let generation = scrubGeneration
     let seekTarget = duration * value
+    cancelDanmakuHold()
     danmakuOverlay.setPlaybackActive(false, at: 0)
     if shouldResume, loadingView.isHidden {
       loadingView.show("正在跳转")
