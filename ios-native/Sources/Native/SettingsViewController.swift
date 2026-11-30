@@ -4,6 +4,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   private let table = UITableView(frame: .zero, style: .insetGrouped)
   private let closeButton = UIButton(type: .system)
   private var account = AccountInfo()
+  private var dismissHapticSent = false
   private let themes = AppTheme.allCases
   private let qualities: [(String, Int)] = [("1080P", 80), ("720P", 64), ("480P", 32)]
 
@@ -50,14 +51,25 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   }
 
   @objc private func close() {
+    if !dismissHapticSent {
+      dismissHapticSent = true
+      UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
     dismiss(animated: true)
   }
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
-    if isBeingDismissed || navigationController?.isBeingDismissed == true {
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    if !dismissHapticSent,
+       isBeingDismissed || navigationController?.isBeingDismissed == true {
+      dismissHapticSent = true
+      UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    dismissHapticSent = false
   }
 
   @objc private func frictionlessSwitchChanged(_ sender: UISwitch) {
