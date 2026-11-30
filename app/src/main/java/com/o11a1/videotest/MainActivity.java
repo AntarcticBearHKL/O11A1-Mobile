@@ -230,6 +230,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     private void openPlayer(VideoItem item, View source) {
         if (item == null) return;
+        root.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
         if (profileDialog != null && profileDialog.isShowing()) {
             profileDialog.dismiss();
         }

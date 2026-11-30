@@ -78,6 +78,7 @@ final class FeedView extends FrameLayout {
     private long frictionlessLastAt = 0;
     private int frictionlessLastOffset = 0;
     private float frictionlessSpeed = 0;
+    private int frictionlessLoadAttempts = 0;
     private long frameLastNs = 0;
     private VelocityTracker velocityTracker;
     private final int frictionlessSlop;
@@ -235,8 +236,12 @@ final class FeedView extends FrameLayout {
     }
 
     private void load(boolean reset) {
+        load(reset, false);
+    }
+
+    private void load(boolean reset, boolean allowCruise) {
         if (loading || (!hasMore && !reset)) return;
-        if (!reset && isFrictionless()) return;
+        if (!reset && isFrictionless() && !allowCruise) return;
         if (reset) {
             nextPage = 1;
             fresh = 1;
@@ -267,11 +272,12 @@ final class FeedView extends FrameLayout {
                     list.scrollToPosition(0);
                     reportInitialReady();
                 } else {
-                    if (isFrictionless()) {
+                    if (isFrictionless() && !allowCruise) {
                         deferredRows.addAll(rows);
                         return;
                     }
                     adapter.append(rows);
+                    if (allowCruise) frictionlessLoadAttempts = 0;
                 }
                 schedulePreview();
             });
@@ -519,6 +525,7 @@ final class FeedView extends FrameLayout {
         frictionlessLastAt = now;
         frictionlessLastOffset = list.computeVerticalScrollOffset();
         frictionlessSpeed = 0;
+        frictionlessLoadAttempts = 0;
         previewHidden(true);
         if (previewEngine != null) previewEngine.pause();
         main.removeCallbacks(monitorTick);
@@ -558,6 +565,7 @@ final class FeedView extends FrameLayout {
         frictionlessMonitoring = false;
         frictionlessLocked = true;
         frictionlessActive = true;
+        frictionlessLoadAttempts = 0;
         list.stopScroll();
         frameLastNs = 0;
         Choreographer.getInstance().removeFrameCallback(driveFrame);
@@ -583,9 +591,33 @@ final class FeedView extends FrameLayout {
             return;
         }
         if (!list.canScrollVertically(1)) {
+            if (!deferredRows.isEmpty()) {
+                List<VideoItem> rows = new ArrayList<>(deferredRows);
+                deferredRows.clear();
+                adapter.append(rows);
+                frictionlessLoadAttempts = 0;
+                Choreographer.getInstance().postFrameCallback(driveFrame);
+                return;
+            }
+            if (hasMore) {
+                if (!loading) {
+                    if (frictionlessLoadAttempts < 2) {
+                        frictionlessLoadAttempts += 1;
+                        load(false, true);
+                    } else {
+                        stopFrictionless(true);
+                        return;
+                    }
+                }
+                // Keep cruising while the next page is in flight. The new
+                // rows extend the feed and the same frame callback continues.
+                Choreographer.getInstance().postFrameCallback(driveFrame);
+                return;
+            }
             stopFrictionless(true);
             return;
         }
+        frictionlessLoadAttempts = 0;
         int delta = Math.round(FrictionlessSettings.cruisePxPerSecond(context) * dt);
         if (delta > 0) list.scrollBy(0, delta);
         Choreographer.getInstance().postFrameCallback(driveFrame);
@@ -599,6 +631,7 @@ final class FeedView extends FrameLayout {
         frictionlessPending = false;
         frictionlessLocked = false;
         frictionlessSpeed = 0;
+        frictionlessLoadAttempts = 0;
         main.removeCallbacks(monitorTick);
         Choreographer.getInstance().removeFrameCallback(driveFrame);
         if (wasActive) {

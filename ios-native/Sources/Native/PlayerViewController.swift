@@ -2432,11 +2432,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
   func play(_ value: VideoItem, startAt: Double = 0) {
     pendingStartSeconds = max(0, startAt)
-    replace(with: value)
+    replace(with: value, feedback: false)
   }
 
-  private func replace(with value: VideoItem) {
+  private func replace(with value: VideoItem, feedback: Bool = true) {
     guard value.bvid != item.bvid || value.roomId != item.roomId else { return }
+    if feedback && !advancingLoop {
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
     if !advancingLoop {
       loopQueue = []
       loopIndex = 0
@@ -2660,7 +2663,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     loopIndex = (loopIndex + 1) % loopQueue.count
     guard next.bvid != item.bvid else { return }
     advancingLoop = true
-    replace(with: next)
+    replace(with: next, feedback: false)
     advancingLoop = false
   }
 
