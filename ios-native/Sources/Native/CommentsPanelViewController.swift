@@ -1034,7 +1034,7 @@ private final class PanelCommentCell: UITableViewCell {
       repliesStack.addArrangedSubview(makeReplyRow(reply))
     }
     if hasMoreReplies {
-      let button = DashedBorderButton(type: .system)
+      let button = OutlineBorderButton(type: .system)
       button.setTitle(loading ? "加载中…" : "加载更多回复", for: .normal)
       button.setTitleColor(NativeTheme.navBlue, for: .normal)
       button.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .medium)
@@ -1246,17 +1246,16 @@ private final class PanelCommentCell: UITableViewCell {
   }
 }
 
-private final class DashedBorderButton: UIButton {
-  private let dashedBorder = CAShapeLayer()
+private final class OutlineBorderButton: UIButton {
+  private let borderLayer = CAShapeLayer()
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    dashedBorder.fillColor = UIColor.clear.cgColor
-    dashedBorder.strokeColor = NativeTheme.navBlue
+    borderLayer.fillColor = UIColor.clear.cgColor
+    borderLayer.strokeColor = NativeTheme.navBlue
       .withAlphaComponent(0.55).cgColor
-    dashedBorder.lineWidth = 1
-    dashedBorder.lineDashPattern = [4, 4]
-    layer.addSublayer(dashedBorder)
+    borderLayer.lineWidth = 1
+    layer.addSublayer(borderLayer)
   }
 
   required init?(coder: NSCoder) {
@@ -1265,11 +1264,11 @@ private final class DashedBorderButton: UIButton {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    dashedBorder.frame = bounds
-    dashedBorder.strokeColor = NativeTheme.navBlue
+    borderLayer.frame = bounds
+    borderLayer.strokeColor = NativeTheme.navBlue
       .withAlphaComponent(0.55).cgColor
     let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
-    dashedBorder.path = UIBezierPath(
+    borderLayer.path = UIBezierPath(
       roundedRect: rect, cornerRadius: 3.25).cgPath
   }
 }

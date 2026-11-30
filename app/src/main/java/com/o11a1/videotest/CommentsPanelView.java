@@ -710,12 +710,11 @@ final class CommentsPanelView extends FrameLayout {
                         more.setGravity(Gravity.CENTER);
                         int border = (NativeTheme.navBlue(getContext()) & 0x00FFFFFF)
                             | 0x8C000000;
-                        more.setBackground(new DashedBorderDrawable(
-                            border,
-                            NativeTheme.dp(getContext(), 3.5f),
-                            NativeTheme.dp(getContext(), 1),
-                            NativeTheme.dp(getContext(), 4),
-                            NativeTheme.dp(getContext(), 3)));
+                        GradientDrawable outline = new GradientDrawable();
+                        outline.setColor(Color.TRANSPARENT);
+                        outline.setCornerRadius(NativeTheme.dp(getContext(), 3.5f));
+                        outline.setStroke(Math.max(1, NativeTheme.dp(getContext(), 1)), border);
+                        more.setBackground(outline);
                         more.setEnabled(!state.loading);
                         more.setOnClickListener(v -> {
                             if (onLoadMore != null) onLoadMore.run();
