@@ -235,6 +235,7 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
   @objc private func close() {
     guard !closing else { return }
     closing = true
+    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     view.isUserInteractionEnabled = false
     UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseIn]) {
       self.view.transform = CGAffineTransform(translationX: -self.view.bounds.width, y: 0)

@@ -278,30 +278,9 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         }
         shareLabel.setText("分享");
 
-        LinearLayout settings = new LinearLayout(context);
-        settings.setOrientation(LinearLayout.VERTICAL);
-        settings.setBackground(NativeTheme.glassPanel(context, NativeTheme.dp(context, 18)));
-        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        settingsParams.topMargin = NativeTheme.dp(context, 10);
-        stack.addView(settings, settingsParams);
-
         qualityValue = new TextView(context);
         danmakuValue = new TextView(context);
         loopValue = new TextView(context);
-        settings.addView(settingRow("清晰度", qualityValue, v -> cycleQuality()));
-        settings.addView(settingDivider());
-        settings.addView(settingRow("弹幕", danmakuValue, v -> {
-            danmakuOn = !danmakuOn;
-            updateSettings();
-            if (listener != null) listener.onDanmaku(danmakuOn);
-        }));
-        settings.addView(settingDivider());
-        settings.addView(settingRow("循环播放", loopValue, v -> {
-            loopOn = !loopOn;
-            updateSettings();
-            if (listener != null) listener.onLoop(loopOn);
-        }));
         updateSettings();
 
         LinearLayout descCard = new LinearLayout(context);

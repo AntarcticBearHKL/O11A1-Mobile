@@ -176,7 +176,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     testFlowTriggered = true
     let flow = ProcessInfo.processInfo.environment["O11A1_TEST_FLOW"] ?? ""
     switch flow {
-    case "player", "player-detail", "player-comments", "player-settings", "player-related",
+    case "player", "player-detail", "player-comments", "player-related",
          "player-landscape", "player-portrait", "player-controls", "player-panel", "player-up",
          "player-danmaku", "player-stage-comments", "player-mini", "player-paused":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
@@ -514,7 +514,6 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         switch flow {
         case "player-detail": controller?.testOpenDetail()
         case "player-comments": controller?.testOpenComments()
-        case "player-settings": controller?.testOpenSettings()
         case "player-related": controller?.testOpenRelated()
         case "player-landscape": controller?.testLandscape()
         case "player-portrait": controller?.testPortrait()

@@ -135,7 +135,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var contentReady = false
   private var panDirectionDecided = false
   private var contentController: PlayerContentViewController?
-  private var settingsPanel: SettingsSheetViewController?
   private var isLandscapePlayer = false
   private var loopMode = PlaybackLoopMode.stored
   private var loopQueue: [VideoItem] = []
@@ -2437,7 +2436,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       loopIndex = 0
       loadingNextLoop = false
     }
-    closeSettingsPanel()
     stopLiveChat()
     cancelUpgradePreload()
     saveWatchProgress()
@@ -2496,114 +2494,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private func openDetailPanel() {
     hideControls()
     ensurePlayerContent().select(.detail)
-  }
-
-  private func openSettingsPanel() {
-    guard settingsPanel == nil else { return }
-    hideControls()
-    let panel = SettingsSheetViewController(
-      title: "播放设置", rows: playbackSettingsRows())
-    panel.onClose = { [weak self] in
-      self?.settingsPanel = nil
-      self?.setNeedsStatusBarAppearanceUpdate()
-    }
-    settingsPanel = panel
-    present(panel, animated: false)
-    setNeedsStatusBarAppearanceUpdate()
-  }
-
-  private func closeSettingsPanel() {
-    guard let panel = settingsPanel else { return }
-    settingsPanel = nil
-    setNeedsStatusBarAppearanceUpdate()
-    panel.dismiss(animated: false)
-  }
-
-  private func playbackSettingsRows() -> [SettingsSheetRow] {
-    var rows: [SettingsSheetRow] = [.section("画质")]
-    rows.append(.gridChoices(
-      label: "当前画质", options: PlaybackSettings.qualityOptions,
-      selected: PlaybackSettings.qualityName(currentQuality), columns: 3) {
-      [weak self] name in
-      guard let self = self else { return }
-      let qn = PlaybackSettings.qualityValue(name)
-      self.currentQuality = qn
-      ThemeManager.shared.quality = qn
-      self.loadQuality(qn)
-    })
-    rows.append(.gridChoices(
-      label: "默认画质", options: PlaybackSettings.qualityOptions,
-      selected: PlaybackSettings.defaultQualityName(), columns: 3) { name in
-      UserDefaults.standard.set(name, forKey: "o11a1.defaultQuality")
-      ThemeManager.shared.quality = PlaybackSettings.qualityValue(name)
-    })
-    rows.append(.section("播放"))
-    rows.append(.gridChoices(
-      label: "循环模式", options: PlaybackSettings.loopOptions,
-      selected: loopMode.title, columns: 3) { [weak self] name in
-      self?.setLoopMode(PlaybackLoopMode.from(title: name))
-    })
-    rows.append(.toggle(
-      label: "单列视频流预览",
-      detail: "关闭后信息流不自动播放",
-      isOn: FeedPreviewSettings.enabled) { value in
-      FeedPreviewSettings.enabled = value
-    })
-
-    let defaults = UserDefaults.standard
-    rows.append(.section("弹幕"))
-    rows.append(.toggle(
-      label: "弹幕显示", detail: nil, isOn: danmakuOverlay.enabled) {
-      [weak self] on in
-      self?.danmakuOverlay.setEnabled(on)
-      if on { self?.danmakuOverlay.setTime(self?.engine.currentTime ?? 0) }
-      UserDefaults.standard.set(on, forKey: "danmaku_enabled")
-      self?.danmakuToggle.alpha = on ? 1 : 0.45
-    })
-    rows.append(.slider(
-      label: "不透明度", min: 0, max: 100,
-      value: defaults.object(forKey: "danmaku_opacity") == nil
-        ? 88 : defaults.float(forKey: "danmaku_opacity"),
-      unit: "%", step: 1, format: nil) { [weak self] value in
-      UserDefaults.standard.set(value, forKey: "danmaku_opacity")
-      self?.danmakuOverlay.applyStoredSettings()
-    })
-    rows.append(.slider(
-      label: "字号", min: 50, max: 150,
-      value: defaults.object(forKey: "danmaku_size") == nil
-        ? 100 : defaults.float(forKey: "danmaku_size"),
-      unit: "%", step: 1, format: nil) { [weak self] value in
-      UserDefaults.standard.set(value, forKey: "danmaku_size")
-      self?.danmakuOverlay.applyStoredSettings()
-    })
-    rows.append(.slider(
-      label: "速度", min: 50, max: 200,
-      value: defaults.object(forKey: "danmaku_speed") == nil
-        ? 100 : defaults.float(forKey: "danmaku_speed"),
-      unit: "", step: 1,
-      format: { String(format: "%.1f×", Double($0) / 100.0) }) {
-      [weak self] value in
-      UserDefaults.standard.set(value, forKey: "danmaku_speed")
-      self?.danmakuOverlay.applyStoredSettings()
-    })
-    rows.append(.slider(
-      label: "显示区域", min: DanmakuSettings.areaMinimum,
-      max: DanmakuSettings.areaMaximum,
-      value: DanmakuSettings.areaPercent(),
-      unit: "%", step: DanmakuSettings.areaStep, format: nil) {
-      [weak self] value in
-      DanmakuSettings.setAreaPercent(value)
-      self?.danmakuOverlay.applyStoredSettings()
-    })
-    rows.append(.toggle(
-      label: "分布密度", detail: nil,
-      isOn: defaults.object(forKey: "danmaku_density") == nil
-        ? true : defaults.bool(forKey: "danmaku_density")) {
-      [weak self] value in
-      UserDefaults.standard.set(value, forKey: "danmaku_density")
-      self?.danmakuOverlay.applyStoredSettings()
-    })
-    return rows
   }
 
   private func setLoopMode(_ mode: PlaybackLoopMode) {
@@ -2669,10 +2559,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
   func testOpenComments() {
     ensurePlayerContent().select(.comments)
-  }
-
-  func testOpenSettings() {
-    openSettingsPanel()
   }
 
   func testOpenRelated() {
