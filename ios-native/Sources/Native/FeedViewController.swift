@@ -425,7 +425,7 @@ final class FeedViewController: UIViewController,
     if !reset {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
         guard let self = self else { return }
-        self.prewarmCovers(from: warmStart, count: 6)
+        self.prewarmCovers(from: warmStart, count: 20)
       }
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
@@ -460,9 +460,10 @@ final class FeedViewController: UIViewController,
     let first = max(0, min(items.count - 1, start))
     let last = min(items.count, first + count)
     guard first < last else { return }
+    let pixel = HomeFeedLayout.isGrid ? HomeGridCell.coverPixelSize : 1200
     for item in items[first..<last] {
       guard !item.pic.isEmpty else { continue }
-      ImageLoader.shared.loadImage(item.pic) { _ in }
+      ImageLoader.shared.prefetch(item.pic, maxPixelSize: pixel)
     }
   }
 
@@ -1055,8 +1056,7 @@ final class FeedViewController: UIViewController,
     }
     let maxOffset = maxFrictionlessOffset(table)
     if target >= maxOffset - 0.5 {
-      table.setContentOffset(CGPoint(x: table.contentOffset.x, y: maxOffset),
-                             animated: false)
+      setFrictionlessOffset(maxOffset)
       // Keep the absolute clock pinned to the held position while a page is
       // in flight, so loading never creates a catch-up jump afterwards.
       frictionlessAnchorTime = now
@@ -1079,8 +1079,18 @@ final class FeedViewController: UIViewController,
       return
     }
     frictionlessLoadAttempts = 0
-    table.setContentOffset(CGPoint(x: table.contentOffset.x, y: target),
+    setFrictionlessOffset(target)
+  }
+
+  private func setFrictionlessOffset(_ y: CGFloat) {
+    let start = CACurrentMediaTime()
+    table.setContentOffset(CGPoint(x: table.contentOffset.x, y: y),
                            animated: false)
+    let elapsed = CACurrentMediaTime() - start
+    if elapsed > 0.005 {
+      O11A1Trace.mark(
+        "feed", "frictionless offset \(Int(elapsed * 1000))ms")
+    }
   }
 
   private func stopFrictionlessScroll(restartPreview: Bool) {

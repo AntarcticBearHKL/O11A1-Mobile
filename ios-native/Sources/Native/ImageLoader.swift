@@ -29,28 +29,51 @@ final class ImageLoader {
     pruneDiskCache()
   }
 
-  private func decoded(_ image: UIImage) -> UIImage {
-    if #available(iOS 15.0, *) {
-      return image.preparingForDisplay() ?? image
+  /// Decode a cover around the size it is actually drawn at. Full-resolution
+  /// feed covers are several megabytes each; handing a fresh one to the render
+  /// server on every row drops a frame during the 120 Hz cruise.
+  private func decoded(_ image: UIImage, maxPixelSize: CGFloat) -> UIImage {
+    var result = image
+    let pixelWidth = image.size.width * image.scale
+    let pixelHeight = image.size.height * image.scale
+    let maxSide = max(pixelWidth, pixelHeight)
+    let cap = max(160, maxPixelSize)
+    if maxSide > cap {
+      let ratio = cap / maxSide
+      let target = CGSize(width: pixelWidth * ratio, height: pixelHeight * ratio)
+      if let thumbnail = image.preparingThumbnail(of: target) {
+        result = thumbnail
+      }
     }
-    return image
+    if #available(iOS 15.0, *) {
+      return result.preparingForDisplay() ?? result
+    }
+    return result
   }
 
-  func load(_ urlString: String, into imageView: UIImageView, placeholder: UIImage? = nil) {
-    load(urlString, into: imageView, placeholder: placeholder, attempt: 0)
+  private func cacheKey(_ urlString: String, maxPixelSize: CGFloat) -> NSString {
+    "\(urlString)|\(Int(maxPixelSize.rounded()))" as NSString
+  }
+
+  private func pixelCost(_ image: UIImage) -> Int {
+    let width = image.size.width * image.scale
+    let height = image.size.height * image.scale
+    return max(1, Int(width * height * 4))
+  }
+
+  func load(_ urlString: String, into imageView: UIImageView,
+            placeholder: UIImage? = nil, maxPixelSize: CGFloat = 1200) {
+    load(urlString, into: imageView, placeholder: placeholder,
+         maxPixelSize: maxPixelSize, attempt: 0)
   }
 
   private func load(_ urlString: String, into imageView: UIImageView,
-                    placeholder: UIImage?, attempt: Int) {
-    let key = urlString as NSString
-    imageView.accessibilityIdentifier = urlString
+                    placeholder: UIImage?, maxPixelSize: CGFloat, attempt: Int) {
+    let key = cacheKey(urlString, maxPixelSize: maxPixelSize)
+    imageView.accessibilityIdentifier = key as String
     imageView.image = placeholder
     guard !urlString.isEmpty else { return }
     if let cached = cache.object(forKey: key) {
-      if cached.size.width >= 900 {
-        O11A1Trace.mark(
-          "image", "cache \(Int(cached.size.width))x\(Int(cached.size.height))")
-      }
       imageView.image = cached
       return
     }
@@ -59,11 +82,11 @@ final class ImageLoader {
         guard let self = self,
               let data = try? Data(contentsOf: diskURL),
               let raw = UIImage(data: data) else { return }
-        let image = self.decoded(raw)
-        self.cache.setObject(image, forKey: key, cost: data.count)
+        let image = self.decoded(raw, maxPixelSize: maxPixelSize)
+        self.cache.setObject(image, forKey: key, cost: self.pixelCost(image))
         DispatchQueue.main.async {
           guard let imageView = imageView,
-                imageView.accessibilityIdentifier == urlString else { return }
+                imageView.accessibilityIdentifier == key as String else { return }
           imageView.image = image
         }
       }
@@ -78,43 +101,52 @@ final class ImageLoader {
         guard let self = self, attempt < 3 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
           guard let imageView = imageView,
-                imageView.accessibilityIdentifier == urlString else { return }
+                imageView.accessibilityIdentifier == key as String else { return }
           self.load(urlString, into: imageView, placeholder: placeholder,
-                    attempt: attempt + 1)
+                    maxPixelSize: maxPixelSize, attempt: attempt + 1)
         }
         return
       }
-      let image = self.decoded(raw)
-      self.cache.setObject(image, forKey: key, cost: data.count)
+      let image = self.decoded(raw, maxPixelSize: maxPixelSize)
+      self.cache.setObject(image, forKey: key, cost: self.pixelCost(image))
       if let diskURL = self.diskURL(for: urlString) {
         self.diskQueue.async {
           try? data.write(to: diskURL, options: .atomic)
         }
       }
       DispatchQueue.main.async {
-        guard let imageView = imageView, imageView.accessibilityIdentifier == urlString else { return }
+        guard let imageView = imageView,
+              imageView.accessibilityIdentifier == key as String else { return }
         imageView.image = image
       }
     }.resume()
   }
 
-  func cachedImage(_ urlString: String) -> UIImage? {
+  func cachedImage(_ urlString: String, maxPixelSize: CGFloat = 1200) -> UIImage? {
     guard !urlString.isEmpty else { return nil }
-    return cache.object(forKey: urlString as NSString)
+    return cache.object(forKey: cacheKey(urlString, maxPixelSize: maxPixelSize))
   }
 
   func clearMemory() {
     cache.removeAllObjects()
   }
 
+  /// Warm the memory cache without binding the image to a view, so a card that
+  /// scrolls into view finds a decoded cover instead of starting a download and
+  /// decoding it while the row is moving.
+  func prefetch(_ urlString: String, maxPixelSize: CGFloat = 1200) {
+    loadImage(urlString, maxPixelSize: maxPixelSize) { _ in }
+  }
+
   /// Load an image without binding it to a view. Used by inline comment
   /// emotes, which need a `UIImage` for an NSTextAttachment.
-  func loadImage(_ urlString: String, completion: @escaping (UIImage?) -> Void) {
+  func loadImage(_ urlString: String, maxPixelSize: CGFloat = 1200,
+                 completion: @escaping (UIImage?) -> Void) {
     guard !urlString.isEmpty else {
       DispatchQueue.main.async { completion(nil) }
       return
     }
-    let key = urlString as NSString
+    let key = cacheKey(urlString, maxPixelSize: maxPixelSize)
     if let cached = cache.object(forKey: key) {
       DispatchQueue.main.async { completion(cached) }
       return
@@ -124,8 +156,8 @@ final class ImageLoader {
         guard let self = self,
               let data = try? Data(contentsOf: diskURL),
               let raw = UIImage(data: data) else { return }
-        let image = self.decoded(raw)
-        self.cache.setObject(image, forKey: key, cost: data.count)
+        let image = self.decoded(raw, maxPixelSize: maxPixelSize)
+        self.cache.setObject(image, forKey: key, cost: self.pixelCost(image))
         DispatchQueue.main.async { completion(image) }
       }
     }
@@ -142,8 +174,8 @@ final class ImageLoader {
         DispatchQueue.main.async { completion(nil) }
         return
       }
-      let image = self.decoded(raw)
-      self.cache.setObject(image, forKey: key, cost: data.count)
+      let image = self.decoded(raw, maxPixelSize: maxPixelSize)
+      self.cache.setObject(image, forKey: key, cost: self.pixelCost(image))
       if let diskURL = self.diskURL(for: urlString) {
         self.diskQueue.async {
           try? data.write(to: diskURL, options: .atomic)

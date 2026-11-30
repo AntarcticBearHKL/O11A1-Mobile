@@ -233,7 +233,8 @@ final class MiniVideoCardView: UIView {
       ? "全" : item.duration
     duration.isHidden = isLive
     live.isHidden = !isLive
-    ImageLoader.shared.load(item.pic, into: cover)
+    ImageLoader.shared.load(item.pic, into: cover,
+                            maxPixelSize: HomeGridCell.coverPixelSize)
     progressWidth?.isActive = false
     let resume = item.progress > 0
       ? Double(item.progress)
@@ -264,6 +265,17 @@ final class HomeGridCell: UITableViewCell {
   static let columnSpacing: CGFloat = 4
   static let verticalInset: CGFloat = 2
   static let infoHeight: CGFloat = 76
+
+  /// Two-column covers are around 200 pt wide, so decoding them at the full
+  /// feed source size only costs render time. Match the pixels the card can
+  /// actually show (plus the display scale).
+  static var coverPixelSize: CGFloat {
+    let screen = UIScreen.main
+    let cardWidth = max(1, (screen.bounds.width
+      - HomeGridCell.sideInset * 2
+      - HomeGridCell.columnSpacing) / 2)
+    return ceil(cardWidth * screen.scale)
+  }
 
   let leftCard = MiniVideoCardView()
   private let rightCard = MiniVideoCardView()
