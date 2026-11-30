@@ -532,6 +532,16 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     case "history":
       let list = ModuleListViewController(mode: .history, targetId: 0, title: "历史")
       list.embedded = true
+      list.onSelect = { [weak self] item in
+        self?.openPlayer(item, from: nil)
+      }
+      list.onLogin = { [weak self, weak list] in
+        guard let self = self else { return }
+        let login = LoginViewController()
+        login.modalPresentationStyle = .formSheet
+        login.onLogin = { [weak list] in list?.reload() }
+        self.present(login, animated: true)
+      }
       return list
     case "settings":
       let settings = SettingsViewController()
