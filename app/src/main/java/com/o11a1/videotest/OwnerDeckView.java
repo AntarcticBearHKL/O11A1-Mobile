@@ -251,7 +251,9 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             float restRotation = depth == 1 ? 2.6f : depth == 2 ? -3.1f : 0f;
             float restScale = depth == 1 ? 0.975f : depth == 2 ? 0.952f : 1f;
             float queueX = i == currentIndex ? drag : relative * step + drag;
-            float x = restX + (queueX - restX) * spread;
+            // The front card tracks the finger exactly; behind cards fan out.
+            float x = i == currentIndex ? drag
+                : restX + (queueX - restX) * spread;
             float y = restY * (1f - spread);
             float scale = restScale + (1f - restScale) * spread;
             float dragTilt = i == currentIndex ? drag / width * 0.7f : 0f;

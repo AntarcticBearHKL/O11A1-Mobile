@@ -282,7 +282,11 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       let queueX = index == currentIndex
         ? drag
         : CGFloat(relative) * step + drag
-      let x = rest.x + (queueX - rest.x) * spread
+      // The front card always follows the finger one-to-one; only the cards
+      // behind it animate out of the scattered stack.
+      let x = index == currentIndex
+        ? drag
+        : rest.x + (queueX - rest.x) * spread
       let y = rest.y * (1 - spread)
       let scale = rest.scale + (1 - rest.scale) * spread
       let dragTilt = index == currentIndex ? drag / width * 0.012 : 0
