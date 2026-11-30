@@ -55,8 +55,6 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
     private Listener listener;
     private int currentIndex = 0;
     private float flipValue = 0;
-    private float flipBaseValue = 0;
-    private float lastDirection = -1;
     private boolean snapping = false;
     private boolean dragging = false;
     private boolean moved = false;
@@ -173,7 +171,6 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
         }
         normalizeStack(previousMid);
         flipValue = 0;
-        lastDirection = -1;
         for (OwnerCard card : cards) applyFollowState(card);
         updateHeight();
         requestLayout();
@@ -198,17 +195,6 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             if (!stack.contains(i)) stack.add(i);
         }
         currentIndex = stack.get(0);
-    }
-
-    private List<Integer> pendingOrder() {
-        List<Integer> result = new ArrayList<>(stack.size());
-        if (stack.size() > 1) {
-            result.add(stack.get(stack.size() - 1));
-            for (int i = 0; i < stack.size() - 1; i++) result.add(stack.get(i));
-        } else {
-            result.addAll(stack);
-        }
-        return result;
     }
 
     void updateOwner(VideoOwner owner) {
@@ -268,6 +254,17 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
         if (!snapping) applyTransforms();
     }
 
+    private List<Integer> rotatedOrder() {
+        List<Integer> result = new ArrayList<>(stack.size());
+        if (stack.size() > 1) {
+            for (int i = 1; i < stack.size(); i++) result.add(stack.get(i));
+            result.add(stack.get(0));
+        } else {
+            result.addAll(stack);
+        }
+        return result;
+    }
+
     private float[] restPose(int position, int cardIndex) {
         if (cards.size() <= 1) return new float[]{0f, 0f, 0f, 1f};
         switch (position) {
@@ -295,121 +292,214 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             card.setRotationY(0);
             card.setAlpha(1f);
             card.setTranslationZ(0f);
-            card.setClickable(true);
+            card.setClickable(!snapping);
             return;
         }
-        if (stack.size() != count) normalizeStack(currentIndex < owners.size() ? owners.get(currentIndex).mid : 0);
+        if (stack.size() != count) {
+            normalizeStack(currentIndex < owners.size() ? owners.get(currentIndex).mid : 0);
+        }
         if (stack.isEmpty()) return;
         int width = Math.max(1, getWidth());
+        float distance = Math.max(NativeTheme.dp(getContext(), 90), width * 0.30f);
         float p = Math.max(0f, Math.min(1f, Math.abs(flipValue)));
         float eased = p * p * (3f - 2f * p);
-        List<Integer> order = p > 0.001f ? pendingOrder() : stack;
-        float direction = flipValue < 0 ? -1f : (flipValue > 0 ? 1f : lastDirection);
-        int promoted = stack.get(stack.size() - 1);
+        int top = stack.get(0);
         for (int i = 0; i < count; i++) {
             OwnerCard card = cards.get(i);
-            int fromPosition = stack.indexOf(i);
-            int toPosition = order.indexOf(i);
-            if (fromPosition < 0 || toPosition < 0) continue;
-            float[] from = restPose(fromPosition, i);
-            float[] to = restPose(toPosition, i);
-            float x = from[0] + (to[0] - from[0]) * eased;
-            float y = from[1] + (to[1] - from[1]) * eased;
-            float rotation = from[2] + (to[2] - from[2]) * eased;
-            float scale = from[3] + (to[3] - from[3]) * eased;
-            float rotationY = 0f;
-            if (i == promoted) {
-                float arc = (float) Math.sin(p * Math.PI);
-                x += direction * arc * width * 0.24f;
-                y -= arc * NativeTheme.dp(getContext(), 30);
-                rotation += direction * arc * 5.2f;
-                rotationY = direction * arc * 95f;
+            int position = stack.indexOf(i);
+            if (position < 0) continue;
+            float x;
+            float y;
+            float rotation;
+            float scale;
+            float z;
+            if (i == top) {
+                x = flipValue * distance;
+                y = -eased * NativeTheme.dp(getContext(), 4);
+                rotation = restPose(0, i)[2] + flipValue * 3.15f;
+                scale = 1f + eased * 0.012f;
+                z = p > 0.001f ? NativeTheme.dp(getContext(), 30) : 0f;
+            } else {
+                int fromPosition = position;
+                int toPosition = Math.max(0, position - 1);
+                float[] from = restPose(fromPosition, i);
+                float[] to = restPose(toPosition, i);
+                x = from[0] + (to[0] - from[0]) * eased;
+                y = from[1] + (to[1] - from[1]) * eased;
+                rotation = from[2] + (to[2] - from[2]) * eased;
+                scale = from[3] + (to[3] - from[3]) * eased;
+                z = -NativeTheme.dp(getContext(), Math.min(2, toPosition));
             }
             card.setTranslationX(x);
             card.setTranslationY(y);
             card.setScaleX(scale);
             card.setScaleY(scale);
             card.setRotation(rotation);
-            card.setRotationY(rotationY);
+            card.setRotationY(0f);
             card.setAlpha(1f);
-            int reference = p > 0.5f ? toPosition : fromPosition;
-            card.setTranslationZ(i == promoted && p > 0.25f
-                ? NativeTheme.dp(getContext(), 30)
-                : NativeTheme.dp(getContext(), -Math.min(2, reference)));
-            card.setClickable(i == stack.get(0) && !snapping && p < 0.01f);
+            card.setTranslationZ(z);
+            card.setClickable(i == top && !snapping && p < 0.01f);
         }
     }
 
-    private void stopSnap() {
+    private void cancelSnapAnimation() {
         snapToken += 1;
         if (snapAnimator != null) {
             snapAnimator.cancel();
             snapAnimator = null;
         }
-        if (snapping) {
-            snapping = false;
-            applyTransforms();
-        }
+        snapping = false;
     }
 
-    private void snap(final float target) {
-        stopSnap();
+    private void stopSnap() {
+        cancelSnapAnimation();
+        flipValue = 0;
+        if (!cards.isEmpty()) applyTransforms();
+    }
+
+    private void snapBack() {
         if (cards.size() <= 1) return;
-        if (Math.abs(flipValue - target) < 0.001f) {
-            flipValue = target == 0 ? 0 : flipValue;
-            applyTransforms();
-            if (target != 0) commitFlip();
-            return;
-        }
+        cancelSnapAnimation();
         snapping = true;
         final int token = ++snapToken;
         final float from = flipValue;
-        final float to = target;
-        final List<Integer> targetOrder = target == 0 ? null : pendingOrder();
         ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(300);
-        animator.setInterpolator(new DecelerateInterpolator());
+        animator.setDuration(260);
         animator.addUpdateListener(value -> {
             if (token != snapToken) return;
             float t = (float) value.getAnimatedValue();
-            flipValue = from + (to - from) * t;
+            float eased = easeOut(t);
+            flipValue = from * (1f - eased);
             applyTransforms();
         });
         animator.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator animation) {
                 if (token != snapToken) return;
                 snapAnimator = null;
-                flipValue = to;
-                if (targetOrder != null) {
-                    stack.clear();
-                    stack.addAll(targetOrder);
-                    currentIndex = stack.get(0);
-                }
                 flipValue = 0;
                 snapping = false;
                 applyTransforms();
-                if (targetOrder != null) {
-                    performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-                }
             }
         });
         snapAnimator = animator;
         animator.start();
     }
 
-    private void commitFlip() {
-        List<Integer> order = pendingOrder();
-        stack.clear();
-        stack.addAll(order);
-        currentIndex = stack.get(0);
-        flipValue = 0;
-        snapping = false;
-        applyTransforms();
-        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+    private void commitSwipe(final float direction) {
+        if (cards.size() <= 1 || stack.isEmpty()) return;
+        cancelSnapAnimation();
+        snapping = true;
+        final int token = ++snapToken;
+        final int departing = stack.get(0);
+        final List<Integer> updated = rotatedOrder();
+        final int count = cards.size();
+        final int width = Math.max(1, getWidth());
+        final float offscreenX = direction * width * 1.15f;
+        final float offscreenRotation = direction * 14.9f;
+        final float bottomY = -NativeTheme.dp(getContext(), 6);
+        final float[] bottom = restPose(Math.max(0, updated.size() - 1), departing);
+        final float[] startX = new float[count];
+        final float[] startY = new float[count];
+        final float[] startRotation = new float[count];
+        final float[] startScale = new float[count];
+        for (int i = 0; i < count; i++) {
+            OwnerCard card = cards.get(i);
+            startX[i] = card.getTranslationX();
+            startY[i] = card.getTranslationY();
+            startRotation[i] = card.getRotation();
+            startScale[i] = card.getScaleX();
+        }
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(620);
+        animator.addUpdateListener(value -> {
+            if (token != snapToken) return;
+            float t = (float) value.getAnimatedValue();
+            final float split = 0.42f;
+            if (t < split) {
+                float a = easeOut(t / split);
+                for (int i = 0; i < count; i++) {
+                    OwnerCard card = cards.get(i);
+                    if (i == departing) {
+                        card.setTranslationX(lerp(startX[i], offscreenX, a));
+                        card.setTranslationY(lerp(startY[i], bottomY, a));
+                        card.setRotation(lerp(startRotation[i], offscreenRotation, a));
+                        card.setScaleX(lerp(startScale[i], 1f, a));
+                        card.setScaleY(lerp(startScale[i], 1f, a));
+                        card.setTranslationZ(NativeTheme.dp(getContext(), 30));
+                    } else {
+                        int position = Math.max(0, updated.indexOf(i));
+                        float[] target = restPose(position, i);
+                        card.setTranslationX(lerp(startX[i], target[0], a));
+                        card.setTranslationY(lerp(startY[i], target[1], a));
+                        card.setRotation(lerp(startRotation[i], target[2], a));
+                        card.setScaleX(lerp(startScale[i], target[3], a));
+                        card.setScaleY(lerp(startScale[i], target[3], a));
+                        card.setTranslationZ(-NativeTheme.dp(getContext(),
+                            Math.min(2, position)));
+                    }
+                    card.setRotationY(0f);
+                }
+            } else {
+                float b = easeInOut((t - split) / (1f - split));
+                for (int i = 0; i < count; i++) {
+                    OwnerCard card = cards.get(i);
+                    if (i == departing) {
+                        card.setTranslationX(lerp(offscreenX, bottom[0], b));
+                        card.setTranslationY(lerp(bottomY, bottom[1], b));
+                        card.setRotation(lerp(offscreenRotation, bottom[2], b));
+                        card.setScaleX(lerp(1f, bottom[3], b));
+                        card.setScaleY(lerp(1f, bottom[3], b));
+                        card.setTranslationZ(-NativeTheme.dp(getContext(), 10));
+                    } else {
+                        int position = Math.max(0, updated.indexOf(i));
+                        float[] target = restPose(position, i);
+                        card.setTranslationX(target[0]);
+                        card.setTranslationY(target[1]);
+                        card.setRotation(target[2]);
+                        card.setScaleX(target[3]);
+                        card.setScaleY(target[3]);
+                        card.setTranslationZ(-NativeTheme.dp(getContext(),
+                            Math.min(2, position)));
+                    }
+                    card.setRotationY(0f);
+                }
+            }
+        });
+        animator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (token != snapToken) return;
+                snapAnimator = null;
+                stack.clear();
+                stack.addAll(updated);
+                currentIndex = stack.get(0);
+                flipValue = 0;
+                snapping = false;
+                applyTransforms();
+                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            }
+        });
+        snapAnimator = animator;
+        animator.start();
+    }
+
+    private static float easeOut(float t) {
+        float inverse = 1f - t;
+        return 1f - inverse * inverse * inverse;
+    }
+
+    private static float easeInOut(float t) {
+        if (t < 0.5f) return 4f * t * t * t;
+        float p = -2f * t + 2f;
+        return 1f - p * p * p / 2f;
+    }
+
+    private static float lerp(float from, float to, float t) {
+        return from + (to - from) * t;
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
         if (cards.size() <= 1) return false;
+        if (snapping) return false;
         if (dragging) return true;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -423,14 +513,6 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
                 float dy = event.getY() - downY;
                 if (Math.abs(dx) > touchSlop * 1.2f
                     && Math.abs(dx) > Math.abs(dy) * 1.15f) {
-                    float distance = Math.max(NativeTheme.dp(getContext(), 90),
-                        getWidth() * 0.30f);
-                    if (snapping) {
-                        stopSnap();
-                        flipBaseValue = flipValue - dx / distance;
-                    } else {
-                        flipBaseValue = flipValue;
-                    }
                     dragging = true;
                     moved = true;
                     getParent().requestDisallowInterceptTouchEvent(true);
@@ -444,6 +526,7 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (cards.size() <= 1) return super.onTouchEvent(event);
+        if (snapping) return true;
         float distance = Math.max(NativeTheme.dp(getContext(), 90), getWidth() * 0.30f);
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -457,22 +540,13 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
                 float dy = event.getY() - downY;
                 if (!dragging) {
                     if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.15f) {
-                        if (snapping) {
-                            stopSnap();
-                            flipBaseValue = flipValue - dx / distance;
-                        } else {
-                            flipBaseValue = flipValue;
-                        }
                         dragging = true;
                         moved = true;
                     } else {
                         return true;
                     }
                 }
-                flipValue = Math.max(-1f, Math.min(1f, flipBaseValue + dx / distance));
-                if (Math.abs(flipValue) > 0.001f) {
-                    lastDirection = flipValue < 0 ? -1f : 1f;
-                }
+                flipValue = Math.max(-1f, Math.min(1f, dx / distance));
                 applyTransforms();
                 return true;
             case MotionEvent.ACTION_UP:
@@ -485,9 +559,11 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
                     }
                     return true;
                 }
-                float target = Math.abs(flipValue) >= 0.38f
-                    ? (flipValue < 0 ? -1f : 1f) : 0f;
-                snap(target);
+                if (Math.abs(flipValue) >= 0.38f) {
+                    commitSwipe(flipValue < 0f ? -1f : 1f);
+                } else {
+                    snapBack();
+                }
                 dragging = false;
                 return true;
             default:

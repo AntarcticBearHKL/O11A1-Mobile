@@ -13,17 +13,9 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   private(set) var owners: [VideoOwner] = []
   private var currentIndex = 0
   private var stack: [Int] = []
-  private var flipValue: CGFloat = 0
-  private var flipBaseValue: CGFloat = 0
-  private var lastDirection: CGFloat = -1
+  private var swipeProgress: CGFloat = 0
   private var isSettling = false
   private var heightConstraint: NSLayoutConstraint?
-  private var settleLink: CADisplayLink?
-  private var settleStartTime: CFTimeInterval = 0
-  private var settleDuration: CFTimeInterval = 0
-  private var settleFrom: CGFloat = 0
-  private var settleTo: CGFloat = 0
-  private var settleTargetOrder: [Int]?
 
   private let stackedDeckHeight: CGFloat = 180
   private let stackedCardHeight: CGFloat = 138
@@ -57,16 +49,11 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     fatalError("init(coder:) has not been implemented")
   }
 
-  deinit {
-    settleLink?.invalidate()
-  }
-
   override func didMoveToWindow() {
     super.didMoveToWindow()
     if window == nil {
-      stopSettle()
-      flipValue = 0
-      applyFlipTransforms()
+      stopMotion()
+      applyTransforms()
     }
   }
 
@@ -86,13 +73,16 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
         card.layer.transform = CATransform3DIdentity
         card.frame = CGRect(x: 0, y: 0, width: width, height: cardH)
       } else {
-        card.transform = .identity
         card.bounds = CGRect(x: 0, y: 0, width: width, height: cardH)
         card.center = CGPoint(x: width / 2, y: height / 2)
       }
     }
     if !isSettling {
-      applyFlipTransforms()
+      if abs(swipeProgress) > 0.001 {
+        applyDragTransforms()
+      } else {
+        applyTransforms()
+      }
     }
   }
 
@@ -104,7 +94,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   // MARK: - Data
 
   func setOwners(_ newOwners: [VideoOwner]) {
-    stopSettle()
+    stopMotion()
     let previousMid = owners.indices.contains(currentIndex) ? owners[currentIndex].mid : 0
     let sameMids = owners.map { $0.mid } == newOwners.map { $0.mid }
     var merged = newOwners
@@ -123,7 +113,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       }
       normalizeStack(preferredMid: previousMid)
       updateDeckHeight()
-      applyFlipTransforms()
+      applyTransforms()
       return
     }
 
@@ -138,13 +128,12 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       return card
     }
     normalizeStack(preferredMid: previousMid)
-    flipValue = 0
-    lastDirection = -1
+    swipeProgress = 0
     refreshFollowStates()
     updateDeckHeight()
     setNeedsLayout()
     layoutIfNeeded()
-    applyFlipTransforms()
+    applyTransforms()
   }
 
   private func normalizeStack(preferredMid: Int64) {
@@ -208,9 +197,9 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
 
   // MARK: - Stack motion
 
-  private var pendingOrder: [Int] {
-    guard let last = stack.last, stack.count > 1 else { return stack }
-    return [last] + Array(stack.dropLast())
+  private var rotatedOrder: [Int] {
+    guard stack.count > 1, let first = stack.first else { return stack }
+    return Array(stack.dropFirst()) + [first]
   }
 
   private struct RestPose {
@@ -233,147 +222,166 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     }
   }
 
+  private func motionTransform(x: CGFloat, y: CGFloat,
+                               rotation: CGFloat, scale: CGFloat) -> CGAffineTransform {
+    CGAffineTransform(translationX: x, y: y)
+      .rotated(by: rotation)
+      .scaledBy(x: scale, y: scale)
+  }
+
+  private func restTransform(cardIndex: Int, position: Int) -> CGAffineTransform {
+    let pose = restPose(position: position, cardIndex: cardIndex)
+    return motionTransform(x: pose.x, y: pose.y,
+                           rotation: pose.rotation, scale: pose.scale)
+  }
+
   @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
-    guard cards.count > 1 else { return }
+    guard cards.count > 1, !isSettling else { return }
     let distance = max(90, bounds.width * 0.30)
     switch gesture.state {
     case .began:
-      stopSettle()
-      flipBaseValue = flipValue
-      applyFlipTransforms()
+      swipeProgress = 0
+      applyTransforms()
     case .changed:
       let translation = gesture.translation(in: self).x
-      let next = flipBaseValue + translation / distance
-      flipValue = max(-1, min(1, next))
-      if abs(flipValue) > 0.001 {
-        lastDirection = flipValue < 0 ? -1 : 1
-      }
-      applyFlipTransforms()
+      swipeProgress = max(-1, min(1, translation / distance))
+      applyDragTransforms()
     case .ended, .cancelled:
       let velocity = gesture.velocity(in: self).x
-      let projected = flipValue + velocity / distance * 0.16
-      let target: CGFloat = abs(projected) >= 0.38
-        ? (projected < 0 ? -1 : 1) : 0
-      beginSettle(to: target)
+      let projected = swipeProgress + velocity / distance * 0.18
+      if abs(projected) >= 0.38 {
+        commitSwipe(direction: projected < 0 ? -1 : 1)
+      } else {
+        snapBack()
+      }
     default:
       break
     }
   }
 
-  private func beginSettle(to target: CGFloat) {
-    stopSettle()
-    if abs(flipValue - target) < 0.001 {
-      flipValue = target == 0 ? 0 : flipValue
-      applyFlipTransforms()
-      if target != 0 { commitFlip() }
-      return
-    }
-    isSettling = true
-    settleFrom = flipValue
-    settleTo = target
-    settleTargetOrder = target == 0 ? nil : pendingOrder
-    settleDuration = target == 0 ? 0.28 : 0.30
-    settleStartTime = CACurrentMediaTime()
-    let link = CADisplayLink(target: self, selector: #selector(settleTick(_:)))
-    link.add(to: .main, forMode: .common)
-    settleLink = link
-  }
-
-  @objc private func settleTick(_ link: CADisplayLink) {
-    let elapsed = CACurrentMediaTime() - settleStartTime
-    let t = max(0, min(1, elapsed / max(0.001, settleDuration)))
-    let eased = 1 - pow(1 - t, 3)
-    flipValue = settleFrom + (settleTo - settleFrom) * eased
-    applyFlipTransforms()
-    if t >= 1 {
-      link.invalidate()
-      settleLink = nil
-      if let order = settleTargetOrder {
-        stack = order
-        currentIndex = stack.first ?? 0
-        flipValue = 0
-        isSettling = false
-        settleTargetOrder = nil
-        applyFlipTransforms()
-        UISelectionFeedbackGenerator().selectionChanged()
+  /// During the drag the top card follows the finger while every card beneath
+  /// it rises one slot. On release the top card leaves in the swipe direction,
+  /// loops behind the deck and settles at the bottom of the stack.
+  private func applyDragTransforms() {
+    let count = cards.count
+    guard count > 1, !stack.isEmpty else { return }
+    let width = max(1, bounds.width)
+    let distance = max(90, width * 0.30)
+    let p = max(0, min(1, abs(swipeProgress)))
+    let eased = p * p * (3 - 2 * p)
+    let top = stack[0]
+    for (index, card) in cards.enumerated() {
+      guard let position = stack.firstIndex(of: index) else { continue }
+      let x: CGFloat
+      let y: CGFloat
+      let rotation: CGFloat
+      let scale: CGFloat
+      let z: CGFloat
+      if index == top {
+        let pose = restPose(position: 0, cardIndex: index)
+        x = swipeProgress * distance
+        y = pose.y - eased * 4
+        rotation = pose.rotation + swipeProgress * 0.055
+        scale = 1 + eased * 0.012
+        z = 300
       } else {
-        flipValue = 0
-        isSettling = false
-        applyFlipTransforms()
+        let from = restPose(position: position, cardIndex: index)
+        let to = restPose(position: max(0, position - 1), cardIndex: index)
+        x = from.x + (to.x - from.x) * eased
+        y = from.y + (to.y - from.y) * eased
+        rotation = from.rotation + (to.rotation - from.rotation) * eased
+        scale = from.scale + (to.scale - from.scale) * eased
+        z = CGFloat(200 - max(0, position - 1))
       }
+      card.transform = motionTransform(
+        x: x, y: y, rotation: rotation, scale: scale)
+      card.layer.zPosition = z
+      card.isUserInteractionEnabled = false
     }
   }
 
-  private func commitFlip() {
-    stack = pendingOrder
-    currentIndex = stack.first ?? 0
-    flipValue = 0
-    isSettling = false
-    settleTargetOrder = nil
-    applyFlipTransforms()
-    UISelectionFeedbackGenerator().selectionChanged()
-  }
-
-  private func stopSettle() {
-    settleLink?.invalidate()
-    settleLink = nil
-    isSettling = false
-    settleTargetOrder = nil
-  }
-
-  private func applyFlipTransforms() {
+  private func applyTransforms() {
     let count = cards.count
     guard count > 0 else { return }
     if count == 1 {
-      cards[0].transform = .identity
-      cards[0].layer.transform = CATransform3DIdentity
-      cards[0].layer.zPosition = 100
-      cards[0].isUserInteractionEnabled = true
+      let card = cards[0]
+      card.transform = .identity
+      card.layer.zPosition = 100
+      card.isUserInteractionEnabled = !isSettling
       return
     }
     guard !stack.isEmpty else { return }
-    let width = max(1, bounds.width)
-    let p = max(0, min(1, abs(flipValue)))
-    let eased = p * p * (3 - 2 * p)
-    let order = p > 0.001 ? pendingOrder : stack
-    let direction: CGFloat = flipValue < 0 ? -1 : (flipValue > 0 ? 1 : lastDirection)
-    let promoted = stack.last
     for (index, card) in cards.enumerated() {
-      guard let fromPosition = stack.firstIndex(of: index),
-            let toPosition = order.firstIndex(of: index) else { continue }
-      let from = restPose(position: fromPosition, cardIndex: index)
-      let to = restPose(position: toPosition, cardIndex: index)
-      var x = from.x + (to.x - from.x) * eased
-      var y = from.y + (to.y - from.y) * eased
-      var rotation = from.rotation + (to.rotation - from.rotation) * eased
-      var scale = from.scale + (to.scale - from.scale) * eased
-      var flipRotation: CGFloat = 0
-      if index == promoted {
-        let arc = sin(p * .pi)
-        x += direction * arc * width * 0.24
-        y -= arc * 30
-        rotation += direction * arc * 0.09
-        flipRotation = direction * arc * (.pi * 0.52)
-      }
-      var transform = CATransform3DIdentity
-      transform.m34 = -1 / 900
-      transform = CATransform3DTranslate(transform, x, y, 0)
-      transform = CATransform3DRotate(transform, rotation, 0, 0, 1)
-      if abs(flipRotation) > 0.001 {
-        transform = CATransform3DRotate(transform, flipRotation, 0, 1, 0)
-      }
-      transform = CATransform3DScale(transform, scale, scale, 1)
-      card.layer.transform = transform
-      let reference = p > 0.5 ? toPosition : fromPosition
-      card.layer.zPosition = index == promoted && p > 0.25
-        ? 200 : CGFloat(100 - min(2, reference))
-      card.isUserInteractionEnabled = index == stack.first && !isSettling
-        && p < 0.01
+      let position = stack.firstIndex(of: index) ?? 0
+      card.transform = restTransform(cardIndex: index, position: position)
+      card.layer.zPosition = CGFloat(100 - min(2, position))
+      card.isUserInteractionEnabled = position == 0 && !isSettling
     }
   }
 
+  private func snapBack() {
+    guard cards.count > 1 else { return }
+    isSettling = true
+    UIView.animate(withDuration: 0.26, delay: 0,
+                   options: [.curveEaseOut]) {
+      self.applyTransforms()
+    } completion: { _ in
+      guard self.isSettling else { return }
+      self.swipeProgress = 0
+      self.isSettling = false
+      self.applyTransforms()
+    }
+  }
+
+  private func commitSwipe(direction: CGFloat) {
+    guard cards.count > 1, let departing = stack.first else { return }
+    isSettling = true
+    let updated = rotatedOrder
+    let width = max(1, bounds.width)
+    let departureX = direction * width * 1.15
+
+    UIView.animate(withDuration: 0.24, delay: 0,
+                   options: [.curveEaseOut]) {
+      for (index, card) in self.cards.enumerated() where index != departing {
+        guard let position = updated.firstIndex(of: index) else { continue }
+        card.transform = self.restTransform(cardIndex: index, position: position)
+        card.layer.zPosition = CGFloat(100 - min(2, position))
+        card.isUserInteractionEnabled = false
+      }
+      let card = self.cards[departing]
+      card.transform = self.motionTransform(
+        x: departureX, y: -6,
+        rotation: direction * 0.26, scale: 1)
+      card.layer.zPosition = 300
+    } completion: { _ in
+      guard self.isSettling else { return }
+      let card = self.cards[departing]
+      let bottom = max(0, updated.count - 1)
+      card.layer.zPosition = -2
+      UIView.animate(withDuration: 0.34, delay: 0.02,
+                     options: [.curveEaseInOut]) {
+        card.transform = self.restTransform(
+          cardIndex: departing, position: bottom)
+      } completion: { _ in
+        guard self.isSettling else { return }
+        self.stack = updated
+        self.currentIndex = updated.first ?? 0
+        self.swipeProgress = 0
+        self.isSettling = false
+        self.applyTransforms()
+        UISelectionFeedbackGenerator().selectionChanged()
+      }
+    }
+  }
+
+  private func stopMotion() {
+    isSettling = false
+    swipeProgress = 0
+    cards.forEach { $0.layer.removeAllAnimations() }
+  }
+
   @objc private func deckTapped(_ gesture: UITapGestureRecognizer) {
-    guard !cards.isEmpty, !isSettling, abs(flipValue) < 0.01,
+    guard !cards.isEmpty, !isSettling, abs(swipeProgress) < 0.01,
           owners.indices.contains(currentIndex) else { return }
     let point = gesture.location(in: self)
     if let hit = hitTest(point, with: nil),
@@ -387,7 +395,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     guard gestureRecognizer === pan else { return true }
-    guard cards.count > 1 else { return false }
+    guard cards.count > 1, !isSettling else { return false }
     let velocity = pan.velocity(in: self)
     return abs(velocity.x) > abs(velocity.y) * 1.15
   }
