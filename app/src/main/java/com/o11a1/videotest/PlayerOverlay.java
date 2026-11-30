@@ -68,11 +68,11 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private final LinearLayout loadingPill;
     private final TextView loadingText;
     private final ProgressBar loadingSpinner;
+    private final ImageView loadingError;
     private final ProgressWheelView wheel;
     private final GridProgressView grid;
     private final DanmakuView danmaku;
     private final ImageButton playButton;
-    private final TextView error;
     private final LinearLayout liveChat;
     private final LinearLayout tabDock;
     private final TextView[] tabButtons = new TextView[3];
@@ -103,6 +103,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private boolean closing = false;
     private boolean connecting = true;
     private boolean loadingVisible = false;
+    private boolean errorMode = false;
     private boolean scrubbing = false;
     private boolean wasPlayingBeforeScrub = false;
     private boolean dragging = false;
@@ -254,13 +255,14 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         loadingPill = new LinearLayout(context);
         loadingPill.setOrientation(LinearLayout.HORIZONTAL);
         loadingPill.setGravity(Gravity.CENTER_VERTICAL);
-        loadingPill.setPadding(NativeTheme.dp(context, 14), 0,
-            NativeTheme.dp(context, 14), 0);
+        loadingPill.setPadding(NativeTheme.dp(context, 14), NativeTheme.dp(context, 10),
+            NativeTheme.dp(context, 14), NativeTheme.dp(context, 10));
+        loadingPill.setMinimumHeight(NativeTheme.dp(context, 46));
         loadingPill.setBackground(NativeTheme.glassPanel(context,
             NativeTheme.dp(context, 8)));
         loadingPill.setElevation(NativeTheme.dp(context, 8));
         LayoutParams loadingParams = new LayoutParams(
-            LayoutParams.WRAP_CONTENT, NativeTheme.dp(context, 46));
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         loadingParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         loadingParams.topMargin = NativeTheme.dp(context, 56);
         videoStage.addView(loadingPill, loadingParams);
@@ -271,10 +273,21 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             NativeTheme.secondary(context)));
         loadingPill.addView(loadingSpinner, new LinearLayout.LayoutParams(
             NativeTheme.dp(context, 18), NativeTheme.dp(context, 18)));
+
+        loadingError = new ImageView(context);
+        loadingError.setImageResource(android.R.drawable.ic_dialog_alert);
+        loadingError.setColorFilter(NativeTheme.ROSE);
+        loadingError.setVisibility(View.GONE);
+        LinearLayout.LayoutParams errorIconParams = new LinearLayout.LayoutParams(
+            NativeTheme.dp(context, 16), NativeTheme.dp(context, 16));
+        errorIconParams.rightMargin = NativeTheme.dp(context, 2);
+        loadingPill.addView(loadingError, errorIconParams);
+
         loadingText = new TextView(context);
         loadingText.setText("正在连接…");
         loadingText.setTextColor(NativeTheme.foreground(context));
         loadingText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        loadingText.setMaxWidth(NativeTheme.dp(context, 240));
         LinearLayout.LayoutParams loadingTextParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         loadingTextParams.leftMargin = NativeTheme.dp(context, 10);
@@ -282,18 +295,6 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         showLoading("正在连接…");
         playButton.setAlpha(0f);
         playButton.setClickable(false);
-
-        error = new TextView(context);
-        error.setTextColor(NativeTheme.ROSE);
-        error.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        error.setGravity(Gravity.CENTER);
-        error.setVisibility(View.GONE);
-        LayoutParams errorParams = new LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        errorParams.gravity = Gravity.CENTER;
-        errorParams.leftMargin = NativeTheme.dp(context, 32);
-        errorParams.rightMargin = NativeTheme.dp(context, 32);
-        videoStage.addView(error, errorParams);
 
         contentHost = new FrameLayout(context);
         contentHost.setBackgroundColor(NativeTheme.surface(context));
@@ -517,7 +518,6 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             @Override public void onReady() {
                 connecting = false;
                 poster.setVisibility(View.GONE);
-                error.setVisibility(View.GONE);
                 hideLoading();
                 updatePlayState(engine.isPlaying());
             }
@@ -530,9 +530,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
 
             @Override public void onError(String message) {
                 connecting = false;
-                hideLoading();
-                error.setText(message);
-                error.setVisibility(View.VISIBLE);
+                showError(message + "\n轻点重试");
             }
         });
 
@@ -660,9 +658,8 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                         loadQuality(32);
                     } else {
                         connecting = false;
-                        hideLoading();
-                        error.setText(liveRoom ? "无法获取直播地址" : "无法获取播放地址");
-                        error.setVisibility(View.VISIBLE);
+                        showError(liveRoom ? "无法获取直播地址\n轻点重试"
+                            : "无法获取播放地址\n轻点重试");
                     }
                     return;
                 }
@@ -753,6 +750,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     }
 
     private void updateLoadingState() {
+        if (errorMode) return;
         if (scrubbing) {
             hideLoading();
             return;
@@ -769,15 +767,53 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     }
 
     private void showLoading(String text) {
+        errorMode = false;
+        loadingSpinner.setVisibility(View.VISIBLE);
+        loadingError.setVisibility(View.GONE);
+        loadingText.setMaxLines(1);
+        loadingText.setTextColor(NativeTheme.foreground(getContext()));
         loadingText.setText(text);
+        loadingPill.setClickable(false);
+        loadingPill.setOnClickListener(null);
         if (!loadingVisible) {
+            loadingPill.animate().cancel();
+            loadingPill.setAlpha(1f);
             loadingPill.setVisibility(View.VISIBLE);
             loadingPill.animate().alpha(1f).setDuration(140).start();
             loadingVisible = true;
         }
     }
 
+    private void showError(String message) {
+        connecting = false;
+        errorMode = true;
+        loadingVisible = true;
+        loadingPill.animate().cancel();
+        loadingPill.setAlpha(1f);
+        loadingPill.setVisibility(View.VISIBLE);
+        loadingSpinner.setVisibility(View.GONE);
+        loadingError.setVisibility(View.VISIBLE);
+        loadingText.setMaxLines(3);
+        loadingText.setTextColor(NativeTheme.foreground(getContext()));
+        loadingText.setText(message);
+        loadingPill.setClickable(true);
+        loadingPill.setContentDescription(message);
+        loadingPill.setOnClickListener(v -> retryPlayback());
+    }
+
+    private void retryPlayback() {
+        if (destroyed) return;
+        hideLoading();
+        loadQuality(qualityQn);
+    }
+
     private void hideLoading() {
+        errorMode = false;
+        loadingSpinner.setVisibility(View.VISIBLE);
+        loadingError.setVisibility(View.GONE);
+        loadingText.setMaxLines(1);
+        loadingPill.setClickable(false);
+        loadingPill.setOnClickListener(null);
         if (!loadingVisible) return;
         loadingVisible = false;
         loadingPill.animate().alpha(0f).setDuration(160).withEndAction(() -> {

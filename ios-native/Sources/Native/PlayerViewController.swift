@@ -62,7 +62,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private let danmakuOverlay = DanmakuOverlayView()
   private let liveChat = LiveChatView()
   private let liveSocket = LiveChatSocket()
-  private let errorLabel = UILabel()
   private var liveMessages: [LiveMessage] = []
   private var activeObserver: NSObjectProtocol?
   private var backgroundWatchObserver: NSObjectProtocol?
@@ -238,8 +237,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
     upgrade.onError = { [weak self] message in
       guard let self = self, self.engine === self.upgradeEngine else { return }
-      self.errorLabel.text = message
-      self.errorLabel.isHidden = false
+      self.loadingView.showError(message)
     }
     upgrade.onPipClose = { [weak self] in self?.closeFromPip() }
     upgrade.onPipRestore = { [weak self] in
@@ -252,6 +250,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     loadingView.translatesAutoresizingMaskIntoConstraints = false
     videoContainer.addSubview(loadingView)
+    loadingView.onRetry = { [weak self] in self?.retryPlayback() }
     NSLayoutConstraint.activate([
       loadingView.centerXAnchor.constraint(equalTo: videoContainer.centerXAnchor),
       loadingView.centerYAnchor.constraint(equalTo: videoContainer.centerYAnchor),
@@ -422,13 +421,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       liveChat.heightAnchor.constraint(equalToConstant: 150),
     ])
 
-    errorLabel.font = NativeTheme.bodyFont(13)
-    errorLabel.textColor = NativeTheme.pipRose
-    errorLabel.numberOfLines = 0
-    errorLabel.textAlignment = .center
-    errorLabel.isHidden = true
-    view.addSubview(errorLabel)
-
     volumeView.frame = CGRect(x: -60, y: -60, width: 40, height: 40)
     volumeView.alpha = 0.01
     volumeView.showsRouteButton = false
@@ -438,7 +430,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     [backButton, titleLabel, playButton, ownerLabel, ownerButton, wheel, grid,
      qualityLabel, speedLabel, commentsButton, likeButton, coinButton, favButton,
-     followButton, danmakuToggle, danmakuSend, errorLabel].forEach {
+     followButton, danmakuToggle, danmakuSend].forEach {
       $0.translatesAutoresizingMaskIntoConstraints = false
     }
 
@@ -517,10 +509,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       favButton.widthAnchor.constraint(equalToConstant: 34),
       favButton.heightAnchor.constraint(equalToConstant: 34),
       favButton.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
-
-      errorLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
-      errorLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32),
-      errorLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: 80),
     ])
 
     miniCloseButton.setImage(
@@ -590,7 +578,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             guard let self = self else { return }
             self.handoffLowReady = true
             self.poster.isHidden = true
-            self.errorLabel.isHidden = true
+            self.loadingView.hide()
             self.backdropVideo.alpha = 1
             if !self.userPaused {
               self.engine.play()
@@ -607,7 +595,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       self.handoffLowReady = true
       self.forcePageStart = false
       self.poster.isHidden = true
-      self.errorLabel.isHidden = true
+      self.loadingView.hide()
       self.backdropVideo.alpha = 1
       if !self.userPaused {
         self.engine.play()
@@ -628,9 +616,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       self.loadingView.hide()
       self.handoffLowReady = true
       if self.refreshMediaSource(resumeAt: self.engine.currentTime) { return }
-      self.errorLabel.text = message + "\n轻点重试"
-      self.errorLabel.isHidden = false
-      self.installErrorRetryIfNeeded()
+      self.loadingView.showError(message + "\n轻点重试")
       if let source = self.pendingUpgradeSource {
         self.pendingUpgradeSource = nil
         self.prepareQualityUpgrade(source)
@@ -707,7 +693,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         self.handoffLowReady = true
         self.poster.isHidden = true
         self.pausedVeil.isHidden = true
-        self.errorLabel.isHidden = true
+        self.loadingView.hide()
         self.backdropVideo.alpha = 1
         if handoffDuration > 0, adopted.currentTime >= handoffDuration - 3 {
           adopted.seek(to: 0, resume: false) { [weak self] in
@@ -1132,7 +1118,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     content.setReveal(contentReady ? reveal : 0)
     view.bringSubviewToFront(danmakuOverlay)
     view.bringSubviewToFront(content.view)
-    view.bringSubviewToFront(errorLabel)
     view.bringSubviewToFront(bottomPanel)
     view.bringSubviewToFront(seekBubble)
     bottomPanel.layoutIfNeeded()
@@ -1335,7 +1320,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     contentController?.view.isHidden = true
     danmakuOverlay.isHidden = true
     playButton.isHidden = true
-    errorLabel.isHidden = true
+    loadingView.hide()
     seekBubble.isHidden = true
     miniCloseButton.isHidden = false
     miniCloseButton.frame = CGRect(x: max(4, view.bounds.width - 30), y: 6,
@@ -1710,9 +1695,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             loop: false
           )
         case .failure(let error):
-          self.loadingView.hide()
-          self.errorLabel.text = error.localizedDescription
-          self.errorLabel.isHidden = false
+          self.loadingView.showError(error.localizedDescription + "\n轻点重试")
         }
       }
       return
@@ -1765,17 +1748,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           // briefly and retry once; this recovers from short risk-control or
           // network hiccups without asking the viewer to tap again.
           self.resolutionRetryUsed = true
-          self.errorLabel.isHidden = true
+          self.loadingView.hide()
           self.loadingView.show("正在重试…")
           DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             guard let self = self, !self.closing, token == self.loadToken else { return }
             self.loadQuality(16)
           }
         } else {
-          self.loadingView.hide()
-          self.errorLabel.text = message + "\n轻点重试"
-          self.errorLabel.isHidden = false
-          self.installErrorRetryIfNeeded()
+          self.loadingView.showError(message + "\n轻点重试")
         }
       }
     }
@@ -1786,16 +1766,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
   }
 
-  private func installErrorRetryIfNeeded() {
-    guard errorLabel.gestureRecognizers?.isEmpty ?? true else { return }
-    errorLabel.isUserInteractionEnabled = true
-    errorLabel.addGestureRecognizer(
-      UITapGestureRecognizer(target: self, action: #selector(retryPlayback)))
-  }
-
   @objc private func retryPlayback() {
     guard item.roomId == 0, !closing else { return }
-    errorLabel.isHidden = true
+    loadingView.hide()
     resolutionRetryUsed = false
     mediaRefreshCount = 0
     loadQuality(min(currentQuality, 64))
@@ -1819,7 +1792,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         O11A1Trace.mark(
           "player",
           "media retry got host=\(URL(string: source.url)?.host ?? "?") at=\(String(format: "%.1f", at))")
-        self.errorLabel.isHidden = true
+        self.loadingView.hide()
         self.engine.load(
           url: source.url,
           backup: source.backup,
@@ -1832,10 +1805,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         )
         if self.userPaused { self.engine.pause() }
       case .failure(let error):
-        self.loadingView.hide()
-        self.errorLabel.text = error.localizedDescription + "\n轻点重试"
-        self.errorLabel.isHidden = false
-        self.installErrorRetryIfNeeded()
+        self.loadingView.showError(error.localizedDescription + "\n轻点重试")
       }
     }
     return true
@@ -1918,7 +1888,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     loadingView.hide()
     backdropLayer.player = upgrade.player
     poster.isHidden = true
-    errorLabel.isHidden = true
+    loadingView.hide()
     backdropVideo.alpha = 1
     upgrade.player.isMuted = false
     playerView.alpha = 0
@@ -2464,7 +2434,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     lastAppliedPlaying = false
     forcePageStart = false
     closing = false
-    errorLabel.isHidden = true
+    loadingView.hide()
     poster.isHidden = false
     ImageLoader.shared.load(value.pic, into: poster)
     ImageLoader.shared.load(value.pic, into: backdrop)
