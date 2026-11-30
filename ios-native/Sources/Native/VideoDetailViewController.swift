@@ -631,7 +631,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     danmakuPanel.spacing = 0
     danmakuPanel.isHidden = true
     danmakuPanel.addArrangedSubview(settingsSeparator())
-    danmakuPanel.addArrangedSubview(makeDanmakuSwitchRow("弹幕显示", isOn: danmakuOn, tag: 0))
+    danmakuPanel.addArrangedSubview(makeDanmakuSwitchRow("弹幕显示", isOn: danmakuOn))
     danmakuPanel.addArrangedSubview(settingsSeparator())
     danmakuPanel.addArrangedSubview(makeDanmakuSliderRow(
       "不透明度", min: 0, max: 100, value: danmakuOpacity, tag: 0))
