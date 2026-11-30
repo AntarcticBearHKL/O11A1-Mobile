@@ -2,6 +2,11 @@ name: ios-sim-comments
 
 on:
   workflow_dispatch:
+    inputs:
+      flow:
+        description: O11A1_TEST_FLOW value
+        required: true
+        default: comments-replies
 
 permissions:
   contents: write
@@ -40,7 +45,9 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee artifacts/xcodebuild-sim.log
 
-      - name: Launch and screenshot expanded replies
+      - name: Launch and screenshot
+        env:
+          TEST_FLOW: ${{ inputs.flow }}
         run: |
           set -e
           DEVICE_ID=$(xcrun simctl list devices available \
@@ -53,11 +60,11 @@ jobs:
             -maxdepth 1 -name '*.app' | head -n 1)
           test -n "$APP"
           xcrun simctl install "$DEVICE_ID" "$APP"
-          SIMCTL_CHILD_O11A1_TEST_FLOW=comments-replies \
+          SIMCTL_CHILD_O11A1_TEST_FLOW="$TEST_FLOW" \
             xcrun simctl launch "$DEVICE_ID" com.o11a1.videotest
-          sleep 10
+          sleep 12
           xcrun simctl io "$DEVICE_ID" screenshot \
-            ios-native/artifacts/comments-replies.png
+            "ios-native/artifacts/${TEST_FLOW}.png"
 
       - name: Publish screenshot
         if: always()
