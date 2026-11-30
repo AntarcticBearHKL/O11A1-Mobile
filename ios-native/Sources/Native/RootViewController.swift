@@ -23,6 +23,12 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private var fish: AIViewController?
   private var moduleCache: [String: UIViewController] = [:]
   private var currentEntryID = "recommend"
+  private var allowsHomeSearchSwipe: Bool {
+    if messages != nil { return false }
+    if currentChild is MessagesViewController { return false }
+    return !["settings", "fish", "live", "messages", "history"]
+      .contains(currentEntryID)
+  }
   private var homeSearch: SearchViewController?
   private var homeSearchOpen = false
   private var homeSearchPan: UIPanGestureRecognizer?
@@ -974,6 +980,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       if homeSearchOpen || player != nil || presentedViewController != nil {
         return false
       }
+      guard allowsHomeSearchSwipe else { return false }
       if touch.view?.isDescendant(of: tabBar) == true { return false }
       if touch.view?.isDescendant(of: searchButton) == true { return false }
       if touch.view?.isDescendant(of: avatarButton) == true { return false }
@@ -984,7 +991,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     if gestureRecognizer === homeSearchPan {
-      guard !homeSearchOpen, player == nil,
+      guard !homeSearchOpen, allowsHomeSearchSwipe, player == nil,
             presentedViewController == nil,
             sidebar?.superview == nil, myController == nil,
             upProfile == nil,
