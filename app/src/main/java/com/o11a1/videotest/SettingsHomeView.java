@@ -29,7 +29,7 @@ final class SettingsHomeView extends FrameLayout {
         stack.addView(title);
 
         TextView hint = new TextView(context);
-        hint.setText("外观、清晰度、无摩擦模式和账号");
+        hint.setText("外观、清晰度、播放列表、弹幕、预览和账号");
         hint.setTextColor(NativeTheme.tertiary(context));
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         hint.setPadding(0, NativeTheme.dp(context, 6), 0, NativeTheme.dp(context, 18));
