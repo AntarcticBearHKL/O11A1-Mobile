@@ -5,8 +5,10 @@ import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
@@ -38,6 +40,8 @@ final class GlassTabBarView extends FrameLayout {
     private final TextView[] labels = new TextView[titles.length];
     private final View pill;
     private OnSelect onSelect;
+    private Runnable onExpand;
+    private final GestureDetector expandDetector;
     private int selected = 0;
     private boolean hidden = false;
     private float pillLeft = -1;
@@ -74,6 +78,20 @@ final class GlassTabBarView extends FrameLayout {
         row.setGravity(Gravity.CENTER);
         row.setPadding(0, 0, 0, 0);
         addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        expandDetector = new GestureDetector(context,
+            new GestureDetector.SimpleOnGestureListener() {
+                @Override public boolean onFling(MotionEvent first, MotionEvent second,
+                                                float velocityX, float velocityY) {
+                    if (first != null && second != null && velocityY < -700f
+                        && Math.abs(second.getY() - first.getY())
+                            > NativeTheme.dp(context, 18)) {
+                        if (onExpand != null) onExpand.run();
+                        return true;
+                    }
+                    return false;
+                }
+            });
 
         for (int i = 0; i < titles.length; i++) {
             LinearLayout item = new LinearLayout(context);
@@ -112,6 +130,15 @@ final class GlassTabBarView extends FrameLayout {
 
     void setOnSelect(OnSelect value) {
         onSelect = value;
+    }
+
+    void setOnExpand(Runnable value) {
+        onExpand = value;
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        expandDetector.onTouchEvent(event);
+        return super.dispatchTouchEvent(event);
     }
 
     /** Replace the fourth compact slot with the last opened module. */

@@ -68,6 +68,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
         tabBar = new GlassTabBarView(this);
         tabBar.setOnSelect(index -> showTab(index));
+        tabBar.setOnExpand(this::openSidebar);
         FrameLayout.LayoutParams tabParams = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, NativeTheme.dp(this, 82));
         tabParams.gravity = Gravity.BOTTOM;
