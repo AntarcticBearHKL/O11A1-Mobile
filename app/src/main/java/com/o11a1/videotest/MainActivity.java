@@ -465,8 +465,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             "首页布局：" + (grid ? "双列" : "单列"),
             "流畅滚动：" + (frictionless ? "开" : "关"),
             "流畅滚动速度：" + speedLabel(FrictionlessSettings.multiplier(this)),
-            loggedIn ? "退出登录" : "扫码登录",
-            "关于 O11A1"
+            loggedIn ? "退出登录" : "扫码登录"
         };
         new AlertDialog.Builder(this)
             .setTitle("设置")
@@ -496,11 +495,6 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                         } else {
                             showLogin();
                         }
-                    } else {
-                        new AlertDialog.Builder(this)
-                            .setMessage("O11A1 0.5.0 (108)\n纯原生 · 无 WebView")
-                            .setPositiveButton("好", null)
-                            .show();
                     }
                 }, 150))
             .setOnDismissListener(d -> root.performHapticFeedback(

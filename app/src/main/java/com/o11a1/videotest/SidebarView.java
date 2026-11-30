@@ -92,8 +92,8 @@ final class SidebarView extends FrameLayout {
         footer.setOrientation(LinearLayout.VERTICAL);
         sheet.addView(footer, new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        addRow(footer, "设置", android.R.drawable.ic_menu_manage, host::onSidebarSettings);
         addRow(footer, "用户", R.drawable.ic_nav_my, host::onSidebarMy);
+        addRow(footer, "设置", android.R.drawable.ic_menu_manage, host::onSidebarSettings);
     }
 
     private void addRow(LinearLayout parent, String label, int iconRes, Runnable action) {
