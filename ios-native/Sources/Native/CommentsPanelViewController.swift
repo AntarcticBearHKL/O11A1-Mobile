@@ -43,6 +43,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   private var replyHasMore: [Int64: Bool] = [:]
   private var replyServerMore: [Int64: Bool] = [:]
   private var expandedRoots: Set<Int64> = []
+  private var pendingExpansionRoots: Set<Int64> = []
   private var loadingReplies: Set<Int64> = []
   private var suppressCommentSelection = false
   private var lastDockScrollPosition: CGFloat?
@@ -340,11 +341,14 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       let anchor = scrollAnchor()
       lastTableWidth = width
       rowHeightOverrides.removeAll()
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
       UIView.performWithoutAnimation {
         self.table.reloadData()
         self.table.layoutIfNeeded()
         self.restoreScrollAnchor(anchor)
       }
+      CATransaction.commit()
     }
   }
 
@@ -422,6 +426,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       items = []
       hasMore = true
       rowHeightOverrides.removeAll()
+      pendingExpansionRoots.removeAll()
       table.reloadData()
       status.text = "正在加载评论…"
       status.isHidden = false
@@ -533,21 +538,30 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       reloadComment(root)
       return
     }
-    expandedRoots.insert(root)
+    if pendingExpansionRoots.contains(root) {
+      // A second tap while the first page is still loading cancels the
+      // expansion; the response will be cached for the next tap.
+      pendingExpansionRoots.remove(root)
+      return
+    }
     let all = cached ?? []
+    if all.isEmpty, item.replies > 0, (replyNextPage[root] ?? 1) == 1,
+       !loadingReplies.contains(root) {
+      // Fetch the first page before expanding. The row then grows exactly
+      // once, with the real replies; there is no loading row that changes the
+      // layout again a moment later.
+      pendingExpansionRoots.insert(root)
+      loadingReplies.insert(root)
+      fetchReplyPage(root: root, page: 1, expandWhenLoaded: true)
+      return
+    }
+    expandedRoots.insert(root)
     if replyVisibleCount[root] == nil {
       replyVisibleCount[root] = min(5, all.count)
     }
     if let count = replyVisibleCount[root] {
       replyHasMore[root] = count < all.count || replyServerMore[root] == true
         || (all.isEmpty && item.replies > 0)
-    }
-    if all.isEmpty, item.replies > 0, (replyNextPage[root] ?? 1) == 1,
-       !loadingReplies.contains(root) {
-      loadingReplies.insert(root)
-      reloadComment(root)
-      fetchReplyPage(root: root, page: 1)
-      return
     }
     reloadComment(root)
   }
@@ -573,12 +587,14 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     fetchReplyPage(root: root, page: replyNextPage[root] ?? 1)
   }
 
-  private func fetchReplyPage(root: Int64, page: Int) {
+  private func fetchReplyPage(root: Int64, page: Int,
+                              expandWhenLoaded: Bool = false) {
     BiliAPI.shared.commentReplies(aid: aid, root: root, page: page) { [weak self] result in
       guard let self = self else { return }
       self.loadingReplies.remove(root)
       switch result {
       case .failure:
+        self.pendingExpansionRoots.remove(root)
         if self.repliesCache[root] == nil {
           self.repliesCache[root] = []
         }
@@ -599,6 +615,11 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
         let shown = self.replyVisibleCount[root] ?? 0
         self.replyHasMore[root] = shown < existing.count
           || self.replyServerMore[root] == true
+        if expandWhenLoaded, self.pendingExpansionRoots.remove(root) != nil {
+          // First page arrived: expand once, now that the real replies are
+          // known. Nothing changes height a second time after this.
+          self.expandedRoots.insert(root)
+        }
         self.reloadComment(root)
       }
     }
@@ -620,12 +641,28 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
                                              width: width)
     rowHeightOverrides[root] = targetHeight
     // One synchronous reload with an explicit height: the cell is never laid
-    // out through an estimated/self-sized intermediate height.
+    // out through an estimated/self-sized intermediate height. Disabling the
+    // Core Animation actions as well stops UIKit from implicitly animating the
+    // row bounds, which used to look like the row's spacing grew and snapped
+    // back before the list settled.
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     UIView.performWithoutAnimation {
       self.table.reloadRows(at: [indexPath], with: .none)
       self.table.layoutIfNeeded()
+      // Safety net: if the reused cell reports a slightly different fitting
+      // height than the sizing cell, apply it now, before anything is drawn.
+      if let cell = self.table.cellForRow(at: indexPath) as? PanelCommentCell {
+        let fitted = cell.fittingHeight(width: width)
+        if abs(fitted - targetHeight) > 0.5 {
+          self.rowHeightOverrides[root] = fitted
+          self.table.reloadRows(at: [indexPath], with: .none)
+          self.table.layoutIfNeeded()
+        }
+      }
       self.restoreScrollAnchor(anchor)
     }
+    CATransaction.commit()
     if table.numberOfRows(inSection: 0) > index {
       O11A1Trace.mark(
         "comments",
@@ -666,6 +703,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     let all = repliesCache[item.rpid] ?? []
     let count = min(max(0, replyVisibleCount[item.rpid] ?? 0), all.count)
     let cell = sizingCell
+    cell.measureOnly = true
     cell.prepareForReuse()
     cell.configure(item, replies: Array(all.prefix(count)),
                    expanded: expanded,
@@ -830,6 +868,7 @@ private final class PanelCommentCell: UITableViewCell {
   private let bodyStack = UIStackView()
   private let separator = UIView()
   var onLoadMoreReplies: (() -> Void)?
+  var measureOnly = false
 
   override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
     super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -975,7 +1014,7 @@ private final class PanelCommentCell: UITableViewCell {
     let timeTint = NativeTheme.freshnessColor(Int64(item.time))
     time.attributedText = timeMetric(timeText, tint: timeTint, size: 10.5)
     setMessage(item.message, emotes: item.emotes)
-    imageStrip.setImages(item.images)
+    imageStrip.setImages(item.images, loadImages: !measureOnly)
 
     likes.attributedText = metric(icon: "heart.fill",
                                   tint: NativeTheme.accent,
@@ -988,7 +1027,9 @@ private final class PanelCommentCell: UITableViewCell {
                                          value: count,
                                          size: 10.5)
     separator.backgroundColor = NativeTheme.commentSeparator
-    ImageLoader.shared.load(item.face, into: avatar)
+    if !measureOnly {
+      ImageLoader.shared.load(item.face, into: avatar)
+    }
 
     repliesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
     repliesStack.isHidden = !expanded
@@ -1056,7 +1097,8 @@ private final class PanelCommentCell: UITableViewCell {
       lineHeight: 26,
       tracking: 0.1,
       emoteSize: 20,
-      paragraphSpacing: 0
+      paragraphSpacing: 0,
+      loadEmotes: !measureOnly
     )
   }
 
@@ -1145,7 +1187,9 @@ private final class PanelCommentCell: UITableViewCell {
     replyAvatar.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.16)
     replyAvatar.widthAnchor.constraint(equalToConstant: 28).isActive = true
     replyAvatar.heightAnchor.constraint(equalToConstant: 28).isActive = true
-    ImageLoader.shared.load(item.face, into: replyAvatar)
+    if !measureOnly {
+      ImageLoader.shared.load(item.face, into: replyAvatar)
+    }
 
     let replyName = UILabel()
     replyName.attributedText = NSAttributedString(
@@ -1210,11 +1254,12 @@ private final class PanelCommentCell: UITableViewCell {
       lineHeight: 26,
       tracking: 0.08,
       emoteSize: 19,
-      paragraphSpacing: 0
+      paragraphSpacing: 0,
+      loadEmotes: !measureOnly
     )
 
     let replyImages = CommentImageStrip()
-    replyImages.setImages(item.images, compact: true)
+    replyImages.setImages(item.images, compact: true, loadImages: !measureOnly)
 
     let row = UIStackView(arrangedSubviews: [header, replyMessage, replyImages])
     row.axis = .vertical

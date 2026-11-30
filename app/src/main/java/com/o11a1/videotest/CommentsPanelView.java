@@ -274,7 +274,10 @@ final class CommentsPanelView extends FrameLayout {
         ReplyState state = replyStates.get(rpid);
         if (state == null) return;
         state.loading = true;
-        notifyRow(rpid);
+        // Expanding a row with no cached replies waits for the first page, so
+        // the row changes height once (collapsed -> replies) instead of twice
+        // through a loading placeholder.
+        if (!(expand && state.items.isEmpty())) notifyRow(rpid);
         pool.execute(() -> {
             JSONObject result = extras.commentsReplies(aid, rpid, requestPage);
             final JSONObject value = result;
@@ -285,6 +288,7 @@ final class CommentsPanelView extends FrameLayout {
                 current.loading = false;
                 if (value == null || !value.optBoolean("ok", false)) {
                     current.hasMore = false;
+                    if (current.items.isEmpty()) current.expanded = false;
                     notifyRow(rpid);
                     return;
                 }

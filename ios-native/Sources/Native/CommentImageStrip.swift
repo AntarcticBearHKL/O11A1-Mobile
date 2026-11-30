@@ -31,7 +31,8 @@ final class CommentImageStrip: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 
-  func setImages(_ urls: [String], compact: Bool = false) {
+  func setImages(_ urls: [String], compact: Bool = false,
+                 loadImages: Bool = true) {
     self.urls = urls.filter { !$0.isEmpty }
     stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
     guard !self.urls.isEmpty else {
@@ -58,7 +59,8 @@ final class CommentImageStrip: UIView {
       row.heightAnchor.constraint(equalToConstant: tileHeight).isActive = true
       for _ in 0..<columns {
         if index < self.urls.count {
-          row.addArrangedSubview(tile(url: self.urls[index], index: index))
+          row.addArrangedSubview(tile(url: self.urls[index], index: index,
+                                      loadImage: loadImages))
           index += 1
         } else {
           let spacer = UIView()
@@ -70,7 +72,7 @@ final class CommentImageStrip: UIView {
     }
   }
 
-  private func tile(url: String, index: Int) -> UIView {
+  private func tile(url: String, index: Int, loadImage: Bool) -> UIView {
     let imageView = UIImageView()
     imageView.contentMode = .scaleAspectFill
     imageView.clipsToBounds = true
@@ -82,7 +84,9 @@ final class CommentImageStrip: UIView {
     imageView.tag = index
     imageView.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
-    ImageLoader.shared.load(url, into: imageView)
+    if loadImage {
+      ImageLoader.shared.load(url, into: imageView)
+    }
     return imageView
   }
 

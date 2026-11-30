@@ -34,7 +34,8 @@ final class CommentMessageLabel: UILabel {
     lineHeight: CGFloat,
     tracking: CGFloat = 0.1,
     emoteSize: CGFloat = 20,
-    paragraphSpacing: CGFloat = 0
+    paragraphSpacing: CGFloat = 0,
+    loadEmotes: Bool = true
   ) {
     renderToken += 1
     let token = renderToken
@@ -55,6 +56,7 @@ final class CommentMessageLabel: UILabel {
         emoteImages[key] = cached
         continue
       }
+      guard loadEmotes else { continue }
       ImageLoader.shared.loadImage(url) { [weak self] image in
         guard let self = self, token == self.renderToken else { return }
         if let image = image {
