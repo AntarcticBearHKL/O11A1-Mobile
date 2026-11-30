@@ -144,9 +144,6 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
             DanmakuSettings.areaMinimum
               + value * (DanmakuSettings.areaMaximum - DanmakuSettings.areaMinimum))
         }),
-      .toggle(title: "分布密度", isOn: storedBool("danmaku_density", true)) { value in
-        UserDefaults.standard.set(value, forKey: "danmaku_density")
-      },
     ]
     sections = [
       Section(title: "外观", rows: appearance),

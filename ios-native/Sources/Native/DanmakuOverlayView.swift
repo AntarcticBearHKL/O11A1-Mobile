@@ -26,7 +26,6 @@ final class DanmakuOverlayView: UIView {
   private var pending: [DanmakuItem] = []
   private var laneFreeAt: [CFTimeInterval] = []
   private var laneLayoutHeight: CGFloat = 0
-  private var laneLayoutStep = 1
   private var nextSpawnAt: CFTimeInterval = 0
   private var pumpTimer: Timer?
   private var loggedSpawn = false
@@ -40,7 +39,6 @@ final class DanmakuOverlayView: UIView {
     let font: UIFont
     let alpha: CGFloat
     let laneHeight: CGFloat
-    let step: Int
     let lanes: Int
     let speedFactor: Double
   }
@@ -335,8 +333,7 @@ final class DanmakuOverlayView: UIView {
       label.alpha = layout.alpha
       label.sizeToFit()
     }
-    syncLaneCount(layout.lanes, laneHeight: layout.laneHeight,
-                  step: layout.step)
+    syncLaneCount(layout.lanes, laneHeight: layout.laneHeight)
     pump()
   }
 
@@ -356,8 +353,7 @@ final class DanmakuOverlayView: UIView {
   private func spawn(_ item: DanmakuItem, now: CFTimeInterval) -> Bool {
     guard bounds.width > 1, bounds.height > topInset else { return false }
     let layout = laneLayout()
-    syncLaneCount(layout.lanes, laneHeight: layout.laneHeight,
-                  step: layout.step)
+    syncLaneCount(layout.lanes, laneHeight: layout.laneHeight)
 
     var chosen = -1
     var oldestFree = CFTimeInterval.greatestFiniteMagnitude
@@ -387,7 +383,7 @@ final class DanmakuOverlayView: UIView {
 
     let startX = bounds.width + 8
     let endX = -label.bounds.width - 8
-    let y = topInset + CGFloat(chosen * layout.step) * layout.laneHeight
+    let y = topInset + CGFloat(chosen) * layout.laneHeight
     label.frame = CGRect(x: startX, y: y,
                          width: label.bounds.width, height: label.bounds.height)
     addSubview(label)
@@ -420,28 +416,23 @@ final class DanmakuOverlayView: UIView {
       ? 88.0 : Double(defaults.float(forKey: "danmaku_opacity"))
     let speedPercent = defaults.object(forKey: "danmaku_speed") == nil
       ? 100.0 : Double(defaults.float(forKey: "danmaku_speed"))
-    let dense = defaults.object(forKey: "danmaku_density") == nil
-      ? true : defaults.bool(forKey: "danmaku_density")
     let areaPercent = DanmakuSettings.areaPercent(defaults: defaults)
 
     let font = UIFont.systemFont(
       ofSize: max(8, 13 * CGFloat(sizePercent / 100)), weight: .medium)
     let alpha = CGFloat(max(0.1, min(1, opacityPercent / 100)))
     let laneHeight = max(24, ceil(font.lineHeight) + 6)
-    let step = dense ? 1 : 2
     let fraction = CGFloat(areaPercent / 100)
     let available = max(0, bounds.height - topInset)
-    let lanes = max(1, Int(available * fraction /
-      (laneHeight * CGFloat(step))))
+    let lanes = max(1, Int(available * fraction / laneHeight))
     return LaneLayout(font: font, alpha: alpha, laneHeight: laneHeight,
-                      step: step, lanes: lanes,
+                      lanes: lanes,
                       speedFactor: max(0.5, speedPercent / 100))
   }
 
-  private func syncLaneCount(_ count: Int, laneHeight: CGFloat, step: Int) {
-    if laneHeight != laneLayoutHeight || step != laneLayoutStep {
+  private func syncLaneCount(_ count: Int, laneHeight: CGFloat) {
+    if laneHeight != laneLayoutHeight {
       laneLayoutHeight = laneHeight
-      laneLayoutStep = step
       laneFreeAt = Array(repeating: 0, count: max(1, count))
       return
     }
@@ -450,7 +441,7 @@ final class DanmakuOverlayView: UIView {
         contentsOf: [CFTimeInterval](
           repeating: 0, count: count - laneFreeAt.count))
     } else if count < laneFreeAt.count {
-      let bottom = topInset + CGFloat(count * step) * laneHeight
+      let bottom = topInset + CGFloat(count) * laneHeight
       for case let label as UILabel in subviews
       where label.frame.minY >= bottom - 1 {
         label.removeFromSuperview()

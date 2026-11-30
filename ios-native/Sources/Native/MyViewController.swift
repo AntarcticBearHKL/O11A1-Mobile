@@ -329,10 +329,6 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
                         format: nil) { value in
       DanmakuSettings.setAreaPercent(value)
     })
-    rows.append(.toggle(label: "分布密度", detail: nil,
-                        isOn: storedBool("danmaku_density", true)) { value in
-      defaults.set(value, forKey: "danmaku_density")
-    })
     presentSheet(SettingsSheetViewController(title: "弹幕", rows: rows))
   }
 

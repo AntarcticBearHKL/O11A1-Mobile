@@ -88,7 +88,6 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   private var danmakuOpacity: Float = 88
   private var danmakuSize: Float = 100
   private var danmakuSpeed: Float = 100
-  private var danmakuDensity = true
   private var detailMid: Int64 = 0
   private var dismissPan: UIPanGestureRecognizer?
   private var closeSwipePan: UIPanGestureRecognizer?
@@ -370,8 +369,6 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     danmakuSpeed = defaults.object(forKey: "danmaku_speed") == nil
       ? 100 : defaults.float(forKey: "danmaku_speed")
     danmakuAreaPercent = DanmakuSettings.areaPercent(defaults: defaults)
-    danmakuDensity = defaults.object(forKey: "danmaku_density") == nil
-      ? true : defaults.bool(forKey: "danmaku_density")
 
     if embedded {
       let swipe = UIPanGestureRecognizer(target: self, action: #selector(handleCloseSwipe(_:)))
@@ -647,15 +644,13 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       "速度", min: 50, max: 200, value: danmakuSpeed, tag: 2))
     danmakuPanel.addArrangedSubview(settingsSeparator())
     danmakuPanel.addArrangedSubview(makeDanmakuAreaRow())
-    danmakuPanel.addArrangedSubview(settingsSeparator())
-    danmakuPanel.addArrangedSubview(makeDanmakuSwitchRow("分布密度", isOn: danmakuDensity, tag: 1))
     let bottom = UIView()
     bottom.heightAnchor.constraint(equalToConstant: 6).isActive = true
     danmakuPanel.addArrangedSubview(bottom)
     return danmakuPanel
   }
 
-  private func makeDanmakuSwitchRow(_ title: String, isOn: Bool, tag: Int) -> UIView {
+  private func makeDanmakuSwitchRow(_ title: String, isOn: Bool) -> UIView {
     let row = UIView()
     row.heightAnchor.constraint(equalToConstant: 48).isActive = true
     let label = UILabel()
@@ -667,7 +662,6 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     let toggle = UISwitch()
     toggle.isOn = isOn
     toggle.onTintColor = NativeTheme.navBlue
-    toggle.tag = tag
     toggle.addTarget(self, action: #selector(danmakuSwitchChanged(_:)), for: .valueChanged)
     row.addSubview(toggle)
     toggle.translatesAutoresizingMaskIntoConstraints = false
@@ -774,15 +768,10 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   }
 
   @objc private func danmakuSwitchChanged(_ sender: UISwitch) {
-    if sender.tag == 0 {
-      danmakuOn = sender.isOn
-      UserDefaults.standard.set(danmakuOn, forKey: "danmaku_enabled")
-      updateSettingsLabels()
-      onDanmaku?(danmakuOn)
-    } else {
-      danmakuDensity = sender.isOn
-      UserDefaults.standard.set(danmakuDensity, forKey: "danmaku_density")
-    }
+    danmakuOn = sender.isOn
+    UserDefaults.standard.set(danmakuOn, forKey: "danmaku_enabled")
+    updateSettingsLabels()
+    onDanmaku?(danmakuOn)
     onDanmakuSettingsChanged?()
   }
 
