@@ -298,17 +298,17 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
 
     items = [root, second]
     repliesCache[root.rpid] = [firstReply, secondReply, thirdReply]
-    replyVisibleCount[root.rpid] = 3
-    replyHasMore[root.rpid] = false
-    expandedRoots.insert(root.rpid)
     status.isHidden = true
     table.reloadData()
     table.layoutIfNeeded()
     table.setContentOffset(CGPoint(x: 0, y: -table.contentInset.top),
                            animated: false)
-    O11A1Trace.mark(
-      "comments",
-      "synthetic replies h=\(Int(table.rectForRow(at: IndexPath(row: 0, section: 0)).height))")
+    // Exercise the real expand path (the one that used to leave the table with
+    // the collapsed row height).
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, let first = self.items.first else { return }
+      self.toggleReplies(first)
+    }
   }
 
   private func updateInsets() {
