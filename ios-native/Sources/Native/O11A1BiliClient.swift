@@ -918,32 +918,8 @@ final class O11A1BiliClient {
 
   func danmaku(cid: Int64) -> Data {
     guard cid > 0 else { return o11a1Error("cid missing") }
-    ensureBuvid()
-    guard let result = requestData(
-      base: Self.apiBase,
-      path: "/x/v1/dm/list.so",
-      query: ["oid": "\(cid)"],
-      withCookies: true,
-      session: apiSession,
-      timeout: 3.5
-    ), result.1.statusCode < 400 else {
+    guard let xml = danmakuXML(cid: cid) else {
       return o11a1Error("danmaku unavailable")
-    }
-    var data = result.0
-    O11A1Trace.mark(
-      "danmaku",
-      "http cid=\(cid) status=\(result.1.statusCode) enc=\(result.1.value(forHTTPHeaderField: "Content-Encoding") ?? "-") bytes=\(data.count)")
-    if let encoding = result.1.value(forHTTPHeaderField: "Content-Encoding")?.lowercased(),
-       encoding.contains("deflate"),
-       !data.starts(with: Data("<?xml".utf8)),
-       let inflated = o11a1Inflate(data) {
-      data = inflated
-    }
-    guard let xml = String(data: data, encoding: .utf8), !xml.isEmpty else {
-      O11A1Trace.mark(
-        "danmaku",
-        "decode FAIL cid=\(cid) bytes=\(data.count) head=\(data.prefix(24).map { String(format: "%02x", $0) }.joined())")
-      return o11a1Error("danmaku decode")
     }
     guard let regex = try? NSRegularExpression(
       pattern: "(?s)<d p=\"([^\"]+)\"[^>]*>(.*?)</d>",
@@ -974,6 +950,80 @@ final class O11A1BiliClient {
       "danmaku",
       "parsed cid=\(cid) xml=\(xml.count) matches=\(matches.count) items=\(items.count)")
     return o11a1Data(["ok": true, "items": items])
+  }
+
+  /// The classic comment CDN does not sit behind the API risk-control gate and
+  /// answers without account cookies, so it is the primary source. The regular
+  /// API endpoint stays as a fallback for networks where the CDN is blocked.
+  /// An empty but well-formed document is a valid answer for videos without
+  /// comments and must not be treated as a failure.
+  private func danmakuXML(cid: Int64) -> String? {
+    if let xml = requestDanmakuXML(
+      cid: cid,
+      base: "https://comment.bilibili.com",
+      path: "/\(cid).xml",
+      withCookies: false,
+      timeout: 7
+    ) {
+      return xml
+    }
+    ensureBuvid()
+    return requestDanmakuXML(
+      cid: cid,
+      base: Self.apiBase,
+      path: "/x/v1/dm/list.so",
+      query: ["oid": "\(cid)"],
+      withCookies: true,
+      timeout: 7
+    )
+  }
+
+  private func requestDanmakuXML(
+    cid: Int64,
+    base: String,
+    path: String,
+    query: [String: String] = [:],
+    withCookies: Bool,
+    timeout: TimeInterval
+  ) -> String? {
+    guard let result = requestData(
+      base: base,
+      path: path,
+      query: query,
+      withCookies: withCookies,
+      session: apiSession,
+      timeout: timeout
+    ) else {
+      O11A1Trace.mark("danmaku", "source=\(base) cid=\(cid) no response")
+      return nil
+    }
+    O11A1Trace.mark(
+      "danmaku",
+      "source=\(base) cid=\(cid) status=\(result.1.statusCode) enc=\(result.1.value(forHTTPHeaderField: "Content-Encoding") ?? "-") bytes=\(result.0.count)")
+    guard result.1.statusCode < 400 else { return nil }
+    return normalizedDanmakuXML(result.0)
+  }
+
+  private func normalizedDanmakuXML(_ data: Data) -> String? {
+    var body = data
+    var text = String(decoding: body, as: UTF8.self)
+    if !looksLikeDanmakuXML(text), let inflated = o11a1Inflate(body) {
+      body = inflated
+      text = String(decoding: body, as: UTF8.self)
+    }
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard looksLikeDanmakuXML(trimmed) else {
+      O11A1Trace.mark(
+        "danmaku",
+        "decode FAIL bytes=\(data.count) head=\(data.prefix(24).map { String(format: "%02x", $0) }.joined())")
+      return nil
+    }
+    return trimmed
+  }
+
+  private func looksLikeDanmakuXML(_ text: String) -> Bool {
+    text.contains("<chatserver>") || text.contains("<chatid>")
+      || text.contains("<d p=\"")
   }
 
   /* ---------- login ---------- */

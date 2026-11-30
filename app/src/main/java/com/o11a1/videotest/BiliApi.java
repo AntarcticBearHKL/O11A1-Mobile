@@ -349,36 +349,62 @@ final class BiliApi {
     }
 
     JSONObject danmaku(long cid) {
-        JSONObject out = new JSONObject();
         try {
-            String raw = cookies.request("https://api.bilibili.com/x/v1/dm/list.so?oid=" + cid, null, null);
-            Log.i(TAG, "danmaku cid=" + cid + " len=" + raw.length() + " head=" + raw.substring(0, Math.min(90, raw.length())));
-            JSONArray items = new JSONArray();
-            java.util.regex.Matcher matcher = java.util.regex.Pattern
-                .compile("<d p=\"([^\"]+)\"[^>]*>(.*?)</d>", java.util.regex.Pattern.DOTALL)
-                .matcher(raw);
-            int count = 0;
-            while (matcher.find() && count < 1600) {
-                String[] parts = matcher.group(1).split(",");
-                if (parts.length < 4) continue;
-                JSONObject row = new JSONObject();
-                try {
-                    row.put("t", Double.parseDouble(parts[0]));
-                    row.put("mode", Integer.parseInt(parts[1]));
-                    row.put("color", Integer.parseInt(parts[3]));
-                } catch (Throwable ignored) { continue; }
-                String text = android.text.Html.fromHtml(matcher.group(2), android.text.Html.FROM_HTML_MODE_LEGACY).toString();
-                row.put("text", text);
-                items.put(row);
-                count += 1;
+            // The classic comment CDN is not behind the API risk-control gate and
+            // does not need account cookies. The API endpoint stays as a fallback.
+            String raw = cookies.request("https://comment.bilibili.com/" + cid + ".xml", null, null);
+            Log.i(TAG, "danmaku cdn cid=" + cid + " len=" + raw.length()
+                + " head=" + raw.substring(0, Math.min(90, raw.length())));
+            JSONArray items = parseDanmakuXML(raw);
+            if (items == null) {
+                raw = cookies.request("https://api.bilibili.com/x/v1/dm/list.so?oid=" + cid, null, null);
+                Log.i(TAG, "danmaku api cid=" + cid + " len=" + raw.length()
+                    + " head=" + raw.substring(0, Math.min(90, raw.length())));
+                items = parseDanmakuXML(raw);
             }
+            if (items == null) return error(new IllegalStateException("danmaku unavailable"));
+            JSONObject out = new JSONObject();
             out.put("ok", true);
             out.put("items", items);
+            return out;
         } catch (Throwable error) {
             Log.w(TAG, "danmaku failed", error);
-            out = error(error);
+            return error(error);
         }
-        return out;
+    }
+
+    /**
+     * Returns an empty array for a well-formed document with no comments, and
+     * null for anything that is not danmaku XML (risk-control HTML, empty
+     * error pages), so callers never mistake an error page for an empty video.
+     */
+    private static JSONArray parseDanmakuXML(String raw) throws Exception {
+        if (raw == null) return null;
+        if (!raw.contains("<chatserver>") && !raw.contains("<chatid>")
+            && !raw.contains("<d p=\"")) {
+            return null;
+        }
+        JSONArray items = new JSONArray();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+            .compile("<d p=\"([^\"]+)\"[^>]*>(.*?)</d>", java.util.regex.Pattern.DOTALL)
+            .matcher(raw);
+        int count = 0;
+        while (matcher.find() && count < 1600) {
+            String[] parts = matcher.group(1).split(",");
+            if (parts.length < 4) continue;
+            JSONObject row = new JSONObject();
+            try {
+                row.put("t", Double.parseDouble(parts[0]));
+                row.put("mode", Integer.parseInt(parts[1]));
+                row.put("color", Integer.parseInt(parts[3]));
+            } catch (Throwable ignored) { continue; }
+            String text = android.text.Html.fromHtml(
+                matcher.group(2), android.text.Html.FROM_HTML_MODE_LEGACY).toString();
+            row.put("text", text);
+            items.put(row);
+            count += 1;
+        }
+        return items;
     }
     JSONObject comments(long aid, int page) {
         JSONObject out = new JSONObject();

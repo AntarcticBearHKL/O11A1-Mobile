@@ -3,6 +3,9 @@ import UIKit
 final class DanmakuOverlayView: UIView {
   var onStatusError: ((String) -> Void)?
   var onStatusRecover: (() -> Void)?
+  /// Set by the player so a failure is only surfaced once the video is actually
+  /// playing and visible, never while the player is still preparing or minimized.
+  var errorEligible: (() -> Bool)?
 
   private var items: [DanmakuItem] = []
   private var index = 0
@@ -11,6 +14,11 @@ final class DanmakuOverlayView: UIView {
   private var loadedCid: Int64 = 0
   private var loadingCid: Int64 = 0
   private var loadToken = 0
+  private var loadStartedAt: CFTimeInterval = 0
+  private var failureCount = 0
+  private var requestInFlight = false
+  private var retryWork: DispatchWorkItem?
+  private var errorShowing = false
   private(set) var topInset: CGFloat = 76
   private(set) var enabled = true
 
@@ -52,15 +60,21 @@ final class DanmakuOverlayView: UIView {
   }
 
   deinit {
+    retryWork?.cancel()
     pumpTimer?.invalidate()
   }
 
   func load(cid: Int64) {
     if cid <= 0 {
+      retryWork?.cancel()
+      retryWork = nil
+      requestInFlight = false
       self.cid = 0
       loadedCid = 0
       loadingCid = 0
       loadToken += 1
+      failureCount = 0
+      errorShowing = false
       items.removeAll()
       resetPlayback(clearLabels: true)
       onStatusRecover?()
@@ -69,10 +83,28 @@ final class DanmakuOverlayView: UIView {
     }
     if cid == self.cid, loadedCid == cid { return }
     if cid == self.cid, loadingCid == cid { return }
-    let changed = cid != self.cid
+    startLoad(cid: cid, changed: cid != self.cid)
+  }
+
+  func retry() {
+    guard cid > 0 else { return }
+    retryWork?.cancel()
+    retryWork = nil
+    loadedCid = 0
+    loadingCid = 0
+    startLoad(cid: cid, changed: false)
+  }
+
+  private func startLoad(cid: Int64, changed: Bool) {
+    retryWork?.cancel()
+    retryWork = nil
     self.cid = cid
     loadingCid = cid
     loadToken += 1
+    requestInFlight = false
+    failureCount = 0
+    loadStartedAt = CACurrentMediaTime()
+    errorShowing = false
     let token = loadToken
     if changed {
       // Never let the previous video's comments run on top of the new one.
@@ -84,23 +116,24 @@ final class DanmakuOverlayView: UIView {
     onStatusRecover?()
     O11A1Trace.mark(
       "danmaku", "load cid=\(cid) changed=\(changed) token=\(token)")
-    requestDanmaku(cid: cid, token: token, attempt: 0,
-                   clearOnSuccess: true)
+    requestDanmaku(cid: cid, token: token, attempt: 0)
   }
 
-  func retry() {
-    guard cid > 0 else { return }
-    loadedCid = 0
-    loadingCid = 0
-    load(cid: cid)
-  }
-
-  private func requestDanmaku(cid: Int64, token: Int, attempt: Int,
-                              clearOnSuccess: Bool) {
+  private func requestDanmaku(cid: Int64, token: Int, attempt: Int) {
+    guard UIApplication.shared.applicationState == .active else {
+      // The player calls resume() when the app becomes active again.
+      requestInFlight = false
+      return
+    }
+    requestInFlight = true
     BiliAPI.shared.danmaku(cid: cid) { [weak self] result in
-      guard let self = self, self.loadToken == token, self.cid == cid else {
+      guard let self = self,
+            self.loadToken == token,
+            self.cid == cid,
+            self.loadingCid == cid else {
         return
       }
+      self.requestInFlight = false
       switch result {
       case .success(let values):
         let cleaned = values.filter {
@@ -108,50 +141,70 @@ final class DanmakuOverlayView: UIView {
         }
         O11A1Trace.mark(
           "danmaku", "ok cid=\(cid) raw=\(values.count) clean=\(cleaned.count) attempt=\(attempt)")
-        if cleaned.isEmpty, attempt < 2 {
-          self.retryDanmaku(cid: cid, token: token, attempt: attempt + 1,
-                            clearOnSuccess: clearOnSuccess)
-          return
-        }
-        if clearOnSuccess {
-          self.subviews.forEach { $0.removeFromSuperview() }
-          self.laneFreeAt.removeAll()
-        }
+        // A well-formed empty document is a real answer: the video simply has
+        // no comments. Accept it instead of retrying or reporting an error.
         self.items = cleaned.sorted { $0.time < $1.time }
         self.index = 0
         self.lastTime = -1
         self.pending.removeAll()
         self.nextSpawnAt = 0
         self.stopPump()
+        self.failureCount = 0
         self.loadedCid = cid
         self.loadingCid = 0
+        self.errorShowing = false
+        self.retryWork?.cancel()
+        self.retryWork = nil
         self.onStatusRecover?()
+        O11A1Trace.mark(
+          "danmaku", "ready cid=\(cid) items=\(self.items.count)")
         if self.enabled { self.pump() }
       case .failure(let error):
+        self.failureCount += 1
         O11A1Trace.mark(
-          "danmaku", "fail cid=\(cid) attempt=\(attempt) \(error.localizedDescription)")
-        if self.enabled {
+          "danmaku", "fail cid=\(cid) attempt=\(attempt) tries=\(self.failureCount) \(error.localizedDescription)")
+        let elapsed = CACurrentMediaTime() - self.loadStartedAt
+        // A single quick failure is normal on a cold connection. Only surface
+        // the pill after the load has genuinely been failing for a while, and
+        // never while the player is still preparing or in the background.
+        if self.enabled, !self.errorShowing, self.failureCount >= 2,
+           elapsed >= 8,
+           UIApplication.shared.applicationState == .active,
+           self.errorEligible?() ?? true {
+          self.errorShowing = true
           self.onStatusError?("弹幕连接失败\n轻点重试")
         }
-        guard attempt < 2 else {
-          self.loadingCid = 0
-          return
-        }
-        self.retryDanmaku(cid: cid, token: token, attempt: attempt + 1,
-                          clearOnSuccess: clearOnSuccess)
+        self.scheduleRetry(cid: cid, token: token, attempt: attempt + 1)
       }
     }
   }
 
-  private func retryDanmaku(cid: Int64, token: Int, attempt: Int,
-                            clearOnSuccess: Bool) {
-    let delay = 0.4 * Double(attempt)
-    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-      guard let self = self, self.loadToken == token, self.cid == cid else {
+  private func scheduleRetry(cid: Int64, token: Int, attempt: Int) {
+    retryWork?.cancel()
+    let delay = retryDelay(after: failureCount)
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self,
+            self.loadToken == token,
+            self.cid == cid,
+            self.loadingCid == cid,
+            self.enabled else {
         return
       }
-      self.requestDanmaku(cid: cid, token: token, attempt: attempt,
-                          clearOnSuccess: clearOnSuccess)
+      self.retryWork = nil
+      guard UIApplication.shared.applicationState == .active else { return }
+      self.requestDanmaku(cid: cid, token: token, attempt: attempt)
+    }
+    retryWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  private func retryDelay(after failures: Int) -> TimeInterval {
+    switch failures {
+    case 0...1: return 0.6
+    case 2: return 1.2
+    case 3: return 2.5
+    case 4: return 4.0
+    default: return 8.0
     }
   }
 
@@ -180,6 +233,9 @@ final class DanmakuOverlayView: UIView {
     self.enabled = enabled
     isHidden = !enabled
     if !enabled {
+      retryWork?.cancel()
+      retryWork = nil
+      errorShowing = false
       pending.removeAll()
       laneFreeAt.removeAll()
       nextSpawnAt = 0
@@ -189,8 +245,8 @@ final class DanmakuOverlayView: UIView {
     } else {
       alpha = 1
       nextSpawnAt = 0
-      if cid > 0, loadedCid != cid, loadingCid != cid {
-        load(cid: cid)
+      if cid > 0, loadedCid != cid {
+        retry()
       } else {
         onStatusRecover?()
         pump()
@@ -205,8 +261,10 @@ final class DanmakuOverlayView: UIView {
     guard enabled else { return }
     isHidden = false
     alpha = 1
-    if cid > 0, loadedCid != cid, loadingCid != cid {
-      load(cid: cid)
+    if cid > 0, loadedCid != cid {
+      if !requestInFlight, retryWork == nil {
+        retry()
+      }
       return
     }
     pump()

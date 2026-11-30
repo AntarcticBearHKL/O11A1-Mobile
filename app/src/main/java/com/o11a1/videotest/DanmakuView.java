@@ -19,6 +19,7 @@ import java.util.concurrent.Executors;
 
 final class DanmakuView extends FrameLayout {
     private static final int MAX_ACTIVE = 36;
+    private static final long ERROR_GRACE_MS = 8000L;
 
     private static final class Item {
         double time;
@@ -47,6 +48,11 @@ final class DanmakuView extends FrameLayout {
     private int spawnIndex = 0;
     private int lane = 0;
     private int loadToken = 0;
+    private long loadStartedAt = 0;
+    private int failureCount = 0;
+    private boolean requestInFlight = false;
+    private boolean errorShowing = false;
+    private Runnable retryRunnable;
     private boolean enabled = true;
     private boolean loaded = false;
     private boolean ticking = false;
@@ -66,12 +72,17 @@ final class DanmakuView extends FrameLayout {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (!loaded && cid > 0 && !requestInFlight && retryRunnable == null) retry();
         if (loaded && enabled) startTicker();
     }
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(ticker);
         ticking = false;
+        if (retryRunnable != null) {
+            removeCallbacks(retryRunnable);
+            retryRunnable = null;
+        }
         super.onDetachedFromWindow();
     }
 
@@ -85,6 +96,11 @@ final class DanmakuView extends FrameLayout {
 
     void retry() {
         if (cid <= 0) return;
+        if (retryRunnable != null) {
+            removeCallbacks(retryRunnable);
+            retryRunnable = null;
+        }
+        requestInFlight = false;
         loaded = false;
         loadingCid = 0;
         load(cid);
@@ -100,6 +116,12 @@ final class DanmakuView extends FrameLayout {
             reset();
             removeCallbacks(ticker);
             ticking = false;
+            if (retryRunnable != null) {
+                removeCallbacks(retryRunnable);
+                retryRunnable = null;
+            }
+            failureCount = 0;
+            errorShowing = false;
             if (onRecover != null) onRecover.run();
             android.util.Log.i("O11A1", "danmaku cleared");
             return;
@@ -113,16 +135,26 @@ final class DanmakuView extends FrameLayout {
         reset();
         removeCallbacks(ticker);
         ticking = false;
+        if (retryRunnable != null) {
+            removeCallbacks(retryRunnable);
+            retryRunnable = null;
+        }
+        failureCount = 0;
+        loadStartedAt = System.currentTimeMillis();
+        errorShowing = false;
+        requestInFlight = false;
         if (onRecover != null) onRecover.run();
         android.util.Log.i("O11A1", "danmaku load cid=" + cid + " token=" + loadToken);
         loadAttempt(cid, loadToken, 0);
     }
 
     private void loadAttempt(long targetCid, int token, int attempt) {
+        requestInFlight = true;
         pool.execute(() -> {
             JSONObject result = api.danmaku(targetCid);
             post(() -> {
                 if (cid != targetCid || loadToken != token || destroyed()) return;
+                requestInFlight = false;
                 boolean requestOk = result != null && result.optBoolean("ok", false);
                 JSONArray array = requestOk ? result.optJSONArray("items") : null;
                 int count = 0;
@@ -145,21 +177,57 @@ final class DanmakuView extends FrameLayout {
                         items.sort((a, b) -> Double.compare(a.time, b.time));
                     }
                 }
-                if (count == 0 && attempt < 3) {
-                    android.util.Log.i("O11A1", "danmaku cid=" + targetCid + " empty attempt=" + attempt);
-                    postDelayed(() -> loadAttempt(targetCid, token, attempt + 1),
-                        500L * (attempt + 1));
+                if (requestOk) {
+                    // A well-formed empty list is a real answer: the video has no
+                    // comments. Accept it instead of retrying or showing an error.
+                    android.util.Log.i("O11A1", "danmaku cid=" + targetCid + " items=" + count);
+                    loaded = true;
+                    loadingCid = 0;
+                    failureCount = 0;
+                    errorShowing = false;
+                    if (retryRunnable != null) {
+                        removeCallbacks(retryRunnable);
+                        retryRunnable = null;
+                    }
+                    reset();
+                    if (onRecover != null) onRecover.run();
+                    if (enabled) startTicker();
                     return;
                 }
-                android.util.Log.i("O11A1", "danmaku cid=" + targetCid + " items=" + count);
-                loaded = true;
-                loadingCid = 0;
-                reset();
-                if (onRecover != null) onRecover.run();
-                if (count == 0 && !requestOk && onError != null) onError.run();
-                startTicker();
+                failureCount += 1;
+                android.util.Log.i("O11A1", "danmaku cid=" + targetCid
+                    + " failed attempt=" + attempt + " tries=" + failureCount);
+                long elapsed = System.currentTimeMillis() - loadStartedAt;
+                if (enabled && !errorShowing && failureCount >= 2
+                    && elapsed >= ERROR_GRACE_MS && isAttachedToWindow()) {
+                    errorShowing = true;
+                    if (onError != null) onError.run();
+                }
+                scheduleRetry(targetCid, token, attempt + 1);
             });
         });
+    }
+
+    private void scheduleRetry(long targetCid, int token, int attempt) {
+        if (retryRunnable != null) removeCallbacks(retryRunnable);
+        long delay = retryDelay();
+        retryRunnable = () -> {
+            if (cid != targetCid || loadToken != token || destroyed() || !enabled) return;
+            retryRunnable = null;
+            loadAttempt(targetCid, token, attempt);
+        };
+        postDelayed(retryRunnable, delay);
+    }
+
+    private long retryDelay() {
+        switch (failureCount) {
+            case 0:
+            case 1: return 600L;
+            case 2: return 1200L;
+            case 3: return 2500L;
+            case 4: return 4000L;
+            default: return 8000L;
+        }
     }
 
     private boolean destroyed() {
@@ -197,8 +265,13 @@ final class DanmakuView extends FrameLayout {
             clearActive();
             removeCallbacks(ticker);
             ticking = false;
+            if (retryRunnable != null) {
+                removeCallbacks(retryRunnable);
+                retryRunnable = null;
+            }
+            errorShowing = false;
             if (onRecover != null) onRecover.run();
-        } else if (!loaded && cid > 0 && loadingCid != cid) {
+        } else if (!loaded && cid > 0) {
             retry();
         } else if (loaded && isAttachedToWindow()) {
             if (onRecover != null) onRecover.run();
@@ -309,6 +382,11 @@ final class DanmakuView extends FrameLayout {
     void destroy() {
         destroyed = true;
         loaded = false;
+        if (retryRunnable != null) {
+            removeCallbacks(retryRunnable);
+            retryRunnable = null;
+        }
+        errorShowing = false;
         pool.shutdownNow();
         removeCallbacks(ticker);
         ticking = false;

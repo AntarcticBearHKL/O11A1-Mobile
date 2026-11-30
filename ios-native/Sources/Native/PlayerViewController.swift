@@ -273,6 +273,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     danmakuOverlay.onStatusRecover = { [weak self] in
       self?.danmakuErrorView.hide()
     }
+    danmakuOverlay.errorEligible = { [weak self] in
+      guard let self = self else { return false }
+      return !self.isMiniWindow && !self.isSystemPip && self.engine.isPlaying
+    }
 
     dim.backgroundColor = UIColor.black.withAlphaComponent(0.18)
     dim.isUserInteractionEnabled = false
@@ -1308,6 +1312,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private func commitMiniWindow() {
     guard !isMiniWindow else { return }
     isMiniWindow = true
+    danmakuErrorView.hide()
     portraitDragActive = false
     portraitSettling = false
     miniSavedTransition = portraitTransition
@@ -2644,6 +2649,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     stopProgressLink()
     cancelUpgradePreload()
     loadingView.hide()
+    danmakuErrorView.hide()
+    danmakuOverlay.load(cid: 0)
     saveWatchProgress()
     engine.stop()
     engine.stopPip()

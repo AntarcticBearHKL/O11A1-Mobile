@@ -89,7 +89,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     tint.backgroundColor = UIColor { trait in
       trait.userInterfaceStyle == .dark
         ? UIColor(white: 0, alpha: 0.06)
-        : UIColor(white: 1, alpha: 0.78)
+        : UIColor(white: 1, alpha: 0.90)
     }
     tint.layer.cornerRadius = barRadius
     tint.layer.cornerCurve = .continuous
