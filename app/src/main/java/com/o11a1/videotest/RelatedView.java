@@ -146,6 +146,7 @@ final class RelatedView extends FrameLayout {
 
         LinearLayout copy = new LinearLayout(context);
         copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setMinimumHeight(NativeTheme.dp(context, 74));
         LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
             0, LayoutParams.WRAP_CONTENT, 1f);
         copyParams.leftMargin = NativeTheme.dp(context, 10);
@@ -161,10 +162,24 @@ final class RelatedView extends FrameLayout {
         copy.addView(title, new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
+        TextView owner = new TextView(context);
+        owner.setText(video.owner == null ? "" : video.owner);
+        owner.setTextColor(NativeTheme.secondary(context));
+        owner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        owner.setSingleLine(true);
+        owner.setEllipsize(TextUtils.TruncateAt.END);
+        owner.setVisibility(owner.getText().length() == 0 ? GONE : VISIBLE);
+        LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        ownerParams.topMargin = NativeTheme.dp(context, 3);
+        copy.addView(owner, ownerParams);
+
+        View spacer = new View(context);
+        copy.addView(spacer, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
+
         TextView meta = new TextView(context);
-        StringBuilder text = new StringBuilder(video.owner);
+        StringBuilder text = new StringBuilder();
         if (video.play > 0) {
-            if (text.length() > 0) text.append(" · ");
             text.append(NativeTheme.count(video.play)).append("播放");
         }
         String fresh = NativeTheme.freshness(video.pubdate);

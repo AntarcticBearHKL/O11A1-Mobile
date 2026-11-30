@@ -194,7 +194,7 @@ final class RelatedViewController: UIViewController, UITableViewDataSource,
     let cell = tableView.dequeueReusableCell(
       withIdentifier: VideoRowCell.reuseID, for: indexPath) as! VideoRowCell
     let item = items[indexPath.row]
-    cell.configureUp(item)
+    cell.configureUp(item, showOwner: true)
     return cell
   }
 

@@ -1176,7 +1176,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     }
     for video in videos {
       let row = VideoRowView(horizontalInset: 0)
-      row.configureUp(video)
+      row.configureUp(video, showOwner: true)
       let button = UIButton(type: .custom)
       button.backgroundColor = .clear
       button.addAction(UIAction { [weak self] _ in

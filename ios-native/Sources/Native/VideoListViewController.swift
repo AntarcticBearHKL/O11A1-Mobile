@@ -164,6 +164,7 @@ final class VideoListViewController: UIViewController, UITableViewDataSource, UI
 final class VideoRowView: UIView {
   let cover = UIImageView()
   private let title = UILabel()
+  private let owner = UILabel()
   private let metaLeft = UILabel()
   private let metaRight = UILabel()
   private let metaStack = UIStackView()
@@ -182,7 +183,13 @@ final class VideoRowView: UIView {
     title.font = NativeTheme.titleFont(14)
     title.textColor = NativeTheme.foreground
     title.numberOfLines = 2
-    addSubview(title)
+    title.setContentCompressionResistancePriority(.required, for: .vertical)
+
+    owner.font = NativeTheme.bodyFont(12)
+    owner.textColor = NativeTheme.secondary
+    owner.numberOfLines = 1
+    owner.lineBreakMode = .byTruncatingTail
+    owner.isHidden = true
 
     metaLeft.font = NativeTheme.bodyFont(12)
     metaLeft.textColor = NativeTheme.secondary
@@ -203,7 +210,13 @@ final class VideoRowView: UIView {
     metaStack.spacing = 8
     metaStack.addArrangedSubview(metaLeft)
     metaStack.addArrangedSubview(metaRight)
-    addSubview(metaStack)
+
+    let rightStack = UIStackView(arrangedSubviews: [title, owner, metaStack])
+    rightStack.axis = .vertical
+    rightStack.alignment = .fill
+    rightStack.distribution = .equalSpacing
+    rightStack.spacing = 2
+    addSubview(rightStack)
 
     duration.font = NativeTheme.numberFont(11)
     duration.textColor = .white
@@ -213,7 +226,7 @@ final class VideoRowView: UIView {
     duration.textAlignment = .center
     addSubview(duration)
 
-    [cover, title, metaStack, duration].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
+    [cover, rightStack, duration].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
     NSLayoutConstraint.activate([
       cover.leadingAnchor.constraint(equalTo: leadingAnchor, constant: horizontalInset),
       cover.topAnchor.constraint(equalTo: topAnchor, constant: 8),
@@ -221,13 +234,10 @@ final class VideoRowView: UIView {
       cover.widthAnchor.constraint(equalToConstant: 146),
       cover.heightAnchor.constraint(equalToConstant: 86),
 
-      title.leadingAnchor.constraint(equalTo: cover.trailingAnchor, constant: 12),
-      title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -horizontalInset),
-      title.topAnchor.constraint(equalTo: cover.topAnchor, constant: 2),
-
-      metaStack.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-      metaStack.trailingAnchor.constraint(equalTo: title.trailingAnchor),
-      metaStack.bottomAnchor.constraint(equalTo: cover.bottomAnchor, constant: -2),
+      rightStack.leadingAnchor.constraint(equalTo: cover.trailingAnchor, constant: 12),
+      rightStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -horizontalInset),
+      rightStack.topAnchor.constraint(equalTo: cover.topAnchor, constant: 2),
+      rightStack.bottomAnchor.constraint(equalTo: cover.bottomAnchor, constant: -2),
 
       duration.trailingAnchor.constraint(equalTo: cover.trailingAnchor, constant: -4),
       duration.bottomAnchor.constraint(equalTo: cover.bottomAnchor, constant: -4),
@@ -244,6 +254,7 @@ final class VideoRowView: UIView {
 
   func configure(_ item: VideoItem) {
     title.text = item.title
+    owner.isHidden = true
     metaLeft.text = "\(item.owner) · \(item.playText) 播放"
     metaLeft.textColor = NativeTheme.secondary
     metaRight.text = nil
@@ -252,8 +263,10 @@ final class VideoRowView: UIView {
     ImageLoader.shared.load(item.pic, into: cover)
   }
 
-  func configureUp(_ item: VideoItem) {
+  func configureUp(_ item: VideoItem, showOwner: Bool = false) {
     title.text = item.title
+    owner.text = item.owner
+    owner.isHidden = !showOwner || item.owner.isEmpty
     metaLeft.text = item.playText + "播放"
     metaLeft.textColor = NativeTheme.playCountColor(item.play)
     metaRight.text = NativeTheme.freshness(item.pubdate)
@@ -265,6 +278,7 @@ final class VideoRowView: UIView {
 
   func configureSearch(_ item: VideoItem) {
     title.text = item.title
+    owner.isHidden = true
     metaLeft.text = "\(item.owner) · \(item.playText)播放"
     metaLeft.textColor = NativeTheme.secondary
     metaRight.text = NativeTheme.freshness(item.pubdate)
@@ -302,8 +316,8 @@ final class VideoRowCell: UITableViewCell {
     row.configure(item)
   }
 
-  func configureUp(_ item: VideoItem) {
-    row.configureUp(item)
+  func configureUp(_ item: VideoItem, showOwner: Bool = false) {
+    row.configureUp(item, showOwner: showOwner)
   }
 
   func configureSearch(_ item: VideoItem) {
