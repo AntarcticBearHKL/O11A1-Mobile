@@ -219,6 +219,14 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
         self?.tabBar.setExpanded(true, animated: true)
       }
+    case "settings-tab":
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+        self?.selectEntry("settings")
+      }
+    case "history-tab":
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+        self?.selectMenuEntry("history")
+      }
     case "search":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
         guard let self = self else { return }
@@ -495,6 +503,16 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
   }
 
+  private func installHomeSearchDependency(in root: UIView) {
+    guard let pan = homeSearchPan else { return }
+    if let scroll = root as? UIScrollView {
+      scroll.panGestureRecognizer.require(toFail: pan)
+    }
+    for child in root.subviews {
+      installHomeSearchDependency(in: child)
+    }
+  }
+
   private func showChild(_ controller: UIViewController) {
     if currentChild === controller {
       return
@@ -508,6 +526,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     contentView.addSubview(controller.view)
     controller.didMove(toParent: self)
     currentChild = controller
+    installHomeSearchDependency(in: controller.view)
     mainHost.bringSubviewToFront(tabBar)
     mainHost.bringSubviewToFront(searchButton)
     mainHost.bringSubviewToFront(avatarButton)
