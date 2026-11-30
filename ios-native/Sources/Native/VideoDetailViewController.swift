@@ -490,6 +490,19 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     }
   }
 
+  func testShowOwnerDeck() {
+    var list: [VideoOwner] = []
+    for index in 0..<3 {
+      var owner = VideoOwner()
+      owner.mid = Int64(900000 + index)
+      owner.name = "联合投稿 UP \(index + 1)"
+      owner.follower = Int64(120000 * (index + 1))
+      list.append(owner)
+    }
+    owners = list
+    ownerDeck.setOwners(list)
+  }
+
   @objc private func followStateChanged(_ note: Notification) {
     let changedMid = (note.userInfo?["mid"] as? Int64)
       ?? (note.userInfo?["mid"] as? NSNumber)?.int64Value ?? 0

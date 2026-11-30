@@ -13,13 +13,16 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   private(set) var owners: [VideoOwner] = []
   private var currentIndex = 0
   private var dragX: CGFloat = 0
+  private var spread: CGFloat = 0
   private var isSnapping = false
+  private let deckHeight: CGFloat = 126
+  private let queueGap: CGFloat = 24
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     clipsToBounds = false
     backgroundColor = .clear
-    heightAnchor.constraint(equalToConstant: 108).isActive = true
+    heightAnchor.constraint(equalToConstant: deckHeight).isActive = true
 
     pan.addTarget(self, action: #selector(handlePan(_:)))
     pan.delegate = self
@@ -43,7 +46,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     super.layoutSubviews()
     let width = bounds.width
     guard width > 1 else { return }
-    let height: CGFloat = 108
+    let height = deckHeight
     for card in cards {
       if cards.count == 1 {
         card.transform = .identity
@@ -54,7 +57,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       }
     }
     if !isSnapping {
-      applyCardTransforms(drag: dragX)
+      applyCardTransforms(drag: dragX, spread: spread)
     }
   }
 
@@ -101,6 +104,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       currentIndex = 0
     }
     dragX = 0
+    spread = 0
     refreshFollowStates()
     setNeedsLayout()
     layoutIfNeeded()
@@ -139,50 +143,92 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   // MARK: - Deck motion
 
   private var maxSteps: Int { max(1, cards.count / 2) }
+  private var stepWidth: CGFloat {
+    max(1, bounds.width) + queueGap
+  }
 
   @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
     guard cards.count > 1, !isSnapping else { return }
-    let width = max(1, bounds.width)
-    let limit = CGFloat(maxSteps) * width
+    let limit = CGFloat(maxSteps) * stepWidth
     switch gesture.state {
     case .began:
       dragX = 0
-      applyCardTransforms(drag: dragX)
+      spread = 0
+      applyCardTransforms(drag: dragX, spread: spread)
     case .changed:
       let translation = gesture.translation(in: self).x
       dragX = max(-limit, min(limit, translation))
-      applyCardTransforms(drag: dragX)
+      // The deck fans out from the scattered stack during the first part of
+      // the drag; the progress stays tied to the finger.
+      spread = fanProgress(abs(dragX))
+      applyCardTransforms(drag: dragX, spread: spread)
     case .ended, .cancelled:
       let velocity = gesture.velocity(in: self).x
       let projected = dragX + velocity * 0.16
-      var steps = Int((-projected / width).rounded())
+      var steps = Int((-projected / stepWidth).rounded())
       steps = max(-maxSteps, min(maxSteps, steps))
-      snap(steps: steps, velocity: velocity)
+      settle(steps: steps, velocity: velocity)
     default:
       break
     }
   }
 
-  private func snap(steps: Int, velocity: CGFloat) {
-    let width = max(1, bounds.width)
-    let targetDrag = -CGFloat(steps) * width
+  private func fanProgress(_ distance: CGFloat) -> CGFloat {
+    let t = max(0, min(1, distance / 56))
+    return t * t * (3 - 2 * t)
+  }
+
+  /// Releases always play to the end. The cards first finish moving to a real
+  /// queue position, then the queue folds back into the stack; the current
+  /// card is swapped while both layouts look identical, so nothing flashes.
+  private func settle(steps: Int, velocity: CGFloat) {
     let count = cards.count
-    let target = ((currentIndex + steps) % count + count) % count
+    let targetDrag = -CGFloat(steps) * stepWidth
+    let targetIndex = ((currentIndex + steps) % count + count) % count
     isSnapping = true
+    if steps == 0 {
+      UIView.animate(
+        withDuration: 0.44,
+        delay: 0,
+        usingSpringWithDamping: 0.82,
+        initialSpringVelocity: min(1.8, abs(velocity) / 900),
+        options: [.allowUserInteraction, .beginFromCurrentState]
+      ) {
+        self.applyCardTransforms(drag: 0, spread: 0)
+      } completion: { _ in
+        self.dragX = 0
+        self.spread = 0
+        self.isSnapping = false
+        self.applyCardTransforms(drag: 0, spread: 0)
+      }
+      return
+    }
     UIView.animate(
-      withDuration: 0.34,
+      withDuration: 0.26,
       delay: 0,
-      usingSpringWithDamping: 0.88,
-      initialSpringVelocity: min(2.4, abs(velocity) / 900),
+      usingSpringWithDamping: 0.9,
+      initialSpringVelocity: min(2.0, abs(velocity) / 1000),
       options: [.allowUserInteraction, .beginFromCurrentState]
     ) {
-      self.applyCardTransforms(drag: targetDrag)
+      self.applyCardTransforms(drag: targetDrag, spread: 1)
     } completion: { _ in
-      self.currentIndex = target
+      // Same visual position, new logical front card.
+      self.currentIndex = targetIndex
       self.dragX = 0
-      self.isSnapping = false
-      self.applyCardTransforms(drag: 0)
-      if steps != 0 {
+      self.spread = 1
+      self.applyCardTransforms(drag: 0, spread: 1)
+      UIView.animate(
+        withDuration: 0.42,
+        delay: 0.03,
+        usingSpringWithDamping: 0.80,
+        initialSpringVelocity: 0.15,
+        options: [.allowUserInteraction, .beginFromCurrentState]
+      ) {
+        self.applyCardTransforms(drag: 0, spread: 0)
+      } completion: { _ in
+        self.spread = 0
+        self.isSnapping = false
+        self.applyCardTransforms(drag: 0, spread: 0)
         UISelectionFeedbackGenerator().selectionChanged()
       }
     }
@@ -198,7 +244,25 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     return relative
   }
 
-  private func applyCardTransforms(drag: CGFloat) {
+  private struct RestPose {
+    let x: CGFloat
+    let y: CGFloat
+    let rotation: CGFloat
+    let scale: CGFloat
+  }
+
+  private func restPose(depth: Int) -> RestPose {
+    switch depth {
+    case 1:
+      return RestPose(x: 9, y: 9, rotation: 0.045, scale: 0.975)
+    case 2:
+      return RestPose(x: -11, y: 18, rotation: -0.055, scale: 0.952)
+    default:
+      return RestPose(x: 0, y: 0, rotation: 0, scale: 1)
+    }
+  }
+
+  private func applyCardTransforms(drag: CGFloat, spread value: CGFloat) {
     let count = cards.count
     guard count > 0 else { return }
     if count == 1 {
@@ -208,28 +272,23 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       return
     }
     let width = max(1, bounds.width)
-    let spread = min(1, abs(drag) / (width * 0.30))
+    let step = width + queueGap
+    let spread = max(0, min(1, value))
     for (index, card) in cards.enumerated() {
       let relative = relativeOffset(index: index, count: count, drag: drag)
-      let rowX = CGFloat(relative) * width + drag
-      let x: CGFloat
-      if count == 2, index != currentIndex {
-        let entry = drag < 0 ? width : -width
-        x = (entry + drag) * spread
-      } else {
-        x = index == currentIndex ? drag : rowX * spread
-      }
       let order = (index - currentIndex + count) % count
       let depth = min(2, order)
-      let restScale = 1 - 0.045 * CGFloat(depth)
-      let restY = 7.0 * CGFloat(depth)
-      let scale = restScale + (1 - restScale) * spread
-      let y = restY * (1 - spread)
-      let rotation = index == currentIndex ? drag / width * 0.035 : 0
+      let rest = restPose(depth: depth)
+      let queueX = index == currentIndex
+        ? drag
+        : CGFloat(relative) * step + drag
+      let x = rest.x + (queueX - rest.x) * spread
+      let y = rest.y * (1 - spread)
+      let scale = rest.scale + (1 - rest.scale) * spread
+      let dragTilt = index == currentIndex ? drag / width * 0.012 : 0
+      let rotation = rest.rotation * (1 - spread) + dragTilt
       var transform = CGAffineTransform(translationX: x, y: y)
-      if rotation != 0 {
-        transform = transform.rotated(by: rotation)
-      }
+      transform = transform.rotated(by: rotation)
       transform = transform.scaledBy(x: scale, y: scale)
       card.transform = transform
       card.layer.zPosition = index == currentIndex ? 100 : CGFloat(100 - depth)

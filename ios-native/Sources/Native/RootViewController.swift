@@ -177,7 +177,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     switch flow {
     case "player", "player-detail", "player-comments", "player-related",
          "player-landscape", "player-portrait", "player-controls", "player-panel", "player-up",
-         "player-danmaku", "player-stage-comments", "player-mini", "player-paused":
+         "player-danmaku", "player-stage-comments", "player-mini", "player-paused",
+         "player-owner-deck":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
         self?.feed?.openFirstForTest()
       }
@@ -633,6 +634,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak controller] in
         switch flow {
         case "player-detail": controller?.testOpenDetail()
+        case "player-owner-deck": controller?.testOwnerDeck()
         case "player-comments": controller?.testOpenComments()
         case "player-related": controller?.testOpenRelated()
         case "player-landscape": controller?.testLandscape()

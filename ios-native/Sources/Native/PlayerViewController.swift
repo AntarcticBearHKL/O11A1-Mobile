@@ -2652,6 +2652,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     openDetailPanel()
   }
 
+  func testOwnerDeck() {
+    ensurePlayerContent().testOwnerDeck()
+  }
+
   func testOpenDanmakuSettings() {
     ensurePlayerContent().testExpandDanmaku()
   }
