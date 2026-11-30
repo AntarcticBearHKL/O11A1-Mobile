@@ -422,6 +422,10 @@ private final class SettingsRowCell: UITableViewCell {
     logoutButton.addTarget(self, action: #selector(logoutTapped), for: .touchUpInside)
     contentView.addSubview(logoutButton)
 
+    let sliderHeight = slider.heightAnchor.constraint(equalToConstant: 30)
+    sliderHeight.priority = UILayoutPriority(999)
+    sliderHeight.isActive = true
+
     NSLayoutConstraint.activate([
       pill.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 4),
       pill.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -4),
@@ -434,7 +438,6 @@ private final class SettingsRowCell: UITableViewCell {
       body.topAnchor.constraint(equalTo: pill.topAnchor),
       body.bottomAnchor.constraint(equalTo: pill.bottomAnchor),
       titleRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 31),
-      slider.heightAnchor.constraint(equalToConstant: 30),
 
       logoutButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 4),
       logoutButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -4),
