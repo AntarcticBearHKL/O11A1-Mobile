@@ -729,7 +729,7 @@ private final class PanelCommentCell: UITableViewCell {
       arrangedSubviews: [avatar, name, locationLabel, likes, repliesCount, time])
     titleRow.axis = .horizontal
     titleRow.alignment = .center
-    titleRow.spacing = 2
+    titleRow.spacing = 8
     titleRow.distribution = .fill
     contentView.addSubview(titleRow)
     titleRow.translatesAutoresizingMaskIntoConstraints = false
@@ -742,6 +742,8 @@ private final class PanelCommentCell: UITableViewCell {
 
     repliesStack.axis = .vertical
     repliesStack.spacing = 22
+    repliesStack.isLayoutMarginsRelativeArrangement = true
+    repliesStack.layoutMargins = UIEdgeInsets(top: 0, left: 40, bottom: 0, right: 0)
     repliesStack.isHidden = true
 
     let bodyStack = UIStackView(arrangedSubviews: [message, imageStrip, repliesStack])
@@ -756,17 +758,17 @@ private final class PanelCommentCell: UITableViewCell {
     separator.translatesAutoresizingMaskIntoConstraints = false
 
     NSLayoutConstraint.activate([
-      titleRow.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
-      titleRow.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+      titleRow.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
+      titleRow.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
       titleRow.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 20),
 
-      bodyStack.leadingAnchor.constraint(equalTo: name.leadingAnchor),
-      bodyStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+      bodyStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
+      bodyStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
       bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 12),
       bodyStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -20),
 
-      separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
-      separator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+      separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
+      separator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
       separator.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
       separator.heightAnchor.constraint(equalToConstant: 0.5),
     ])
@@ -1002,14 +1004,14 @@ private final class PanelCommentCell: UITableViewCell {
     replyNameFloor.priority = .defaultHigh
     replyNameFloor.isActive = true
 
-    // Same single-line arrangement as the main comment: name, IP, likes, date.
-    // The content below starts at this header's leading edge (one indent from
-    // the reply avatar), never a second nesting level.
+    // Reply header and body share the same leading edge. The whole reply is
+    // inset one level by repliesStack, so it reads as one indent from the
+    // parent comment instead of two.
     let header = UIStackView(
-      arrangedSubviews: [replyName, replyLocation, replyLikes, replyTime])
+      arrangedSubviews: [replyAvatar, replyName, replyLocation, replyLikes, replyTime])
     header.axis = .horizontal
     header.alignment = .center
-    header.spacing = 2
+    header.spacing = 8
     header.distribution = .fill
 
     let replyMessage = CommentMessageLabel()
@@ -1028,15 +1030,10 @@ private final class PanelCommentCell: UITableViewCell {
     let replyImages = CommentImageStrip()
     replyImages.setImages(item.images, compact: true)
 
-    let copy = UIStackView(arrangedSubviews: [header, replyMessage, replyImages])
-    copy.axis = .vertical
-    copy.alignment = .fill
-    copy.spacing = 8
-
-    let row = UIStackView(arrangedSubviews: [replyAvatar, copy])
-    row.axis = .horizontal
-    row.alignment = .top
-    row.spacing = 10
+    let row = UIStackView(arrangedSubviews: [header, replyMessage, replyImages])
+    row.axis = .vertical
+    row.alignment = .fill
+    row.spacing = 8
 
     return row
   }
