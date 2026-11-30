@@ -204,6 +204,26 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     show(tab)
   }
 
+  /// The edge-close pan must win before the tab-switch pan can begin. The tab
+  /// swipe waits for the close pan to fail, which only happens when the touch
+  /// did not start in a closing edge zone.
+  func requireClosePan(_ pan: UIGestureRecognizer?) {
+    guard let pan = pan else { return }
+    _ = view
+    tabSwipePan?.require(toFail: pan)
+  }
+
+  /// Called the instant a horizontal close starts, so an already-running tab
+  /// swipe cannot also switch pages underneath the closing player.
+  func cancelTabSwipe() {
+    tabSwipeSuppressedUntil = CACurrentMediaTime() + 0.8
+    if let pan = tabSwipePan, pan.state == .began || pan.state == .changed {
+      pan.isEnabled = false
+      pan.isEnabled = true
+    }
+    comments?.suppressHorizontalSwipe()
+  }
+
   func refreshTabColors() {
     updateTabs()
   }

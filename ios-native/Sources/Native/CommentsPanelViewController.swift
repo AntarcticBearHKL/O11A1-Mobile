@@ -33,6 +33,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   private var embeddedSwipePan: UIPanGestureRecognizer?
   private var embeddedSwipeStartX: CGFloat = 0
   private var embeddedSwipeStarted = false
+  private var horizontalSwipeSuppressedUntil: CFTimeInterval = 0
   private var pullDownPan: UIPanGestureRecognizer?
   private var pullDownArmed = false
   private var repliesCache: [Int64: [CommentItem]] = [:]
@@ -581,6 +582,14 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     }
   }
 
+  func suppressHorizontalSwipe() {
+    horizontalSwipeSuppressedUntil = CACurrentMediaTime() + 0.8
+    if let pan = embeddedSwipePan, pan.state == .began || pan.state == .changed {
+      pan.isEnabled = false
+      pan.isEnabled = true
+    }
+  }
+
   @objc private func handlePullDown(_ gesture: UIPanGestureRecognizer) {
     let reference = view.superview ?? view
     let translation = max(0, gesture.translation(in: reference).y)
@@ -619,6 +628,9 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
         || (velocity.y > 60 && abs(velocity.y) > abs(velocity.x) * 1.1)
     }
     if pan === embeddedSwipePan {
+      guard CACurrentMediaTime() >= horizontalSwipeSuppressedUntil else {
+        return false
+      }
       let velocity = pan.velocity(in: view)
       let translation = pan.translation(in: view)
       let horizontal = abs(translation.x) >= 8

@@ -1441,6 +1441,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     content.onPullDownEnded = { [weak self] complete in
       self?.commentsPullEnded(complete)
     }
+    content.requireClosePan(contentClosePan)
     addChild(content)
     content.view.frame = .zero
     content.view.autoresizingMask = []
@@ -1462,6 +1463,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     horizontalCloseActive = true
     horizontalCloseProgress = 0
     portraitDragActive = true
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    contentController?.cancelTabSwipe()
     hideControls()
     if !horizontalSlideRight && !horizontalSlideLeft {
       collapseBackdrop(animated: true)
@@ -1509,7 +1512,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           self.horizontalCloseActive = false
           self.horizontalSlideRight = false
           self.horizontalSlideLeft = false
-          self.closePlayer(animated: false)
+          self.closePlayer(animated: false, feedback: false)
         }
       } else {
         UIView.animate(withDuration: 0.36, delay: 0,
@@ -1546,7 +1549,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         self.playButton.alpha = 0
       } completion: { _ in
         self.horizontalCloseActive = false
-        self.closePlayer(animated: false)
+        self.closePlayer(animated: false, feedback: false)
       }
     } else {
       UIView.animate(withDuration: 0.42, delay: 0,
@@ -2722,10 +2725,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
   }
 
-  private func closePlayer(animated: Bool) {
+  private func closePlayer(animated: Bool, feedback: Bool = true) {
     guard !closing else { return }
     closing = true
-    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    if feedback {
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
     if #available(iOS 16.0, *) {
       view.window?.windowScene?.requestGeometryUpdate(
         .iOS(interfaceOrientations: .portrait))

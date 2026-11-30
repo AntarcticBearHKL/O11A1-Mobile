@@ -41,6 +41,7 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
   private var dismissStartX: CGFloat = 0
   private var typeStartX: CGFloat = 0
   private var dismissDirection: CGFloat = 1
+  private var dismissHapticSent = false
   private let typeDock = UIView()
   private let typeBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
   private var typeButtons: [UIButton] = []
@@ -533,9 +534,13 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
       : max(0, -gesture.translation(in: reference).x)
     switch gesture.state {
     case .began:
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      dismissHapticSent = false
       view.endEditing(true)
     case .changed:
+      if !dismissHapticSent, distance > 6 {
+        dismissHapticSent = true
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      }
       // Follow the finger: a right swipe from the left edge leaves to the
       // right, a left swipe from the right edge leaves to the left. The page
       // must never reverse direction when the finger is released.
@@ -544,7 +549,6 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
       let velocity = gesture.velocity(in: view).x * dismissDirection
       let shouldClose = distance > width * 0.24 || velocity > 350
       if shouldClose {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         view.endEditing(true)
       }
       onCloseSettled?(shouldClose, dismissDirection)
