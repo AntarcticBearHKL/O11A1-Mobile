@@ -29,6 +29,13 @@ final class ImageLoader {
     pruneDiskCache()
   }
 
+  private func decoded(_ image: UIImage) -> UIImage {
+    if #available(iOS 15.0, *) {
+      return image.preparingForDisplay() ?? image
+    }
+    return image
+  }
+
   func load(_ urlString: String, into imageView: UIImageView, placeholder: UIImage? = nil) {
     load(urlString, into: imageView, placeholder: placeholder, attempt: 0)
   }
@@ -47,7 +54,8 @@ final class ImageLoader {
       diskQueue.async { [weak self, weak imageView] in
         guard let self = self,
               let data = try? Data(contentsOf: diskURL),
-              let image = UIImage(data: data) else { return }
+              let raw = UIImage(data: data) else { return }
+        let image = self.decoded(raw)
         self.cache.setObject(image, forKey: key, cost: data.count)
         DispatchQueue.main.async {
           guard let imageView = imageView,
@@ -61,7 +69,8 @@ final class ImageLoader {
     request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
     request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
     session.dataTask(with: request) { [weak self, weak imageView] data, _, _ in
-      guard let self = self, let data = data, let image = UIImage(data: data) else {
+      guard let self = self, let data = data,
+            let raw = UIImage(data: data) else {
         guard let self = self, attempt < 3 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
           guard let imageView = imageView,
@@ -71,6 +80,7 @@ final class ImageLoader {
         }
         return
       }
+      let image = self.decoded(raw)
       self.cache.setObject(image, forKey: key, cost: data.count)
       if let diskURL = self.diskURL(for: urlString) {
         self.diskQueue.async {
@@ -109,7 +119,8 @@ final class ImageLoader {
       diskQueue.async { [weak self] in
         guard let self = self,
               let data = try? Data(contentsOf: diskURL),
-              let image = UIImage(data: data) else { return }
+              let raw = UIImage(data: data) else { return }
+        let image = self.decoded(raw)
         self.cache.setObject(image, forKey: key, cost: data.count)
         DispatchQueue.main.async { completion(image) }
       }
@@ -122,10 +133,12 @@ final class ImageLoader {
     request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
     request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
     session.dataTask(with: request) { [weak self] data, _, _ in
-      guard let self = self, let data = data, let image = UIImage(data: data) else {
+      guard let self = self, let data = data,
+            let raw = UIImage(data: data) else {
         DispatchQueue.main.async { completion(nil) }
         return
       }
+      let image = self.decoded(raw)
       self.cache.setObject(image, forKey: key, cost: data.count)
       if let diskURL = self.diskURL(for: urlString) {
         self.diskQueue.async {
