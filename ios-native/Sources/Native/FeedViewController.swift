@@ -58,6 +58,7 @@ final class FeedViewController: UIViewController,
   private var frictionlessLoadAttempts = 0
   private var frictionlessAnchorTime: CFTimeInterval = 0
   private var frictionlessAnchorOffset: CGFloat = 0
+  private var frictionlessLastTickAt: CFTimeInterval = 0
   /// Touching a moving feed must only stop the motion. This marks the touch
   /// that halted a fling/cruise so its card tap cannot open a video.
   private var suppressCardTapForTouch = false
@@ -933,6 +934,7 @@ final class FeedViewController: UIViewController,
       minimum: fps, maximum: fps, preferred: fps)
     link.add(to: .main, forMode: .common)
     frictionlessLink = link
+    frictionlessLastTickAt = 0
   }
 
   /// Let UIScrollView keep its own deceleration curve. The display link only
@@ -1017,6 +1019,16 @@ final class FeedViewController: UIViewController,
   }
 
   private func frictionlessDriveTick(_ link: CADisplayLink) {
+    let tickNow = CACurrentMediaTime()
+    if frictionlessLastTickAt > 0 {
+      let delta = tickNow - frictionlessLastTickAt
+      if delta > 0.015 {
+        O11A1Trace.mark(
+          "feed",
+          "frictionless hitch \(Int(delta * 1000))ms offset=\(Int(table.contentOffset.y)) loading=\(loading)")
+      }
+    }
+    frictionlessLastTickAt = tickNow
     // Prefetch the next page while there is still a comfortable runway. Waiting
     // until the visual bottom makes the cruise stop for the network request.
     loadMoreIfNeeded()

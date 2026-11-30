@@ -13,6 +13,8 @@ final class WatchProgressStore {
   }
 
   private let lock = NSLock()
+  private let saveQueue = DispatchQueue(
+    label: "o11a1.watch-progress.save", qos: .utility)
   private let storageKey = "o11a1_watch_progress_v1"
   private let maxEntries = 500
   private var entries: [String: Entry] = [:]
@@ -56,9 +58,7 @@ final class WatchProgressStore {
     }
     let snapshot = entries
     lock.unlock()
-    if let data = try? JSONEncoder().encode(snapshot) {
-      UserDefaults.standard.set(data, forKey: storageKey)
-    }
+    save(snapshot)
   }
 
   /// Merge server history rows only when this device has no newer local point.
@@ -78,8 +78,17 @@ final class WatchProgressStore {
     }
     let snapshot = entries
     lock.unlock()
-    if changed, let data = try? JSONEncoder().encode(snapshot) {
-      UserDefaults.standard.set(data, forKey: storageKey)
+    guard changed else { return }
+    save(snapshot)
+  }
+
+  /// Encoding the whole ledger and writing UserDefaults can take a few
+  /// milliseconds; doing it on the main thread dropped a frame every time a
+  /// feed page was appended during the 120 Hz frictionless cruise.
+  private func save(_ snapshot: [String: Entry]) {
+    saveQueue.async {
+      guard let data = try? JSONEncoder().encode(snapshot) else { return }
+      UserDefaults.standard.set(data, forKey: self.storageKey)
     }
   }
 }
