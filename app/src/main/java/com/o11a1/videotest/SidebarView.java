@@ -67,8 +67,8 @@ final class SidebarView extends FrameLayout {
         nav.addView(new View(context), new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, 0, 1f));
 
-        addRow(nav, "关注", R.drawable.ic_nav_follow,
-            () -> host.onSidebarModule(ModuleView.Type.FOLLOWING, "关注"));
+        addRow(nav, "收藏", R.drawable.ic_nav_follow,
+            () -> host.onSidebarModule(ModuleView.Type.FAVORITES, "收藏"));
         addRow(nav, "直播", R.drawable.ic_nav_live,
             () -> host.onSidebarModule(ModuleView.Type.LIVE, "直播"));
         addRow(nav, "番剧", R.drawable.ic_nav_bangumi,

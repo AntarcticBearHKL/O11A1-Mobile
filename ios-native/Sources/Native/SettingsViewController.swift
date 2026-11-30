@@ -82,14 +82,14 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     FrictionlessSettings.enabled = sender.isOn
   }
 
-  func numberOfSections(in tableView: UITableView) -> Int { return 4 }
+  func numberOfSections(in tableView: UITableView) -> Int { return 3 }
 
   func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
     switch section {
     case 0: return themes.count + 2
     case 1: return qualities.count
     case 2: return account.loggedIn ? 2 : 1
-    default: return 2
+    default: return 0
     }
   }
 
@@ -98,7 +98,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     case 0: return "外观"
     case 1: return "默认清晰度"
     case 2: return "账号"
-    default: return "关于"
+    default: return nil
     }
   }
 
@@ -163,12 +163,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         cell.accessoryType = .none
       }
     default:
-      if indexPath.row == 0 {
-        cell.textLabel?.text = "O11A1 0.5.0 (108)"
-      } else {
-        cell.textLabel?.text = "纯原生 · 无 WebView"
-      }
-      cell.accessoryType = .none
+      break
     }
     return cell
   }

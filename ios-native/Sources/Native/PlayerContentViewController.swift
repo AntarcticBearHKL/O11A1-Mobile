@@ -167,7 +167,9 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
   }
 
   private func dockFrame(safeBottom: CGFloat? = nil) -> CGRect {
-    let dockWidth: CGFloat = 304
+    let count = max(3, tabButtons.count)
+    let preferred: CGFloat = count >= 4 ? 380 : 304
+    let dockWidth = min(preferred, max(1, view.bounds.width - 24))
     let bottom = safeBottom ?? view.safeAreaInsets.bottom
     return CGRect(
       x: (view.bounds.width - dockWidth) / 2,

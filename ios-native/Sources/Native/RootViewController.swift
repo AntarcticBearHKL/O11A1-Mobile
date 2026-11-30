@@ -113,9 +113,6 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     tabBar.onReselect = { [weak self] id in
       self?.reselectEntry(id)
     }
-    tabBar.onMenu = { [weak self] id in
-      self?.selectMenuEntry(id)
-    }
     mainHost.addSubview(tabBar)
     tabBar.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
@@ -225,7 +222,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       }
     case "history-tab":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-        self?.selectMenuEntry("history")
+        self?.selectEntry("history")
       }
     case "search":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
@@ -383,19 +380,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   }
 
   private func selectEntry(_ id: String) {
-    let compactIndex: Int
-    switch id {
-    case "recommend": compactIndex = 0
-    case "dynamic": compactIndex = 1
-    case "fish": compactIndex = 2
-    default: compactIndex = 3
-    }
-    showEntry(id, compactIndex: compactIndex)
-  }
-
-  private func selectMenuEntry(_ id: String) {
-    tabBar.swapFourth(withMenuID: id)
-    showEntry(id, compactIndex: 3)
+    tabBar.selectEntry(id, notify: false)
+    showEntry(id)
   }
 
   private func reselectEntry(_ id: String) {
@@ -406,15 +392,12 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
   }
 
-  private func showEntry(_ id: String, compactIndex: Int) {
+  private func showEntry(_ id: String) {
     feed?.setToolbarHidden(false)
     tabBar.setHidden(false, animated: false)
     searchButton.isHidden = false
     avatarButton.isHidden = false
     setTopChromeHidden(false, animated: true)
-    if tabBar.selectedIndex != compactIndex {
-      tabBar.select(index: compactIndex, notify: false)
-    }
     if id != "recommend" {
       feed?.suspendPreview()
     } else {
@@ -459,8 +442,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
 
   private func makeModule(_ id: String) -> UIViewController {
     switch id {
-    case "following":
-      let list = VideoListViewController(mode: .following, title: "关注")
+    case "favorites":
+      let list = VideoListViewController(mode: .favorites, title: "收藏")
       list.onOpen = { [weak self] item, cell in self?.openPlayer(item, from: cell) }
       return list
     case "live":
@@ -816,7 +799,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     view.onModule = { [weak self] mode, title in
       guard let self = self else { return }
       if mode == .messages {
-        self.selectMenuEntry("messages")
+        self.selectEntry("messages")
       } else {
         self.presentModule(from: self, mode: mode, target: 0, title: title)
       }

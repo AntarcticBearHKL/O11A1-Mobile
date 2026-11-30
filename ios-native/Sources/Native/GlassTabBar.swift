@@ -6,7 +6,6 @@ import UIKit
 final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   var onSelect: ((String) -> Void)?
   var onReselect: ((String) -> Void)?
-  var onMenu: ((String) -> Void)?
 
   private let blur = UIVisualEffectView(effect: nil)
   private let tint = UIView()
@@ -15,14 +14,15 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   private var items: [TabItemView] = []
   private var separators: [UIView] = []
 
-  private var tabTitles = ["推荐", "动态", "养鱼", "设置"]
-  private var tabSymbols = ["house.fill", "waveform", "fish.fill", "gearshape.fill"]
-  private var tabIDs = ["recommend", "dynamic", "fish", "settings"]
-  private var menuTitles = ["关注", "直播", "番剧", "消息", "历史"]
-  private var menuSymbols = ["person.2.fill", "play.rectangle.fill",
-                             "rectangle.split.3x1", "text.bubble.fill",
-                             "clock.arrow.circlepath"]
-  private var menuIDs = ["following", "live", "bangumi", "messages", "history"]
+  private let entryTitles = ["推荐", "动态", "养鱼", "收藏", "直播", "番剧", "消息", "历史", "设置"]
+  private let entrySymbols = ["house.fill", "waveform", "fish.fill", "star.fill",
+                              "play.rectangle.fill", "rectangle.split.3x1",
+                              "text.bubble.fill", "clock.arrow.circlepath",
+                              "gearshape.fill"]
+  private let entryIDs = ["recommend", "dynamic", "fish", "favorites", "live",
+                          "bangumi", "messages", "history", "settings"]
+  private(set) var selectedID = "recommend"
+  private var activeExtraID = "settings"
   private let macaronSoft: [UIColor] = [
     UIColor(red: 0.965, green: 0.788, blue: 0.835, alpha: 1),
     UIColor(red: 0.804, green: 0.922, blue: 0.867, alpha: 1),
@@ -45,7 +45,12 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     UIColor(red: 0.365, green: 0.498, blue: 0.322, alpha: 1),
     UIColor(red: 0.270, green: 0.550, blue: 0.550, alpha: 1),
   ]
-  private(set) var selectedIndex = 0
+  private var selectedIndex: Int {
+    return compactSlot(for: selectedID) ?? 0
+  }
+  private var selectedRow: Int {
+    return entryIDs.firstIndex(of: selectedID) ?? 0
+  }
   private(set) var barHidden = false
   private let selectionFeedback = UISelectionFeedbackGenerator()
   private let barRadius: CGFloat = NativeTheme.cornerRadius
@@ -138,7 +143,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     addGestureRecognizer(expandPan)
 
     selectionFeedback.prepare()
-    select(index: 0, notify: false)
+    selectEntry("recommend", notify: false)
     applyExpansion(0)
   }
 
@@ -157,6 +162,18 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     }
   }
 
+  private func isFixedEntry(_ id: String) -> Bool {
+    return id == "recommend" || id == "dynamic" || id == "fish"
+  }
+
+  private func compactSlot(for id: String) -> Int? {
+    if id == "recommend" { return 0 }
+    if id == "dynamic" { return 1 }
+    if id == "fish" { return 2 }
+    if id == activeExtraID { return 3 }
+    return nil
+  }
+
   private func rebuildItems() {
     for item in items {
       item.removeFromSuperview()
@@ -167,10 +184,8 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     }
     separators.removeAll()
 
-    let allTitles = tabTitles + menuTitles
-    let allSymbols = tabSymbols + menuSymbols
-    let allIDs = tabIDs + menuIDs
-    for _ in 0..<max(0, allTitles.count - 1) {
+    let count = entryTitles.count
+    for _ in 0..<max(0, count - 1) {
       let line = UIView()
       line.backgroundColor = NativeTheme.hairline
       line.alpha = 0
@@ -178,18 +193,17 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
       contentClip.addSubview(line)
       separators.append(line)
     }
-    for index in 0..<allTitles.count {
+    for index in 0..<count {
       let item = TabItemView()
       item.tag = index
-      let ci = colorIndex(for: index < allIDs.count ? allIDs[index] : "")
-      item.configure(title: allTitles[index], symbol: allSymbols[index],
-                     menu: index >= tabTitles.count,
+      let ci = colorIndex(for: entryIDs[index])
+      item.configure(title: entryTitles[index], symbol: entrySymbols[index],
+                     menu: false,
                      soft: macaronSoft[ci], deep: macaronDeep[ci])
       item.addTarget(self, action: #selector(itemTapped(_:)), for: .touchUpInside)
       contentClip.addSubview(item)
       items.append(item)
     }
-    selectedIndex = min(max(0, selectedIndex), tabTitles.count - 1)
     applyExpansion(min(1, max(0, expansion)))
   }
 
@@ -238,18 +252,19 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     let p = max(0, min(1, value))
     let width = contentClip.bounds.width > 1 ? contentClip.bounds.width : bounds.width
     guard width > 1 else { return }
-    let half = width / CGFloat(tabTitles.count)
+    let quarter = width / 4
 
     for (index, item) in items.enumerated() {
+      let slot = index < entryIDs.count ? compactSlot(for: entryIDs[index]) : nil
       let targetRowY = CGFloat(index) * listRowHeight
       let compactX: CGFloat
       let compactY: CGFloat
       let compactW: CGFloat
       let compactH: CGFloat
-      if index < tabTitles.count {
-        compactX = CGFloat(index) * half
+      if let slot = slot {
+        compactX = CGFloat(slot) * quarter
         compactY = 0
-        compactW = half
+        compactW = quarter
         compactH = compactHeight
       } else {
         compactX = 0
@@ -264,7 +279,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
         height: compactH + (listRowHeight - compactH) * p
       )
       item.morph = p
-      if index >= tabTitles.count {
+      if slot == nil {
         let reveal = min(1, max(0, (p - 0.02) / 0.55))
         item.alpha = reveal * reveal * (3 - 2 * reveal)
         item.isUserInteractionEnabled = p > 0.16
@@ -282,24 +297,26 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     }
 
     if !pillAnimating {
-      pill.frame = pillFrame(for: selectedIndex, morph: p, width: width)
+      pill.frame = pillFrame(compactIndex: selectedIndex, row: selectedRow,
+                             morph: p, width: width)
       pill.layer.cornerRadius = barRadius * (1 - p)
     }
   }
 
-  private func pillFrame(for index: Int, morph: CGFloat, width: CGFloat) -> CGRect {
+  private func pillFrame(compactIndex: Int, row: Int,
+                         morph: CGFloat, width: CGFloat) -> CGRect {
     let p = max(0, min(1, morph))
-    let half = width / CGFloat(tabTitles.count)
-    let compact = CGRect(x: CGFloat(index) * half + 5, y: 7,
-                         width: max(0, half - 10), height: compactHeight - 14)
+    let quarter = width / 4
+    let compact = CGRect(x: CGFloat(compactIndex) * quarter + 5, y: 7,
+                         width: max(0, quarter - 10), height: compactHeight - 14)
     // The expanded list uses a full-width, full-height row highlight.
-    let row = CGRect(x: 0, y: CGFloat(index) * listRowHeight,
-                     width: width, height: listRowHeight)
+    let rowFrame = CGRect(x: 0, y: CGFloat(row) * listRowHeight,
+                          width: width, height: listRowHeight)
     return CGRect(
-      x: compact.minX + (row.minX - compact.minX) * p,
-      y: compact.minY + (row.minY - compact.minY) * p,
-      width: compact.width + (row.width - compact.width) * p,
-      height: compact.height + (row.height - compact.height) * p
+      x: compact.minX + (rowFrame.minX - compact.minX) * p,
+      y: compact.minY + (rowFrame.minY - compact.minY) * p,
+      width: compact.width + (rowFrame.width - compact.width) * p,
+      height: compact.height + (rowFrame.height - compact.height) * p
     )
   }
 
@@ -362,53 +379,28 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     setExpansion(expanded ? 1 : 0, animated: animated)
   }
 
-  func select(index: Int, notify: Bool) {
-    guard index >= 0 && index < tabTitles.count else { return }
-    let changed = index != selectedIndex
-    selectedIndex = index
+  func selectEntry(_ id: String, notify: Bool) {
+    guard entryIDs.contains(id) else { return }
+    if !isFixedEntry(id) { activeExtraID = id }
+    let changed = id != selectedID
+    selectedID = id
     updateColors()
     updatePillColor(animated: changed)
     if changed {
       layoutPill(animated: true)
-      if items.indices.contains(index) { bounce(items[index]) }
+      if let row = entryIDs.firstIndex(of: id), items.indices.contains(row) {
+        bounce(items[row])
+      }
       selectionFeedback.selectionChanged()
       selectionFeedback.prepare()
-    } else {
-      layoutItems(expansion)
     }
-    if notify { onSelect?(tabIDs[index]) }
-  }
-
-  func selectEntry(_ id: String, notify: Bool) {
-    guard let index = tabIDs.firstIndex(of: id) else { return }
-    select(index: index, notify: notify)
-  }
-
-  /// Moves a menu entry into the fourth compact slot and puts the old fourth
-  /// entry back at that menu position.
-  func swapFourth(withMenuID id: String) {
-    guard let menuIndex = menuIDs.firstIndex(of: id), menuIndex < menuTitles.count,
-          menuIndex < menuSymbols.count else { return }
-    let oldID = tabIDs[3]
-    tabIDs[3] = id
-    menuIDs[menuIndex] = oldID
-    let oldTitle = tabTitles[3]
-    tabTitles[3] = menuTitles[menuIndex]
-    menuTitles[menuIndex] = oldTitle
-    let oldSymbol = tabSymbols[3]
-    tabSymbols[3] = menuSymbols[menuIndex]
-    menuSymbols[menuIndex] = oldSymbol
-    selectedIndex = 3
-    rebuildItems()
-    select(index: 3, notify: false)
-    if expansion > 0.01 {
-      setExpansion(0, animated: true)
-    }
+    layoutItems(expansion)
+    if notify { onSelect?(id) }
   }
 
   private func layoutPill(animated: Bool) {
-    let target = pillFrame(for: selectedIndex, morph: expansion,
-                           width: contentClip.bounds.width)
+    let target = pillFrame(compactIndex: selectedIndex, row: selectedRow,
+                           morph: expansion, width: contentClip.bounds.width)
     let radius = barRadius * (1 - expansion)
     pillGeneration += 1
     let generation = pillGeneration
@@ -439,14 +431,12 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
 
   private func updateColors() {
     for (index, item) in items.enumerated() {
-      item.active = index == selectedIndex && index < tabTitles.count
+      item.active = index < entryIDs.count && entryIDs[index] == selectedID
     }
   }
 
   private func updatePillColor(animated: Bool) {
-    guard selectedIndex >= 0, selectedIndex < tabIDs.count else { return }
-    let ci = colorIndex(for: tabIDs[selectedIndex])
-    let color = macaronSoft[ci]
+    let color = macaronSoft[colorIndex(for: selectedID)]
     if animated {
       UIView.transition(
         with: pill, duration: 0.26,
@@ -461,24 +451,17 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   @objc private func itemTapped(_ sender: UIControl) {
     guard let item = sender as? TabItemView else { return }
     let index = item.tag
-    if index < tabTitles.count {
-      if index == selectedIndex {
-        bounce(item)
-        onReselect?(tabIDs[index])
-      } else {
-        select(index: index, notify: true)
-      }
-      if expansion > 0.01 {
-        setExpansion(0, animated: true)
-      }
+    guard index >= 0 && index < entryIDs.count else { return }
+    let id = entryIDs[index]
+    if id == selectedID {
+      bounce(item)
+      onReselect?(id)
     } else {
-      let menuIndex = index - tabTitles.count
-      guard menuIndex >= 0 && menuIndex < menuIDs.count else { return }
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
-      onMenu?(menuIDs[menuIndex])
-      if expansion > 0.01 {
-        setExpansion(0, animated: true)
-      }
+      selectEntry(id, notify: true)
+    }
+    if expansion > 0.01 {
+      setExpansion(0, animated: true)
     }
   }
 
@@ -633,7 +616,7 @@ private final class TabItemView: UIControl {
     let textWidth = max(1, label.intrinsicContentSize.width)
     let groupWidth = iconSize + gap + textWidth
     let groupX = max(0, (bounds.width - groupWidth) / 2)
-    let compactIcon = CGPoint(x: bounds.midX, y: bounds.midY)
+    let compactIcon = CGPoint(x: bounds.midX, y: bounds.midY - 8)
     let rowIcon = CGPoint(x: groupX + iconSize / 2, y: bounds.midY)
     iconView.bounds = CGRect(x: 0, y: 0, width: iconSize, height: iconSize)
     iconView.center = CGPoint(
@@ -646,15 +629,24 @@ private final class TabItemView: UIControl {
     label.textColor = active ? deepColor : inactiveColor
     iconView.tintColor = active ? deepColor : inactiveColor
 
+    // Collapsed: icon above a small title. Expanded: icon and title on one row.
+    let compactLabel = CGRect(x: 1, y: bounds.midY + 4,
+                              width: max(1, bounds.width - 2), height: 14)
+    let rowLabel = CGRect(x: groupX + iconSize + gap,
+                          y: bounds.midY - 11,
+                          width: textWidth, height: 22)
     label.textAlignment = .center
-    label.frame = CGRect(x: groupX + iconSize + gap,
-                         y: bounds.midY - 11,
-                         width: textWidth, height: 22)
-    let reveal = max(0, min(1, (m - 0.08) / 0.6))
-    let revealSmooth = reveal * reveal * (3 - 2 * reveal)
-    label.alpha = revealSmooth
-    let scale = 0.9 + 0.1 * m
-    label.transform = CGAffineTransform(scaleX: scale, y: scale)
+    label.frame = CGRect(
+      x: compactLabel.minX + (rowLabel.minX - compactLabel.minX) * m,
+      y: compactLabel.minY + (rowLabel.minY - compactLabel.minY) * m,
+      width: compactLabel.width + (rowLabel.width - compactLabel.width) * m,
+      height: compactLabel.height + (rowLabel.height - compactLabel.height) * m
+    )
+    let fontSize = 10.5 + (16 - 10.5) * m
+    label.font = UIFont.systemFont(ofSize: fontSize,
+                                   weight: active ? .bold : .medium)
+    label.alpha = 1
+    label.transform = .identity
 
     accessibilityTraits = active ? [.button, .selected] : .button
   }

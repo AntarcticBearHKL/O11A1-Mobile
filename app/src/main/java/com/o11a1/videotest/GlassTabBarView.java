@@ -166,6 +166,7 @@ final class GlassTabBarView extends FrameLayout {
             case "fish": return 2;
             case "settings": return 3;
             case "following": return 4;
+            case "favorites": return 4;
             case "live": return 5;
             case "bangumi": return 6;
             case "messages": return 7;

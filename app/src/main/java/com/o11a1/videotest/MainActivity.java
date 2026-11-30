@@ -254,12 +254,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                 }
 
                 @Override public void onSidebarModule(ModuleView.Type type, String title) {
-                    if (type == ModuleView.Type.FOLLOWING) {
-                        VideoListView list = new VideoListView(
-                            MainActivity.this, extras, VideoListView.Mode.FOLLOWING, 0,
-                            (item, source) -> openPlayer(item, source), MainActivity.this::showLogin);
-                        openHomeModule("following", "关注",
-                            R.drawable.ic_nav_follow, list);
+                    if (type == ModuleView.Type.FAVORITES) {
+                        openHomeModuleView(type, title, R.drawable.ic_nav_follow);
                     } else if (type == ModuleView.Type.LIVE) {
                         openHomeModuleView(type, title, R.drawable.ic_nav_live);
                     } else if (type == ModuleView.Type.BANGUMI) {
