@@ -36,6 +36,18 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
   private let tabDock = UIView()
   private let tabBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
   private var tabButtons: [UIButton] = []
+  private static let tabSoftColors: [UIColor] = [
+    UIColor(red: 0.965, green: 0.788, blue: 0.835, alpha: 1),
+    UIColor(red: 0.804, green: 0.922, blue: 0.867, alpha: 1),
+    UIColor(red: 0.859, green: 0.843, blue: 0.957, alpha: 1),
+    UIColor(red: 0.984, green: 0.914, blue: 0.776, alpha: 1),
+  ]
+  private static let tabDeepColors: [UIColor] = [
+    UIColor(red: 0.714, green: 0.365, blue: 0.471, alpha: 1),
+    UIColor(red: 0.306, green: 0.545, blue: 0.431, alpha: 1),
+    UIColor(red: 0.435, green: 0.392, blue: 0.647, alpha: 1),
+    UIColor(red: 0.631, green: 0.486, blue: 0.196, alpha: 1),
+  ]
   private var detail: VideoDetailViewController?
   private var comments: CommentsPanelViewController?
   private var episodes: EpisodesViewController?
@@ -447,9 +459,47 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
 
   private func updateTabs() {
     for (index, button) in tabButtons.enumerated() where index < tabs.count {
-      let on = tabs[index].tab == selected
-      button.backgroundColor = on ? NativeTheme.foreground : .clear
-      button.setTitleColor(on ? NativeTheme.background : NativeTheme.secondary, for: .normal)
+      let entry = tabs[index]
+      let style = tabStyleIndex(entry.tab)
+      let on = entry.tab == selected
+      var config = button.configuration
+      config?.baseForegroundColor = tabForeground(style, selected: on)
+      button.configuration = config
+      button.backgroundColor = on ? tabActiveBackground(style) : .clear
+    }
+  }
+
+  private func tabStyleIndex(_ tab: Tab) -> Int {
+    switch tab {
+    case .detail: return 0
+    case .comments: return 1
+    case .episodes: return 2
+    case .related: return 3
+    }
+  }
+
+  private func tabIcon(_ tab: Tab) -> String {
+    switch tab {
+    case .detail: return "doc.text"
+    case .comments: return "text.bubble"
+    case .episodes: return "list.number"
+    case .related: return "sparkles"
+    }
+  }
+
+  private func tabForeground(_ index: Int, selected: Bool) -> UIColor {
+    UIColor { trait in
+      let base = trait.userInterfaceStyle == .dark
+        ? Self.tabSoftColors[index] : Self.tabDeepColors[index]
+      return selected ? base : base.withAlphaComponent(0.62)
+    }
+  }
+
+  private func tabActiveBackground(_ index: Int) -> UIColor {
+    UIColor { trait in
+      trait.userInterfaceStyle == .dark
+        ? Self.tabDeepColors[index].withAlphaComponent(0.34)
+        : Self.tabSoftColors[index]
     }
   }
 
@@ -470,13 +520,30 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     if selected == .episodes && pages.count <= 1 {
       selected = .comments
     }
-    for entry in tabs {
+    for (index, entry) in tabs.enumerated() {
+      let style = tabStyleIndex(entry.tab)
       let button = UIButton(type: .custom)
       button.tag = entry.tab.rawValue
-      button.setTitle(entry.title, for: .normal)
-      button.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .bold)
       button.layer.cornerRadius = NativeTheme.cornerRadius
       button.layer.cornerCurve = .continuous
+      var config = UIButton.Configuration.plain()
+      config.title = entry.title
+      config.image = UIImage(
+        systemName: tabIcon(entry.tab),
+        withConfiguration: UIImage.SymbolConfiguration(
+          pointSize: 13.5, weight: .semibold))
+      config.imagePadding = 5
+      config.imagePlacement = .leading
+      config.contentInsets = NSDirectionalEdgeInsets(
+        top: 0, leading: 2, bottom: 0, trailing: 2)
+      config.baseForegroundColor = tabForeground(style, selected: false)
+      config.titleTextAttributesTransformer =
+        UIConfigurationTextAttributesTransformer { incoming in
+          var outgoing = incoming
+          outgoing.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+          return outgoing
+        }
+      button.configuration = config
       button.addTarget(self, action: #selector(tabTapped(_:)), for: .touchUpInside)
       tabDock.addSubview(button)
       tabButtons.append(button)

@@ -41,6 +41,8 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private static final int TAB_DETAIL = 0;
     private static final int TAB_COMMENTS = 1;
     private static final int TAB_RELATED = 2;
+    private static final int[] TAB_SOFT = {0xFFF6C9D5, 0xFFCDEBDD, 0xFFFBE9C6};
+    private static final int[] TAB_DEEP = {0xFFB65D78, 0xFF4E8B6E, 0xFFA17C32};
 
     private final BiliApi api;
     private final CookieStore cookies;
@@ -341,13 +343,18 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         contentHost.addView(tabDock, dockParams);
 
         String[] tabTitles = {"详情", "评论", "推荐"};
+        int[] tabIcons = {R.drawable.ic_tab_detail, R.drawable.ic_comment_bubble,
+            R.drawable.ic_tab_recommend};
         for (int i = 0; i < 3; i++) {
             final int index = i;
             TextView button = new TextView(context);
             button.setText(tabTitles[i]);
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
             button.setTypeface(NativeTheme.titleTypeface());
             button.setGravity(Gravity.CENTER);
+            button.setSingleLine(true);
+            button.setCompoundDrawablesRelativeWithIntrinsicBounds(tabIcons[i], 0, 0, 0);
+            button.setCompoundDrawablePadding(NativeTheme.dp(context, 4));
             button.setClickable(true);
             button.setOnClickListener(v -> selectTab(index));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
@@ -1104,13 +1111,20 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     }
 
     private void updateTabStyles() {
+        boolean dark = NativeTheme.isDark(getContext());
         for (int i = 0; i < 3; i++) {
             boolean on = i == selectedTab;
-            tabButtons[i].setTextColor(on ? NativeTheme.background(getContext())
-                : NativeTheme.secondary(getContext()));
+            int soft = TAB_SOFT[i];
+            int deep = TAB_DEEP[i];
+            int base = dark ? soft : deep;
+            int fg = on ? base : (base & 0x00FFFFFF) | 0xA6000000;
+            tabButtons[i].setTextColor(fg);
+            tabButtons[i].setCompoundDrawableTintList(ColorStateList.valueOf(fg));
+            int activeBackground = dark
+                ? (deep & 0x00FFFFFF) | 0x59000000
+                : soft;
             tabButtons[i].setBackground(on ? NativeTheme.rounded(
-                NativeTheme.foreground(getContext()), NativeTheme.dp(getContext(), 14))
-                : null);
+                activeBackground, NativeTheme.dp(getContext(), 14)) : null);
         }
     }
 
