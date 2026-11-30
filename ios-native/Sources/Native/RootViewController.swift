@@ -43,7 +43,6 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private var myController: MyViewController?
   private var feedScrollingAtEdgeTouch = false
   private var orientationObserver: NSObjectProtocol?
-  private var testFlowTriggered = false
   private var homeLoadingView: HomeLoadingView?
   private var feedDidLoad = false
 
@@ -90,9 +89,6 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    if ProcessInfo.processInfo.environment["O11A1_HOME_GRID"] == "1" {
-      HomeFeedLayout.testGrid = true
-    }
     view.backgroundColor = NativeTheme.background
     ThemeManager.shared.apply()
     UIApplication.shared.isIdleTimerDisabled = true
@@ -180,162 +176,6 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       self?.openShared(target)
     }
     ClipboardShareWatcher.shared.start()
-    guard !testFlowTriggered else { return }
-    testFlowTriggered = true
-    let flow = ProcessInfo.processInfo.environment["O11A1_TEST_FLOW"] ?? ""
-    switch flow {
-    case "player", "player-detail", "player-comments", "player-related",
-         "player-landscape", "player-portrait", "player-controls", "player-panel", "player-up",
-         "player-danmaku", "player-stage-comments", "player-mini", "player-paused",
-         "player-owner-deck", "player-side-lying":
-      if flow == "player-side-lying" {
-        SideLyingMode.enabled = true
-      }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        self?.feed?.openFirstForTest()
-      }
-      if flow == "player-side-lying" {
-        // Simulated device held upright; side-lying mode must ask the
-        // interface to go landscape instead.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak self] in
-          self?.requestPlayerOrientation(for: .portrait)
-        }
-      }
-    case "feed-scroll", "feed-grid-scroll":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        self?.feed?.runScrollTest(steps: 18)
-      }
-    case "frictionless":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-        self?.feed?.testStartFrictionless()
-      }
-    case "comments-images":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        let panel = CommentsPanelViewController(aid: 117676869491009)
-        panel.modalPresentationStyle = .overFullScreen
-        self?.present(panel, animated: false)
-      }
-    case "comments-replies":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        let panel = CommentsPanelViewController(aid: 0)
-        panel.testMode = true
-        panel.modalPresentationStyle = .overFullScreen
-        self?.present(panel, animated: false)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-          panel.testShowSyntheticReplies()
-        }
-      }
-    case "comments-replies-loop":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        let panel = CommentsPanelViewController(aid: 0)
-        panel.testMode = true
-        panel.modalPresentationStyle = .overFullScreen
-        self?.present(panel, animated: false)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-          panel.testShowSyntheticReplies()
-          DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-            panel.testToggleFirstReplies()
-          }
-          DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) {
-            panel.testToggleFirstReplies()
-          }
-        }
-      }
-    case "my":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        self?.openMy()
-      }
-    case "modules":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        guard let self = self else { return }
-        self.presentModule(from: self, mode: .hot, target: 0, title: "热门")
-      }
-    case "fish":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-        self?.selectEntry("fish")
-      }
-    case "toolbar":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-        self?.tabBar.setExpanded(true, animated: true)
-      }
-    case "settings-tab":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-        self?.selectEntry("settings")
-      }
-    case "history-tab":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-        self?.selectEntry("history")
-      }
-    case "search":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        guard let self = self else { return }
-        self.selectEntry("recommend")
-        self.openHomeSearch(from: 1)
-      }
-    case "search-results":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        guard let self = self else { return }
-        self.selectEntry("recommend")
-        self.openHomeSearch(from: 1)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-          self.homeSearch?.testSearch("原神")
-        }
-      }
-    case "search-player-return":
-      // Reproduces the old stuck-toolbar path: search open, a player opens on
-      // top of it, then both are dismissed.
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        guard let self = self else { return }
-        self.openHomeSearch(from: 1)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-          self.feed?.openFirstForTest()
-          DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-            self.closePlayer()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-              self.closeHomeSearch(animated: false)
-            }
-          }
-        }
-      }
-    case "player-bvid":
-      let bvid = ProcessInfo.processInfo.environment["O11A1_TEST_BVID"] ?? ""
-      let second = ProcessInfo.processInfo.environment["O11A1_TEST_BVID2"] ?? ""
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        guard let self = self, !bvid.isEmpty else { return }
-        var target = BiliShareTarget()
-        target.bvid = bvid
-        self.openShared(target)
-        if !second.isEmpty {
-          DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
-            guard let self = self else { return }
-            var next = BiliShareTarget()
-            next.bvid = second
-            self.openShared(next)
-          }
-        }
-      }
-    case "preview-off":
-      FeedPreviewSettings.enabled = false
-    case "preview-on":
-      FeedPreviewSettings.enabled = true
-    case "preview-single-off":
-      HomeFeedLayout.isGrid = false
-      NotificationCenter.default.post(name: HomeFeedLayout.changed, object: nil)
-      FeedPreviewSettings.enabled = false
-    case "preview-restore":
-      FeedPreviewSettings.enabled = true
-      HomeFeedLayout.isGrid = true
-      NotificationCenter.default.post(name: HomeFeedLayout.changed, object: nil)
-    case "login":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-        guard let self = self else { return }
-        let login = LoginViewController()
-        login.modalPresentationStyle = .formSheet
-        self.present(login, animated: true)
-      }
-    default:
-      break
-    }
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -659,32 +499,6 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     beginOrientationTracking()
     requestPlayerOrientation(for: UIDevice.current.orientation)
     setNeedsStatusBarAppearanceUpdate()
-    let flow = ProcessInfo.processInfo.environment["O11A1_TEST_FLOW"] ?? ""
-    if flow.hasPrefix("player-") {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak controller] in
-        switch flow {
-        case "player-detail": controller?.testOpenDetail()
-        case "player-owner-deck": controller?.testOwnerDeck()
-        case "player-comments": controller?.testOpenComments()
-        case "player-related": controller?.testOpenRelated()
-        case "player-landscape": controller?.testLandscape()
-        case "player-portrait": controller?.testPortrait()
-        case "player-controls": controller?.testShowControls(hold: true)
-        case "player-panel": controller?.testShowControls(hold: true)
-        case "player-up": controller?.testOpenProfile()
-        case "player-danmaku": controller?.testOpenDanmakuSettings()
-        case "player-stage-comments": controller?.testCommentsStage()
-        case "player-mini": controller?.testMinimize()
-        case "player-paused": controller?.testPause()
-        default: break
-        }
-      }
-      if flow == "player-panel" {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak controller] in
-          controller?.testHideControls()
-        }
-      }
-    }
   }
 
   private func setTopChromeHidden(_ hidden: Bool, animated: Bool) {

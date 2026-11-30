@@ -13,8 +13,8 @@ CI publishes `o11a1-video-test-debug` / `android-debug` APK artifacts.
 
 ## iOS
 
-The `ios-native` GitHub Actions workflow builds an unsigned device IPA and a
-simulator `.app`. The IPA is published to the `ios-unsigned` release.
+The `ios-native` GitHub Actions workflow builds an unsigned device IPA. The IPA
+is published to the `ios-unsigned` release.
 
 Local unsigned build (macOS):
 

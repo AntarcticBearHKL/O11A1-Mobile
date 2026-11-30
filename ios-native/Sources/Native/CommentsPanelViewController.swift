@@ -3,7 +3,6 @@ import UIKit
 final class CommentsPanelViewController: UIViewController, UITableViewDataSource,
   UITableViewDelegate, UIGestureRecognizerDelegate {
   var embedded = false
-  var testMode = false
   var onSwipeLeft: (() -> Void)?
   var onSwipeRight: (() -> Void)?
   var onSwipeRightBegan: (() -> Void)?
@@ -256,68 +255,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       pullDownPan = pull
     }
 
-    if !testMode {
-      load(reset: true)
-    }
-  }
-
-  func testShowSyntheticReplies() {
-    var root = CommentItem()
-    root.rpid = 900001
-    root.name = "回复布局测试"
-    root.message = "点开回复后，这条评论应该保持完整；回复从下方展开，不能盖住下面的评论。"
-    root.likes = 12
-    root.replies = 3
-    root.time = Int(Date().timeIntervalSince1970) - 7200
-    root.location = "IP属地：上海"
-
-    var second = CommentItem()
-    second.rpid = 900002
-    second.name = "下一条评论"
-    second.message = "这条评论用来检查上一条展开后有没有把它正确往下推。"
-    second.likes = 3
-    second.time = Int(Date().timeIntervalSince1970) - 3600
-    second.location = "IP属地：北京"
-
-    var firstReply = CommentItem()
-    firstReply.rpid = 900011
-    firstReply.name = "回复一"
-    firstReply.message = "第一条回复。"
-    firstReply.time = root.time + 60
-    firstReply.location = "IP属地：上海"
-
-    var secondReply = CommentItem()
-    secondReply.rpid = 900012
-    secondReply.name = "回复二"
-    secondReply.message = "第二条回复稍微长一点，用来看换行之后回复块的高度是否完整。"
-    secondReply.time = root.time + 120
-    secondReply.location = "IP属地：浙江"
-
-    var thirdReply = CommentItem()
-    thirdReply.rpid = 900013
-    thirdReply.name = "回复三"
-    thirdReply.message = "第三条回复。"
-    thirdReply.time = root.time + 180
-    thirdReply.location = "IP属地：广东"
-
-    items = [root, second]
-    repliesCache[root.rpid] = [firstReply, secondReply, thirdReply]
-    status.isHidden = true
-    table.reloadData()
-    table.layoutIfNeeded()
-    table.setContentOffset(CGPoint(x: 0, y: -table.contentInset.top),
-                           animated: false)
-    // Exercise the real expand path (the one that used to leave the table with
-    // the collapsed row height).
-    DispatchQueue.main.async { [weak self] in
-      guard let self = self, let first = self.items.first else { return }
-      self.toggleReplies(first)
-    }
-  }
-
-  func testToggleFirstReplies() {
-    guard let first = items.first else { return }
-    toggleReplies(first)
+    load(reset: true)
   }
 
   private func updateInsets() {

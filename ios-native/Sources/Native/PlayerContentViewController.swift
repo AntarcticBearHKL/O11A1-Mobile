@@ -261,17 +261,6 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     updateTabs()
   }
 
-  func testExpandDanmaku() {
-    select(.detail)
-    detail?.testExpandDanmaku()
-  }
-
-  func testOwnerDeck() {
-    select(.detail)
-    let controller = ensureDetail()
-    controller.testShowOwnerDeck()
-  }
-
   private func show(_ tab: Tab, animated: Bool = true) {
     guard isViewLoaded else {
       selected = tab

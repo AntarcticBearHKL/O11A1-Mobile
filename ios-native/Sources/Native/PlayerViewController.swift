@@ -155,8 +155,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private let landscapePanelWidthRatio: CGFloat = 0.5
   private let panelShowDuration: TimeInterval = 0.26
   private let panelHideDuration: TimeInterval = 0.28
-  private let panelHideScale: Double =
-    ProcessInfo.processInfo.environment["O11A1_SLOW_PANEL"] == "1" ? 20 : 1
+  private let panelHideScale: Double = 1
 
   init(item: VideoItem, sourceView: UIView?, preview: PreviewHandoff? = nil) {
     self.item = item
@@ -2646,79 +2645,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     advancingLoop = true
     replace(with: next, feedback: false)
     advancingLoop = false
-  }
-
-  func testOpenDetail() {
-    openDetailPanel()
-  }
-
-  func testOwnerDeck() {
-    ensurePlayerContent().testOwnerDeck()
-  }
-
-  func testOpenDanmakuSettings() {
-    ensurePlayerContent().testExpandDanmaku()
-  }
-
-  func testOpenComments() {
-    ensurePlayerContent().select(.comments)
-  }
-
-  func testOpenRelated() {
-    openRelatedPanel()
-  }
-
-  func testShowControls(hold: Bool) {
-    showControls()
-  }
-
-  func testHideControls() {
-    hideControls()
-  }
-
-  func testPause() {
-    handleDoubleTap()
-    hideControls()
-  }
-
-  func testOpenProfile() {
-    openProfile()
-  }
-
-  func testCommentsStage() {
-    settlePortrait(top: true, animated: false)
-  }
-
-  func testMinimize() {
-    guard !isMiniWindow, !isSystemPip else { return }
-    portraitStageIsTop = false
-    portraitTransition = 0
-    applyPortraitTransition(0)
-    startSystemPiPFromGesture()
-  }
-
-  func testLandscape() {
-    if #available(iOS 16.0, *) {
-      view.window?.windowScene?.requestGeometryUpdate(
-        .iOS(interfaceOrientations: .landscapeRight))
-    } else {
-      UIDevice.current.setValue(
-        UIInterfaceOrientation.landscapeRight.rawValue,
-        forKey: "orientation")
-      UIViewController.attemptRotationToDeviceOrientation()
-    }
-  }
-
-  func testPortrait() {
-    if #available(iOS 16.0, *) {
-      view.window?.windowScene?.requestGeometryUpdate(
-        .iOS(interfaceOrientations: .portrait))
-    } else {
-      UIDevice.current.setValue(
-        UIInterfaceOrientation.portrait.rawValue,
-        forKey: "orientation")
-      UIViewController.attemptRotationToDeviceOrientation()
-    }
   }
 
   @objc private func closeTapped() {

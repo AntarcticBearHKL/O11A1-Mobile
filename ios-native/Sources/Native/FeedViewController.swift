@@ -1457,85 +1457,6 @@ final class FeedViewController: UIViewController,
     startPreviewIfNeeded()
   }
 
-  func runScrollTest(steps: Int) {
-    guard steps > 0 else { return }
-    guard !items.isEmpty else {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-        self?.runScrollTest(steps: steps)
-      }
-      return
-    }
-    let bottom = max(-table.contentInset.top,
-                     table.contentSize.height - table.bounds.height
-                       + table.contentInset.bottom)
-    let from = table.contentOffset.y
-    var next = from + table.bounds.height * 0.82
-    if next >= bottom - 1 {
-      O11A1Trace.mark(
-        "feed",
-        "scrolltest bottom step=\(steps) offset=\(String(format: "%.0f", from)) items=\(items.count)")
-      loadMoreIfNeeded()
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-        self?.runScrollTest(steps: steps - 1)
-      }
-      return
-    }
-    next = min(next, bottom)
-    O11A1Trace.mark(
-      "feed",
-      "scrolltest step=\(steps) \(String(format: "%.0f", from))->\(String(format: "%.0f", next)) items=\(items.count) grid=\(HomeFeedLayout.isGrid)")
-    table.setContentOffset(CGPoint(x: 0, y: next), animated: true)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { [weak self] in
-      self?.runScrollTest(steps: steps - 1)
-    }
-  }
-
-  func testStartFrictionless() {
-    guard !items.isEmpty else {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-        self?.testStartFrictionless()
-      }
-      return
-    }
-    FrictionlessSettings.enabled = true
-    stopFrictionlessScroll(restartPreview: false)
-    let maxOffset = maxFrictionlessOffset(table)
-    let start = min(maxOffset - 4, table.contentOffset.y + 120)
-    table.setContentOffset(CGPoint(x: 0, y: start), animated: false)
-    frictionlessActive = true
-    frictionlessMonitoring = false
-    frictionlessPending = false
-    frictionlessSpeed = FrictionlessSettings.cruiseSpeed
-    frictionlessAnchorTime = CACurrentMediaTime()
-    frictionlessAnchorOffset = table.contentOffset.y
-    startFrictionlessLink()
-    O11A1Trace.mark(
-      "feed", "frictionless test start offset=\(Int(start)) max=\(Int(maxOffset))")
-  }
-
-  func openFirstForTest() {
-    let requested = Int(ProcessInfo.processInfo.environment["O11A1_TEST_INDEX"] ?? "") ?? 0
-    guard items.count > requested else {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-        self?.openFirstForTest()
-      }
-      return
-    }
-    let row = HomeFeedLayout.isGrid ? requested / 2 : requested
-    table.scrollToRow(at: IndexPath(row: row, section: 0), at: .top, animated: false)
-    table.layoutIfNeeded()
-    let cell = table.cellForRow(at: IndexPath(row: row, section: 0))
-    if let home = cell as? HomeCardCell {
-      open(items[requested], source: home)
-    } else if let grid = cell as? HomeGridCell {
-      open(items[requested], source: grid.sourceView(for: requested % 2))
-    } else {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-        self?.openFirstForTest()
-      }
-    }
-  }
-
   // MARK: - gestures
 
   func cachedItem(bvid: String) -> VideoItem? {
@@ -1729,13 +1650,6 @@ final class FeedViewController: UIViewController,
 
   func openSearchFromHost() {
     openSearch(animated: true)
-  }
-
-  func openSearchResultsForTest(term: String) {
-    openSearch(animated: false)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-      self?.searchController?.testSearch(term)
-    }
   }
 
   func isSearchOpen() -> Bool {
