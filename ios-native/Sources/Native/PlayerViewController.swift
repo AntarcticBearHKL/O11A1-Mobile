@@ -2583,6 +2583,25 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     hideControls()
   }
 
+  func testScrub() {
+    guard engine.duration > 0 else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        self?.testScrub()
+      }
+      return
+    }
+    scrub(ratio: 0.30, finished: false, liveSeek: true)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+      self?.scrub(ratio: 0.52, finished: true)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+      guard let self = self else { return }
+      O11A1Trace.mark(
+        "player",
+        "scrub verify playing=\(self.engine.isPlaying) userPaused=\(self.userPaused)")
+    }
+  }
+
   func testOpenProfile() {
     openProfile()
   }
@@ -2752,6 +2771,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     engine.seek(to: duration * value, resume: false)
     isScrubbing = false
     wasPlayingBeforeScrub = shouldResume
+    O11A1Trace.mark(
+      "player",
+      "scrub end shouldResume=\(shouldResume) userPaused=\(userPaused) playing=\(engine.isPlaying)")
     if shouldResume {
       userPaused = false
       engine.play()
