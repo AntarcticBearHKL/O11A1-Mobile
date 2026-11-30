@@ -911,7 +911,17 @@ private final class PanelCommentCell: UITableViewCell {
     bodyStack.axis = .vertical
     bodyStack.alignment = .fill
     bodyStack.spacing = 14
-    bodyStack.addArrangedSubview(message)
+
+    let messageWrap = UIView()
+    messageWrap.addSubview(message)
+    message.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      message.leadingAnchor.constraint(equalTo: messageWrap.leadingAnchor, constant: 6),
+      message.trailingAnchor.constraint(equalTo: messageWrap.trailingAnchor, constant: -6),
+      message.topAnchor.constraint(equalTo: messageWrap.topAnchor),
+      message.bottomAnchor.constraint(equalTo: messageWrap.bottomAnchor),
+    ])
+    bodyStack.addArrangedSubview(messageWrap)
     bodyStack.addArrangedSubview(imageStrip)
     bodyStack.addArrangedSubview(repliesStack)
     contentView.addSubview(bodyStack)

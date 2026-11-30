@@ -608,6 +608,8 @@ final class CommentsPanelView extends FrameLayout {
             message.setTextColor((NativeTheme.foreground(context) & 0x00FFFFFF) | 0xE6000000);
             message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
             message.setLineSpacing(0, 1.22f);
+            message.setPadding(NativeTheme.dp(context, 6), 0,
+                NativeTheme.dp(context, 6), 0);
             body.addView(message, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
