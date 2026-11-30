@@ -49,6 +49,8 @@ final class CommentsViewController: UIViewController, UITableViewDataSource, UIT
     table.dataSource = self
     table.delegate = self
     table.register(CommentCell.self, forCellReuseIdentifier: CommentCell.reuseID)
+    table.estimatedRowHeight = 100
+    table.rowHeight = UITableView.automaticDimension
     view.addSubview(table)
 
     status.font = NativeTheme.bodyFont(13)
@@ -347,6 +349,8 @@ final class CommentRepliesViewController: UIViewController, UITableViewDataSourc
     table.dataSource = self
     table.delegate = self
     table.register(CommentCell.self, forCellReuseIdentifier: CommentCell.reuseID)
+    table.estimatedRowHeight = 100
+    table.rowHeight = UITableView.automaticDimension
     view.addSubview(table)
 
     status.font = NativeTheme.bodyFont(13)

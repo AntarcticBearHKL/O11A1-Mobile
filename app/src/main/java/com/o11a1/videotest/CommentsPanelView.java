@@ -684,6 +684,11 @@ final class CommentsPanelView extends FrameLayout {
                 if (onToggle != null) onToggle.run();
             });
             separator.setVisibility(VISIBLE);
+            // The expanded replies change this row's height. Ask the
+            // RecyclerView to measure the row again so the replies never draw
+            // over the comment below it.
+            repliesStack.requestLayout();
+            requestLayout();
         }
 
         private static String normalizeLocation(String raw) {

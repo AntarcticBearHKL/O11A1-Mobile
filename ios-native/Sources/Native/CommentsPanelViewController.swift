@@ -45,6 +45,8 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   private var loadingReplies: Set<Int64> = []
   private var suppressCommentSelection = false
   private var lastDockScrollPosition: CGFloat?
+  private var rowHeightOverrides: [Int64: CGFloat] = [:]
+  private var lastTableWidth: CGFloat = 0
 
   init(aid: Int64) {
     self.aid = aid
@@ -268,6 +270,11 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     card.layer.cornerRadius = embedded ? 0 : NativeTheme.cornerRadius
     blur.layer.cornerRadius = embedded ? 0 : NativeTheme.cornerRadius
     tint.layer.cornerRadius = embedded ? 0 : NativeTheme.cornerRadius
+    let width = table.bounds.width
+    if width > 1, abs(width - lastTableWidth) > 0.5 {
+      lastTableWidth = width
+      rowHeightOverrides.removeAll()
+    }
   }
 
   override func viewSafeAreaInsetsDidChange() {
@@ -383,6 +390,14 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
 
   func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
     return items.count
+  }
+
+  func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+    guard items.indices.contains(indexPath.row) else {
+      return UITableView.automaticDimension
+    }
+    return rowHeightOverrides[items[indexPath.row].rpid]
+      ?? UITableView.automaticDimension
   }
 
   func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -511,8 +526,51 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
 
   private func reloadComment(_ root: Int64) {
     guard let index = items.firstIndex(where: { $0.rpid == root }) else { return }
+    let indexPath = IndexPath(row: index, section: 0)
+    guard table.numberOfRows(inSection: 0) > index else { return }
+    rowHeightOverrides.removeValue(forKey: root)
+    let screenY = table.rectForRow(at: indexPath).minY - table.contentOffset.y
+    // A single reloadRows can keep the old self-sized height when a stack of
+    // replies is unhidden inside the cell: the reply block then draws over the
+    // next comment. Rebuild the visible rows so the table recomputes their
+    // height from scratch, and pin the toggled comment to the same screen y.
     UIView.performWithoutAnimation {
-      self.table.reloadRows(at: [IndexPath(row: index, section: 0)], with: .none)
+      self.table.reloadData()
+      self.table.layoutIfNeeded()
+      self.ensureExpandedHeight(root: root, index: index)
+      self.restoreCommentPosition(index: index, screenY: screenY)
+    }
+    if table.numberOfRows(inSection: 0) > index {
+      O11A1Trace.mark(
+        "comments",
+        "reload root=\(root) expanded=\(expandedRoots.contains(root)) row=\(index) h=\(Int(table.rectForRow(at: indexPath).height))")
+    }
+  }
+
+  /// If the table still uses a height shorter than the expanded cell needs,
+  /// store the measured height and reload that row with it. This keeps the
+  /// replies from ever spilling over the following comment.
+  private func ensureExpandedHeight(root: Int64, index: Int) {
+    guard expandedRoots.contains(root),
+          table.numberOfRows(inSection: 0) > index,
+          let cell = table.cellForRow(at: IndexPath(row: index, section: 0))
+            as? PanelCommentCell else { return }
+    let needed = cell.fittingHeight(width: table.bounds.width)
+    guard needed > cell.bounds.height + 0.5 else { return }
+    rowHeightOverrides[root] = needed
+    table.reloadRows(at: [IndexPath(row: index, section: 0)], with: .none)
+    table.layoutIfNeeded()
+  }
+
+  private func restoreCommentPosition(index: Int, screenY: CGFloat) {
+    guard table.numberOfRows(inSection: 0) > index else { return }
+    let rowTop = table.rectForRow(at: IndexPath(row: index, section: 0)).minY
+    let minY = -table.adjustedContentInset.top
+    let maxY = max(minY, table.contentSize.height
+      - table.bounds.height + table.adjustedContentInset.bottom)
+    let target = min(maxY, max(minY, rowTop - screenY))
+    if abs(table.contentOffset.y - target) > 0.5 {
+      table.setContentOffset(CGPoint(x: 0, y: target), animated: false)
     }
   }
 
@@ -664,6 +722,7 @@ private final class PanelCommentCell: UITableViewCell {
   private let message = CommentMessageLabel()
   private let imageStrip = CommentImageStrip()
   private let repliesStack = UIStackView()
+  private let bodyStack = UIStackView()
   private let separator = UIView()
   var onLoadMoreReplies: (() -> Void)?
 
@@ -671,6 +730,8 @@ private final class PanelCommentCell: UITableViewCell {
     super.init(style: style, reuseIdentifier: reuseIdentifier)
     backgroundColor = .clear
     contentView.backgroundColor = .clear
+    contentView.clipsToBounds = true
+    clipsToBounds = true
     selectionStyle = .default
     let selection = UIView()
     selection.backgroundColor = .clear
@@ -746,10 +807,12 @@ private final class PanelCommentCell: UITableViewCell {
     repliesStack.layoutMargins = UIEdgeInsets(top: 0, left: 40, bottom: 0, right: 0)
     repliesStack.isHidden = true
 
-    let bodyStack = UIStackView(arrangedSubviews: [message, imageStrip, repliesStack])
     bodyStack.axis = .vertical
     bodyStack.alignment = .fill
     bodyStack.spacing = 14
+    bodyStack.addArrangedSubview(message)
+    bodyStack.addArrangedSubview(imageStrip)
+    bodyStack.addArrangedSubview(repliesStack)
     contentView.addSubview(bodyStack)
     bodyStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -824,6 +887,14 @@ private final class PanelCommentCell: UITableViewCell {
 
     repliesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
     repliesStack.isHidden = !expanded
+    defer {
+      // UIStackView caches its fitting size while hidden. Invalidate it before
+      // the table measures the row again, otherwise the expanded replies can
+      // be laid out over the comment above them.
+      repliesStack.invalidateIntrinsicContentSize()
+      bodyStack.invalidateIntrinsicContentSize()
+      setNeedsLayout()
+    }
     guard expanded else { return }
     if loading && items.isEmpty {
       let loadingLabel = UILabel()
@@ -859,6 +930,16 @@ private final class PanelCommentCell: UITableViewCell {
 
   @objc private func loadMoreRepliesTapped() {
     onLoadMoreReplies?()
+  }
+
+  /// Content height the expanded row needs at the table's width. Used when the
+  /// table keeps the collapsed self-sized height after a reload.
+  func fittingHeight(width: CGFloat) -> CGFloat {
+    let size = contentView.systemLayoutSizeFitting(
+      CGSize(width: max(1, width), height: 0),
+      withHorizontalFittingPriority: .required,
+      verticalFittingPriority: .fittingSizeLevel)
+    return ceil(size.height)
   }
 
   private func setMessage(_ text: String, emotes: [String: String]) {
