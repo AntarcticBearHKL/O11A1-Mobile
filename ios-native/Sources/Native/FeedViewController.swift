@@ -673,6 +673,14 @@ final class FeedViewController: UIViewController,
   }
 
   func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+    let cellStart = CACurrentMediaTime()
+    defer {
+      let elapsed = CACurrentMediaTime() - cellStart
+      if elapsed > 0.004 {
+        O11A1Trace.mark(
+          "feed", "cell row=\(indexPath.row) \(Int(elapsed * 1000))ms")
+      }
+    }
     if HomeFeedLayout.isGrid {
       let cell = tableView.dequeueReusableCell(
         withIdentifier: HomeGridCell.reuseID, for: indexPath) as! HomeGridCell

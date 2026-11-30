@@ -278,7 +278,6 @@ final class HomeGridCell: UITableViewCell {
     backgroundColor = .clear
     contentView.backgroundColor = .clear
     selectionStyle = .none
-
     let row = UIStackView(arrangedSubviews: [leftCard, rightCard])
     row.axis = .horizontal
     row.distribution = .fillEqually
@@ -323,6 +322,15 @@ final class HomeGridCell: UITableViewCell {
     rightCard.prepareForReuse()
     onOpen = nil
     onTouchDown = nil
+  }
+
+  override func layoutSubviews() {
+    let start = CACurrentMediaTime()
+    super.layoutSubviews()
+    let elapsed = CACurrentMediaTime() - start
+    if elapsed > 0.004 {
+      O11A1Trace.mark("feed", "grid layout \(Int(elapsed * 1000))ms")
+    }
   }
 
   func configure(_ left: VideoItem, _ right: VideoItem?) {

@@ -47,6 +47,10 @@ final class ImageLoader {
     imageView.image = placeholder
     guard !urlString.isEmpty else { return }
     if let cached = cache.object(forKey: key) {
+      if cached.size.width >= 900 {
+        O11A1Trace.mark(
+          "image", "cache \(Int(cached.size.width))x\(Int(cached.size.height))")
+      }
       imageView.image = cached
       return
     }
