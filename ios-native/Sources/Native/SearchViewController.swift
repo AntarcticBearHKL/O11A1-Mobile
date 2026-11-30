@@ -40,6 +40,7 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
   private var typeStartX: CGFloat = 0
   private var dismissDirection: CGFloat = 1
   private var dismissHapticSent = false
+  private var didPositionTable = false
   private let typeDock = UIView()
   private let typeBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
   private var typeButtons: [UIButton] = []
@@ -131,6 +132,9 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     statusLabel.isHidden = true
     view.addSubview(statusLabel)
     statusLabel.translatesAutoresizingMaskIntoConstraints = false
+    view.bringSubviewToFront(blur)
+    view.bringSubviewToFront(fieldWrap)
+    view.bringSubviewToFront(statusLabel)
 
     NSLayoutConstraint.activate([
       blur.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -150,7 +154,7 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
 
       table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      table.topAnchor.constraint(equalTo: blur.bottomAnchor),
+      table.topAnchor.constraint(equalTo: view.topAnchor),
       table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
       statusLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
@@ -244,6 +248,11 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
       cornerRadius: NativeTheme.cornerRadius).cgPath
     CATransaction.commit()
     updateTableInsets()
+    if !didPositionTable {
+      didPositionTable = true
+      table.setContentOffset(
+        CGPoint(x: 0, y: -table.contentInset.top), animated: false)
+    }
   }
 
   override func viewSafeAreaInsetsDidChange() {
@@ -267,8 +276,9 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     head.contentView.backgroundColor = dark
       ? UIColor(white: 0, alpha: 0.18)
       : UIColor.white.withAlphaComponent(0.55)
-    fieldBlur.effect = UIBlurEffect(style: .systemThinMaterial)
-    fieldBlur.contentView.backgroundColor = NativeTheme.inputGlass
+    fieldBlur.effect = nil
+    fieldBlur.contentView.backgroundColor = .clear
+    fieldWrap.backgroundColor = NativeTheme.inputGlass
     fieldWrap.layer.borderWidth = 0
     fieldWrap.layer.borderColor = UIColor.clear.cgColor
   }
@@ -313,9 +323,10 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     searchType = .all
     updateTypeDock()
     table.reloadData()
-    table.contentInset.top = 8
+    table.contentInset.top = headerInset + 8
     table.layoutIfNeeded()
-    table.setContentOffset(CGPoint(x: 0, y: -8), animated: false)
+    table.setContentOffset(
+      CGPoint(x: 0, y: -table.contentInset.top), animated: false)
     statusLabel.text = nil
     emptyState()
     fieldWrap.layer.borderWidth = 0
@@ -347,14 +358,18 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
       suggestions = []
       table.reloadData()
       statusLabel.isHidden = true
-      table.contentInset.top = 8
+      table.contentInset.top = headerInset + 8
+      table.setContentOffset(
+        CGPoint(x: 0, y: -table.contentInset.top), animated: false)
       updateTypeDock()
       return
     }
     mode = .suggest
     table.reloadData()
     statusLabel.isHidden = true
-    table.contentInset.top = 0
+    table.contentInset.top = headerInset
+    table.setContentOffset(
+      CGPoint(x: 0, y: -table.contentInset.top), animated: false)
     updateTypeDock()
     let task = DispatchWorkItem { [weak self] in
       self?.loadSuggestions(term)
@@ -399,7 +414,9 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     mode = .results
     items = []
     table.reloadData()
-    table.contentInset.top = 0
+    table.contentInset.top = headerInset
+    table.setContentOffset(
+      CGPoint(x: 0, y: -table.contentInset.top), animated: false)
     updateTypeDock()
     loadResults(reset: true)
   }
@@ -479,10 +496,14 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     updateTableInsets()
   }
 
+  private var headerInset: CGFloat {
+    view.safeAreaInsets.top + 66
+  }
+
   private func updateTableInsets() {
     let bottom: CGFloat = mode == .results ? 100 : 24
     table.contentInset = UIEdgeInsets(
-      top: mode == .hot ? 8 : 0, left: 0,
+      top: headerInset + (mode == .hot ? 8 : 0), left: 0,
       bottom: bottom + view.safeAreaInsets.bottom, right: 0)
   }
 
