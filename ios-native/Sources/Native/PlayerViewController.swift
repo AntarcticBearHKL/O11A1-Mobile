@@ -699,10 +699,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         self.engine.stopPipForRestore()
       }
       if self.item.roomId == 0, !self.isMiniWindow {
-        self.danmakuOverlay.setPlaybackActive(
-          self.engine.isPlaying && self.videoFrameReady
-            && !self.initialSeekPending,
-          at: self.engine.currentTime)
+        self.restartDanmakuPlayback()
       }
     }
     backgroundWatchObserver = NotificationCenter.default.addObserver(
@@ -833,9 +830,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     super.viewDidAppear(animated)
     start()
     if item.roomId == 0, !isMiniWindow {
-      danmakuOverlay.setPlaybackActive(
-        engine.isPlaying && videoFrameReady && !initialSeekPending,
-        at: engine.currentTime)
+      restartDanmakuPlayback()
     }
   }
 
@@ -975,8 +970,19 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
   }
 
-  private func scheduleDanmakuHold() {
-    danmakuHoldWork?.cancel()
+  private func restartDanmakuPlayback() {
+    guard item.roomId == 0, !isMiniWindow else {
+      danmakuOverlay.setPlaybackActive(false, at: 0)
+      return
+    }
+    danmakuOverlay.setPlaybackActive(false, at: 0)
+    guard videoFrameReady, !initialSeekPending, engine.isPlaying, !isScrubbing else {
+      return
+    }
+    danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
+  }
+
+  private func scheduleDanmakuHold() {    danmakuHoldWork?.cancel()
     let work = DispatchWorkItem { [weak self] in
       guard let self = self, !self.closing, self.item.roomId == 0,
             !self.engine.isPlaying, !self.isScrubbing else { return }
@@ -1444,9 +1450,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     danmakuOverlay.isHidden = item.roomId > 0
     danmakuOverlay.alpha = 1
     if item.roomId == 0 {
-      danmakuOverlay.setPlaybackActive(
-        engine.isPlaying && videoFrameReady && !initialSeekPending,
-        at: engine.currentTime)
+      restartDanmakuPlayback()
     }
     playButton.isHidden = false
     playButton.alpha = engine.isPlaying ? 0 : 1
@@ -1515,10 +1519,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       guard let self = self else { return }
       self.danmakuOverlay.setEnabled(on)
       if on {
-        self.danmakuOverlay.setPlaybackActive(
-          self.engine.isPlaying && self.videoFrameReady
-            && !self.initialSeekPending,
-          at: self.engine.currentTime)
+        self.restartDanmakuPlayback()
       }
       UserDefaults.standard.set(on, forKey: "danmaku_enabled")
       self.danmakuToggle.alpha = on ? 1 : 0.45
