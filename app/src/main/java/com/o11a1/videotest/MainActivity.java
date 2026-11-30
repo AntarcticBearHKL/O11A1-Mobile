@@ -239,6 +239,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     @Override public void onSearchVisibility(boolean visible) {
         searchVisible = visible;
+        if (!visible) toolbarHidden = false;
         tabBar.setHidden(visible || toolbarHidden, true);
     }
 
