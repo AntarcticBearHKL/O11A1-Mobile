@@ -15,7 +15,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
-import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -56,6 +56,7 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
     private int currentIndex = 0;
     private float flipValue = 0;
     private boolean snapping = false;
+    private boolean returning = false;
     private boolean dragging = false;
     private boolean moved = false;
     private float downX = 0;
@@ -251,7 +252,7 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
         for (OwnerCard card : cards) {
             card.layout(0, top, width, top + ch);
         }
-        if (!snapping) applyTransforms();
+        if (!snapping && !returning) applyTransforms();
     }
 
     private List<Integer> rotatedOrder() {
@@ -349,6 +350,17 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             snapAnimator = null;
         }
         snapping = false;
+        returning = false;
+    }
+
+    private void cancelReturnAnimation() {
+        if (!returning) return;
+        returning = false;
+        snapToken += 1;
+        if (snapAnimator != null) {
+            snapAnimator.cancel();
+            snapAnimator = null;
+        }
     }
 
     private void stopSnap() {
@@ -364,7 +376,8 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
         final int token = ++snapToken;
         final float from = flipValue;
         ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(260);
+        animator.setDuration(180);
+        animator.setInterpolator(new LinearInterpolator());
         animator.addUpdateListener(value -> {
             if (token != snapToken) return;
             float t = (float) value.getAnimatedValue();
@@ -395,8 +408,8 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
         final int count = cards.size();
         final int width = Math.max(1, getWidth());
         final float offscreenX = direction * width * 1.15f;
+        final float offscreenY = -NativeTheme.dp(getContext(), 6);
         final float offscreenRotation = direction * 14.9f;
-        final float bottomY = -NativeTheme.dp(getContext(), 6);
         final float[] bottom = restPose(Math.max(0, updated.size() - 1), departing);
         final float[] startX = new float[count];
         final float[] startY = new float[count];
@@ -409,77 +422,81 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             startRotation[i] = card.getRotation();
             startScale[i] = card.getScaleX();
         }
-        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(620);
-        animator.addUpdateListener(value -> {
+
+        ValueAnimator exit = ValueAnimator.ofFloat(0f, 1f);
+        exit.setDuration(170);
+        exit.setInterpolator(new LinearInterpolator());
+        exit.addUpdateListener(value -> {
             if (token != snapToken) return;
-            float t = (float) value.getAnimatedValue();
-            final float split = 0.42f;
-            if (t < split) {
-                float a = easeOut(t / split);
-                for (int i = 0; i < count; i++) {
-                    OwnerCard card = cards.get(i);
-                    if (i == departing) {
-                        card.setTranslationX(lerp(startX[i], offscreenX, a));
-                        card.setTranslationY(lerp(startY[i], bottomY, a));
-                        card.setRotation(lerp(startRotation[i], offscreenRotation, a));
-                        card.setScaleX(lerp(startScale[i], 1f, a));
-                        card.setScaleY(lerp(startScale[i], 1f, a));
-                        card.setTranslationZ(NativeTheme.dp(getContext(), 30));
-                    } else {
-                        int position = Math.max(0, updated.indexOf(i));
-                        float[] target = restPose(position, i);
-                        card.setTranslationX(lerp(startX[i], target[0], a));
-                        card.setTranslationY(lerp(startY[i], target[1], a));
-                        card.setRotation(lerp(startRotation[i], target[2], a));
-                        card.setScaleX(lerp(startScale[i], target[3], a));
-                        card.setScaleY(lerp(startScale[i], target[3], a));
-                        card.setTranslationZ(-NativeTheme.dp(getContext(),
-                            Math.min(2, position)));
-                    }
-                    card.setRotationY(0f);
+            float eased = easeOut((float) value.getAnimatedValue());
+            for (int i = 0; i < count; i++) {
+                OwnerCard card = cards.get(i);
+                if (i == departing) {
+                    card.setTranslationX(lerp(startX[i], offscreenX, eased));
+                    card.setTranslationY(lerp(startY[i], offscreenY, eased));
+                    card.setRotation(lerp(startRotation[i], offscreenRotation, eased));
+                    card.setScaleX(lerp(startScale[i], 1f, eased));
+                    card.setScaleY(lerp(startScale[i], 1f, eased));
+                    card.setTranslationZ(NativeTheme.dp(getContext(), 30));
+                } else {
+                    int position = Math.max(0, updated.indexOf(i));
+                    float[] target = restPose(position, i);
+                    card.setTranslationX(lerp(startX[i], target[0], eased));
+                    card.setTranslationY(lerp(startY[i], target[1], eased));
+                    card.setRotation(lerp(startRotation[i], target[2], eased));
+                    card.setScaleX(lerp(startScale[i], target[3], eased));
+                    card.setScaleY(lerp(startScale[i], target[3], eased));
+                    card.setTranslationZ(-NativeTheme.dp(getContext(),
+                        Math.min(2, position)));
                 }
-            } else {
-                float b = easeInOut((t - split) / (1f - split));
-                for (int i = 0; i < count; i++) {
-                    OwnerCard card = cards.get(i);
-                    if (i == departing) {
-                        card.setTranslationX(lerp(offscreenX, bottom[0], b));
-                        card.setTranslationY(lerp(bottomY, bottom[1], b));
-                        card.setRotation(lerp(offscreenRotation, bottom[2], b));
-                        card.setScaleX(lerp(1f, bottom[3], b));
-                        card.setScaleY(lerp(1f, bottom[3], b));
-                        card.setTranslationZ(-NativeTheme.dp(getContext(), 10));
-                    } else {
-                        int position = Math.max(0, updated.indexOf(i));
-                        float[] target = restPose(position, i);
-                        card.setTranslationX(target[0]);
-                        card.setTranslationY(target[1]);
-                        card.setRotation(target[2]);
-                        card.setScaleX(target[3]);
-                        card.setScaleY(target[3]);
-                        card.setTranslationZ(-NativeTheme.dp(getContext(),
-                            Math.min(2, position)));
-                    }
-                    card.setRotationY(0f);
-                }
+                card.setRotationY(0f);
             }
         });
-        animator.addListener(new android.animation.AnimatorListenerAdapter() {
+        exit.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator animation) {
                 if (token != snapToken) return;
-                snapAnimator = null;
                 stack.clear();
                 stack.addAll(updated);
                 currentIndex = stack.get(0);
                 flipValue = 0;
                 snapping = false;
-                applyTransforms();
+                for (int i = 0; i < count; i++) {
+                    cards.get(i).setClickable(i == currentIndex);
+                }
+                final OwnerCard card = cards.get(departing);
+                final int bottomPosition = Math.max(0, updated.size() - 1);
+                card.setTranslationZ(-NativeTheme.dp(getContext(), 10));
+                returning = true;
+                final int returnToken = ++snapToken;
+                ValueAnimator back = ValueAnimator.ofFloat(0f, 1f);
+                back.setDuration(200);
+                back.setInterpolator(new LinearInterpolator());
+                back.addUpdateListener(value -> {
+                    if (returnToken != snapToken) return;
+                    float b = easeInOut((float) value.getAnimatedValue());
+                    card.setTranslationX(lerp(offscreenX, bottom[0], b));
+                    card.setTranslationY(lerp(offscreenY, bottom[1], b));
+                    card.setRotation(lerp(offscreenRotation, bottom[2], b));
+                    card.setScaleX(lerp(1f, bottom[3], b));
+                    card.setScaleY(lerp(1f, bottom[3], b));
+                    card.setTranslationZ(-NativeTheme.dp(getContext(), 10));
+                });
+                back.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(android.animation.Animator animation) {
+                        if (returnToken != snapToken) return;
+                        snapAnimator = null;
+                        returning = false;
+                        card.setTranslationZ(-NativeTheme.dp(getContext(),
+                            Math.min(2, bottomPosition)));
+                    }
+                });
+                snapAnimator = back;
+                back.start();
                 performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
             }
         });
-        snapAnimator = animator;
-        animator.start();
+        snapAnimator = exit;
+        exit.start();
     }
 
     private static float easeOut(float t) {
@@ -513,6 +530,7 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
                 float dy = event.getY() - downY;
                 if (Math.abs(dx) > touchSlop * 1.2f
                     && Math.abs(dx) > Math.abs(dy) * 1.15f) {
+                    cancelReturnAnimation();
                     dragging = true;
                     moved = true;
                     getParent().requestDisallowInterceptTouchEvent(true);
@@ -540,6 +558,7 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
                 float dy = event.getY() - downY;
                 if (!dragging) {
                     if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.15f) {
+                        cancelReturnAnimation();
                         dragging = true;
                         moved = true;
                     } else {

@@ -15,6 +15,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   private var stack: [Int] = []
   private var swipeProgress: CGFloat = 0
   private var isSettling = false
+  private var returningCardIndex: Int?
   private var heightConstraint: NSLayoutConstraint?
 
   private let stackedDeckHeight: CGFloat = 180
@@ -78,7 +79,10 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       }
     }
     if !isSettling {
-      if abs(swipeProgress) > 0.001 {
+      if returningCardIndex != nil {
+        // The returning card is still sliding under the stack; leave all
+        // transforms alone so a layout pass cannot cut that animation short.
+      } else if abs(swipeProgress) > 0.001 {
         applyDragTransforms()
       } else {
         applyTransforms()
@@ -240,6 +244,10 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     let distance = max(90, bounds.width * 0.30)
     switch gesture.state {
     case .began:
+      if let returning = returningCardIndex {
+        cards[returning].layer.removeAllAnimations()
+        returningCardIndex = nil
+      }
       swipeProgress = 0
       applyTransforms()
     case .changed:
@@ -322,7 +330,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
   private func snapBack() {
     guard cards.count > 1 else { return }
     isSettling = true
-    UIView.animate(withDuration: 0.26, delay: 0,
+    UIView.animate(withDuration: 0.18, delay: 0,
                    options: [.curveEaseOut]) {
       self.applyTransforms()
     } completion: { _ in
@@ -340,7 +348,7 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     let width = max(1, bounds.width)
     let departureX = direction * width * 1.15
 
-    UIView.animate(withDuration: 0.24, delay: 0,
+    UIView.animate(withDuration: 0.17, delay: 0,
                    options: [.curveEaseOut]) {
       for (index, card) in self.cards.enumerated() where index != departing {
         guard let position = updated.firstIndex(of: index) else { continue }
@@ -355,27 +363,35 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       card.layer.zPosition = 300
     } completion: { _ in
       guard self.isSettling else { return }
+      self.stack = updated
+      self.currentIndex = updated.first ?? 0
+      self.swipeProgress = 0
+      self.isSettling = false
+      let top = updated.first ?? 0
+      for (index, card) in self.cards.enumerated() {
+        card.isUserInteractionEnabled = index == top
+      }
       let card = self.cards[departing]
       let bottom = max(0, updated.count - 1)
       card.layer.zPosition = -2
-      UIView.animate(withDuration: 0.34, delay: 0.02,
+      self.returningCardIndex = departing
+      UISelectionFeedbackGenerator().selectionChanged()
+      UIView.animate(withDuration: 0.20, delay: 0,
                      options: [.curveEaseInOut]) {
         card.transform = self.restTransform(
           cardIndex: departing, position: bottom)
       } completion: { _ in
-        guard self.isSettling else { return }
-        self.stack = updated
-        self.currentIndex = updated.first ?? 0
-        self.swipeProgress = 0
-        self.isSettling = false
-        self.applyTransforms()
-        UISelectionFeedbackGenerator().selectionChanged()
+        if self.returningCardIndex == departing {
+          self.returningCardIndex = nil
+          card.layer.zPosition = CGFloat(100 - min(2, bottom))
+        }
       }
     }
   }
 
   private func stopMotion() {
     isSettling = false
+    returningCardIndex = nil
     swipeProgress = 0
     cards.forEach { $0.layer.removeAllAnimations() }
   }
