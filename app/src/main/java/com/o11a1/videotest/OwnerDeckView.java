@@ -261,7 +261,7 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             card.setAlpha(i == currentIndex ? 1f :
                 Math.max(0.35f, 1f - depth * 0.18f));
             card.setClickable(i == currentIndex);
-            card.setElevation(i == currentIndex ? NativeTheme.dp(getContext(), 6) : 0);
+            card.setElevation(0);
         }
     }
 
@@ -413,8 +413,10 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             setClickable(true);
 
             hero = new View(context);
-            hero.setBackground(NativeTheme.ownerGradient(
-                context, 0, NativeTheme.dp(context, 18)));
+            GradientDrawable heroBackground = NativeTheme.ownerGradient(
+                context, 0, NativeTheme.dp(context, 18));
+            heroBackground.setStroke(0, 0x00000000);
+            hero.setBackground(heroBackground);
             addView(hero, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
             ring = new RingView(context);

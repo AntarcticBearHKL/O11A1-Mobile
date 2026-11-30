@@ -292,6 +292,7 @@ private final class OwnerCardView: UIView {
     clipsToBounds = false
 
     hero.translatesAutoresizingMaskIntoConstraints = false
+    hero.showsBorder = false
     addSubview(hero)
 
     ring.isUserInteractionEnabled = false

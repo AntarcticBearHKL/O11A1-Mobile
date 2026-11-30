@@ -34,10 +34,6 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
     accountCard.layer.cornerRadius = NativeTheme.cornerRadius
     accountCard.layer.cornerCurve = .continuous
     accountCard.clipsToBounds = false
-    accountCard.layer.shadowColor = UIColor.black.cgColor
-    accountCard.layer.shadowOpacity = 0.12
-    accountCard.layer.shadowRadius = 18
-    accountCard.layer.shadowOffset = CGSize(width: 0, height: 8)
     view.addSubview(accountCard)
     accountCard.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
@@ -50,6 +46,7 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
 
     accountCard.addSubview(heroBackground)
     heroBackground.translatesAutoresizingMaskIntoConstraints = false
+    heroBackground.showsBorder = false
     NSLayoutConstraint.activate([
       heroBackground.leadingAnchor.constraint(equalTo: accountCard.leadingAnchor),
       heroBackground.trailingAnchor.constraint(equalTo: accountCard.trailingAnchor),

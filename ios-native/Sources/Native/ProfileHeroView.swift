@@ -10,6 +10,16 @@ final class ProfileHeroBackground: UIView {
     }
   }
 
+  /// The uploader card and the account card in the settings page are flat
+  /// surfaces without an outline; profiles keep the hairline.
+  var showsBorder = true {
+    didSet {
+      layer.borderWidth = showsBorder ? 0.5 : 0
+      layer.borderColor = (showsBorder ? NativeTheme.hairline : .clear).cgColor
+      setNeedsDisplay()
+    }
+  }
+
   override init(frame: CGRect) {
     super.init(frame: frame)
     backgroundColor = .clear
@@ -27,7 +37,7 @@ final class ProfileHeroBackground: UIView {
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
-    layer.borderColor = NativeTheme.hairline.cgColor
+    layer.borderColor = (showsBorder ? NativeTheme.hairline : .clear).cgColor
     setNeedsDisplay()
   }
 
@@ -71,9 +81,11 @@ final class ProfileHeroBackground: UIView {
                color: NativeTheme.warmOrange.withAlphaComponent(0.12))
     }
     context.restoreGState()
-    NativeTheme.hairline.setStroke()
-    path.lineWidth = 0.5
-    path.stroke()
+    if showsBorder {
+      NativeTheme.hairline.setStroke()
+      path.lineWidth = 0.5
+      path.stroke()
+    }
   }
 
   private func drawGlow(_ context: CGContext, center: CGPoint, radius: CGFloat,
