@@ -57,6 +57,16 @@ enum NativeTheme {
     }
   }
 
+  /// Comment rows sit close together; their divider needs a little more
+  /// contrast than the hairline used by chrome and cards.
+  static var commentSeparator: UIColor {
+    UIColor { trait in
+      trait.userInterfaceStyle == .dark
+        ? UIColor(white: 1, alpha: 0.24)
+        : UIColor(white: 0, alpha: 0.17)
+    }
+  }
+
   static var glass: UIColor {
     UIColor { trait in
       trait.userInterfaceStyle == .dark

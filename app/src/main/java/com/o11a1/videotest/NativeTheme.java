@@ -69,6 +69,11 @@ final class NativeTheme {
         return isDark(context) ? 0x1AFFFFFF : 0x14000000;
     }
 
+    /** Slightly stronger divider for adjacent comment rows. */
+    static int commentSeparator(Context context) {
+        return isDark(context) ? 0x3DFFFFFF : 0x2B000000;
+    }
+
     static int glass(Context context) {
         return isDark(context) ? 0xD9141414 : 0xD9FFFFFF;
     }

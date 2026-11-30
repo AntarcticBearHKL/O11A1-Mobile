@@ -585,7 +585,7 @@ final class CommentsPanelView extends FrameLayout {
             body.addView(repliesStack, repliesParams);
 
             separator = new View(context);
-            separator.setBackgroundColor(NativeTheme.hairline(context));
+            separator.setBackgroundColor(NativeTheme.commentSeparator(context));
             LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
             separatorParams.topMargin = NativeTheme.dp(context, 20);

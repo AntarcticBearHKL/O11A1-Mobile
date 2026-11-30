@@ -874,7 +874,7 @@ private final class PanelCommentCell: UITableViewCell {
     contentView.addSubview(bodyStack)
     bodyStack.translatesAutoresizingMaskIntoConstraints = false
 
-    separator.backgroundColor = NativeTheme.hairline
+    separator.backgroundColor = NativeTheme.commentSeparator
     contentView.addSubview(separator)
     separator.translatesAutoresizingMaskIntoConstraints = false
 
@@ -891,7 +891,7 @@ private final class PanelCommentCell: UITableViewCell {
       separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       separator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
       separator.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-      separator.heightAnchor.constraint(equalToConstant: 0.5),
+      separator.heightAnchor.constraint(equalToConstant: 0.75),
     ])
   }
 
@@ -940,7 +940,7 @@ private final class PanelCommentCell: UITableViewCell {
                                          tint: NativeTheme.navBlue,
                                          value: count,
                                          size: 10.5)
-    separator.backgroundColor = NativeTheme.hairline
+    separator.backgroundColor = NativeTheme.commentSeparator
     ImageLoader.shared.load(item.face, into: avatar)
 
     repliesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
