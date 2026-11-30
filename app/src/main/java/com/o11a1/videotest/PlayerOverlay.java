@@ -338,7 +338,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         int dockWidth = Math.min(NativeTheme.dp(context, 304),
             context.getResources().getDisplayMetrics().widthPixels - NativeTheme.dp(context, 24));
         FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
-            dockWidth, NativeTheme.dp(context, 84));
+            dockWidth, NativeTheme.dp(context, 66));
         dockParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
         dockParams.bottomMargin = NativeTheme.dp(context, 28) + navInset;
         contentHost.addView(tabDock, dockParams);
@@ -350,16 +350,16 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             final int index = i;
             TextView button = new TextView(context);
             button.setText(tabTitles[i]);
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
             button.setTypeface(NativeTheme.titleTypeface());
             button.setGravity(Gravity.CENTER);
             button.setSingleLine(true);
-            button.setCompoundDrawablesRelativeWithIntrinsicBounds(0, tabIcons[i], 0, 0);
-            button.setCompoundDrawablePadding(NativeTheme.dp(context, 3));
+            button.setCompoundDrawablesRelativeWithIntrinsicBounds(tabIcons[i], 0, 0, 0);
+            button.setCompoundDrawablePadding(NativeTheme.dp(context, 4));
             button.setClickable(true);
             button.setOnClickListener(v -> selectTab(index));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, NativeTheme.dp(context, 62), 1f);
+                0, NativeTheme.dp(context, 52), 1f);
             params.leftMargin = NativeTheme.dp(context, 2);
             params.rightMargin = NativeTheme.dp(context, 2);
             tabDock.addView(button, params);

@@ -46,7 +46,7 @@ final class RelatedView extends FrameLayout {
 
         ScrollView scroll = new ScrollView(context);
         scroll.setClipToPadding(false);
-        scroll.setPadding(0, 0, 0, NativeTheme.dp(context, 158));
+        scroll.setPadding(0, 0, 0, NativeTheme.dp(context, 140));
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         stack = new LinearLayout(context);

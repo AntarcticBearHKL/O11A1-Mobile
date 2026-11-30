@@ -522,7 +522,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     super.viewDidLayoutSubviews()
     if embedded {
       scroll.contentInset.top = 56
-      scroll.contentInset.bottom = 114 + view.safeAreaInsets.bottom
+      scroll.contentInset.bottom = 96 + view.safeAreaInsets.bottom
       scroll.verticalScrollIndicatorInsets.top = 56
       scroll.verticalScrollIndicatorInsets.bottom = 60
     }

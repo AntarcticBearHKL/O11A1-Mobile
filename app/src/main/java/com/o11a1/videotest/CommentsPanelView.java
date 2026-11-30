@@ -154,7 +154,7 @@ final class CommentsPanelView extends FrameLayout {
         }
         list.setClipToPadding(false);
         list.setPadding(0, NativeTheme.dp(context, 58), 0,
-            NativeTheme.dp(context, 138));
+            NativeTheme.dp(context, 120));
         list.setAdapter(adapter);
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView view, int dx, int dy) {
