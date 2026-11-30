@@ -550,6 +550,9 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             FollowStore.addListener(this);
         }
         selectTab(TAB_COMMENTS);
+        // Prepare the detail page up front so its ten recommended videos load
+        // with the player instead of waiting for the tab to be opened.
+        ensureDetail();
         showControls();
         postDelayed(hideControlsRunnable, 4200);
     }

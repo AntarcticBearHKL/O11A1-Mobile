@@ -105,6 +105,9 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     currentCid = item.cid
     configureTabButtons()
     show(selected, animated: false)
+    // Build the detail page immediately so its ten recommended videos start
+    // loading as soon as the player opens, not when the tab is first shown.
+    _ = ensureDetail()
     loadPages()
 
     let swipe = UIPanGestureRecognizer(
@@ -191,6 +194,7 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     }
     configureTabButtons()
     show(selected, animated: false)
+    _ = ensureDetail()
     loadPages()
   }
 
