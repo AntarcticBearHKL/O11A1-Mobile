@@ -455,10 +455,12 @@ final class VideoEngine: NSObject {
     if isPlaying { pause() } else { play() }
   }
 
-  func seek(to seconds: Double, resume: Bool = true, completion: (() -> Void)? = nil) {
+  func seek(to seconds: Double, resume: Bool = true, tolerance: Double = 0,
+            completion: (() -> Void)? = nil) {
     let target = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
+    let slack = CMTime(seconds: max(0, tolerance), preferredTimescale: 600)
     let wasPlaying = isPlaying || player.rate > 0.01
-    player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+    player.seek(to: target, toleranceBefore: slack, toleranceAfter: slack) { [weak self] _ in
       guard let self = self else {
         completion?()
         return

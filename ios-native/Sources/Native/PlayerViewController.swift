@@ -73,6 +73,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var panStartFrame: CGRect = .zero
   private var isScrubbing = false
   private var wasPlayingBeforeScrub = false
+  private var scrubGeneration = 0
+  private var scrubLoadingShown = false
   private var panProgress: CGFloat = 0
   private var closing = false
   private var currentQuality = 80
@@ -912,6 +914,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     pausedVeil.isHidden = true
     videoContainer.backgroundColor = .clear
     if playing {
+      if scrubLoadingShown {
+        loadingView.hide()
+        scrubLoadingShown = false
+      }
       startProgressLink()
       if item.roomId == 0, !isMiniWindow {
         danmakuOverlay.resume()
@@ -2583,25 +2589,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     hideControls()
   }
 
-  func testScrub() {
-    guard engine.duration > 0 else {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-        self?.testScrub()
-      }
-      return
-    }
-    scrub(ratio: 0.30, finished: false, liveSeek: true)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-      self?.scrub(ratio: 0.52, finished: true)
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-      guard let self = self else { return }
-      O11A1Trace.mark(
-        "player",
-        "scrub verify playing=\(self.engine.isPlaying) userPaused=\(self.userPaused)")
-    }
-  }
-
   func testOpenProfile() {
     openProfile()
   }
@@ -2738,6 +2725,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     if !finished {
       if !isScrubbing {
         isScrubbing = true
+        scrubGeneration += 1
+        if scrubLoadingShown {
+          loadingView.hide()
+          scrubLoadingShown = false
+        }
         // Use the viewer's intent, not the momentary AVPlayer state: while a
         // stream is buffering isPlaying is false even though playback should
         // continue after the seek.
@@ -2753,9 +2745,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       seekBubble.isHidden = false
       if liveSeek, duration > 0 {
         let now = CACurrentMediaTime()
-        if now - scrubLastSeek >= 0.10 {
+        if now - scrubLastSeek >= 0.18 {
           scrubLastSeek = now
-          engine.seek(to: duration * value, resume: false)
+          engine.seek(to: duration * value, resume: false, tolerance: 0.8)
         }
       }
       return
@@ -2768,20 +2760,38 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     wheel.progress = value
     grid.progress = value
     wheel.currentText = format(duration * value)
-    engine.seek(to: duration * value, resume: false)
     isScrubbing = false
     wasPlayingBeforeScrub = shouldResume
-    O11A1Trace.mark(
-      "player",
-      "scrub end shouldResume=\(shouldResume) userPaused=\(userPaused) playing=\(engine.isPlaying)")
-    if shouldResume {
-      userPaused = false
-      engine.play()
-      applyPlaying(true)
-    } else {
-      userPaused = true
-      engine.pause()
-      applyPlaying(false)
+    scrubGeneration += 1
+    let generation = scrubGeneration
+    if shouldResume, loadingView.isHidden {
+      loadingView.show("正在跳转")
+      scrubLoadingShown = true
+    }
+    engine.seek(to: duration * value, resume: false, tolerance: 0.25) { [weak self] in
+      DispatchQueue.main.async {
+        guard let self = self, self.scrubGeneration == generation,
+              !self.closing else { return }
+        if shouldResume {
+          self.userPaused = false
+          self.engine.play()
+          self.updatePauseButton()
+        } else {
+          if self.scrubLoadingShown {
+            self.loadingView.hide()
+            self.scrubLoadingShown = false
+          }
+          self.userPaused = true
+          self.engine.pause()
+          self.applyPlaying(false)
+        }
+        if self.scrubLoadingShown, self.engine.isPlaying {
+          self.loadingView.hide()
+          self.scrubLoadingShown = false
+        }
+        O11A1Trace.mark(
+          "player", "scrub landed resume=\(shouldResume) at=\(Int(duration * value))s")
+      }
     }
   }
 

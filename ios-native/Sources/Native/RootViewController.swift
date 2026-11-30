@@ -178,18 +178,13 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     switch flow {
     case "player", "player-detail", "player-comments", "player-related",
          "player-landscape", "player-portrait", "player-controls", "player-panel", "player-up",
-         "player-danmaku", "player-stage-comments", "player-mini", "player-paused",
-         "player-scrub":
+         "player-danmaku", "player-stage-comments", "player-mini", "player-paused":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
         self?.feed?.openFirstForTest()
       }
     case "feed-scroll", "feed-grid-scroll":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
         self?.feed?.runScrollTest(steps: 18)
-      }
-    case "frictionless":
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-        self?.feed?.testStartFrictionless()
       }
     case "comments-images":
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
@@ -529,7 +524,6 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         case "player-stage-comments": controller?.testCommentsStage()
         case "player-mini": controller?.testMinimize()
         case "player-paused": controller?.testPause()
-        case "player-scrub": controller?.testScrub()
         default: break
         }
       }
