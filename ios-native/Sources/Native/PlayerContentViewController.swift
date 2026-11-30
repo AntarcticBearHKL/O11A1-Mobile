@@ -228,6 +228,7 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
 
   func select(_ tab: Tab) {
     if tab == .episodes && pages.count <= 1 { return }
+    O11A1Trace.mark("player", "tab select \(tab) from \(selected)")
     selected = tab
     show(tab)
   }

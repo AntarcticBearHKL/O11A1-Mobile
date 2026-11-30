@@ -2514,6 +2514,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
   func play(_ value: VideoItem, startAt: Double = 0) {
     pendingStartSeconds = max(0, startAt)
+    if value.bvid == item.bvid && value.roomId == item.roomId {
+      // Reopening the same item used to keep whatever tab was last selected,
+      // so a minimized player could come back on 详情 instead of 评论.
+      ensurePlayerContent().select(.comments)
+      return
+    }
     replace(with: value, feedback: false)
   }
 
