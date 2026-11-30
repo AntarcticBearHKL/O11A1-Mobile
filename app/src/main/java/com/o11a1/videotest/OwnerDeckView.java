@@ -375,7 +375,8 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (cards.size() <= 1 || snapping) return true;
+        if (snapping) return true;
+        if (cards.size() <= 1) return super.onTouchEvent(event);
         int width = Math.max(1, getWidth());
         float step = width + queueGap;
         float limit = maxSteps() * step;
