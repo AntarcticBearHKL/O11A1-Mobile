@@ -8,8 +8,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   var onReselect: (() -> Void)?
   var onMenu: ((Int) -> Void)?
 
-  private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
-  private let desaturate = UIView()
+  private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let tint = UIView()
   private let contentClip = UIView()
   private let pill = UIView()
@@ -87,29 +86,13 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
       blur.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
 
-    // The feed under the bar is colourful; a plain white overlay either turns
-    // grey or has to become opaque. Desaturating the blurred backdrop keeps the
-    // frost neutral white while the shapes behind it stay visible.
-    desaturate.backgroundColor = UIColor(white: 0.5, alpha: 1)
-    desaturate.layer.compositingFilter = "saturationBlendMode"
-    desaturate.layer.cornerRadius = barRadius
-    desaturate.layer.cornerCurve = .continuous
-    desaturate.clipsToBounds = true
-    desaturate.isUserInteractionEnabled = false
-    desaturate.isHidden = traitCollection.userInterfaceStyle == .dark
-    addSubview(desaturate)
-    desaturate.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      desaturate.leadingAnchor.constraint(equalTo: leadingAnchor),
-      desaturate.trailingAnchor.constraint(equalTo: trailingAnchor),
-      desaturate.topAnchor.constraint(equalTo: topAnchor),
-      desaturate.bottomAnchor.constraint(equalTo: bottomAnchor),
-    ])
-
+    // The thin material is whiter than the ultra-thin one while still letting
+    // blurred feed shapes through; the light tint only nudges it towards paper
+    // white instead of dim grey.
     tint.backgroundColor = UIColor { trait in
       trait.userInterfaceStyle == .dark
         ? UIColor(white: 0, alpha: 0.06)
-        : UIColor(white: 1, alpha: 0.55)
+        : UIColor(white: 1, alpha: 0.20)
     }
     tint.layer.cornerRadius = barRadius
     tint.layer.cornerCurve = .continuous
@@ -198,7 +181,6 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
     layer.borderColor = NativeTheme.hairline.cgColor
-    desaturate.isHidden = traitCollection.userInterfaceStyle == .dark
     updateColors()
     updatePillColor(animated: false)
     for item in items {
