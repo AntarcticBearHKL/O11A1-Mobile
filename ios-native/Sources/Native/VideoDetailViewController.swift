@@ -57,7 +57,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   private let favoriteIcon = UIImageView()
   private let shareIcon = UIImageView()
   private let shareTitle = UILabel()
-  private let coinMineLabel = UILabel()
+  private let coinMineStack = UIStackView()
   private var likeCount: Int64 = 0
   private var favoriteCount: Int64 = 0
   private var coinCount: Int64 = 0
@@ -310,17 +310,16 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       value.textAlignment = .center
       value.text = "0"
     }
-    coinMineLabel.font = UIFont.systemFont(ofSize: 8.5, weight: .semibold)
-    coinMineLabel.textColor = NativeTheme.coinPastelActive
-    coinMineLabel.textAlignment = .center
-    coinMineLabel.text = ""
-    coinMineLabel.isHidden = true
+    coinMineStack.axis = .horizontal
+    coinMineStack.alignment = .center
+    coinMineStack.spacing = 1
+    coinMineStack.isHidden = true
     actions.addArrangedSubview(makeActionGroup(
       icon: likeIcon, symbol: "hand.thumbsup", title: nil,
       count: likeValue, action: #selector(likeTapped)))
     actions.addArrangedSubview(makeActionGroup(
       icon: coinIcon, symbol: "bitcoinsign.circle", title: nil,
-      count: coinValue, subcount: coinMineLabel, action: #selector(coinTapped)))
+      count: coinValue, accessory: coinMineStack, action: #selector(coinTapped)))
     actions.addArrangedSubview(makeActionGroup(
       icon: favoriteIcon, symbol: "star", title: nil,
       count: favoriteValue, action: #selector(favoriteTapped)))
@@ -900,7 +899,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   }
 
   private func makeActionGroup(icon: UIImageView, symbol: String, title: UILabel?,
-                               count: UILabel?, subcount: UILabel? = nil,
+                               count: UILabel?, accessory: UIView? = nil,
                                action: Selector) -> UIView {
     let container = UIView()
     icon.image = UIImage(systemName: symbol, withConfiguration:
@@ -922,8 +921,8 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     if let count = count {
       column.addArrangedSubview(count)
     }
-    if let subcount = subcount {
-      column.addArrangedSubview(subcount)
+    if let accessory = accessory {
+      column.addArrangedSubview(accessory)
     }
     container.addSubview(column)
     column.translatesAutoresizingMaskIntoConstraints = false
@@ -968,8 +967,23 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     likeValue.text = o11a1Count(likeCount)
     favoriteValue.text = o11a1Count(favoriteCount)
     coinValue.text = o11a1Count(coinCount)
-    coinMineLabel.text = userCoins > 0 ? "已投\(userCoins)" : ""
-    coinMineLabel.isHidden = userCoins <= 0
+    updateCoinMineIcons()
+  }
+
+  private func updateCoinMineIcons() {
+    coinMineStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    coinMineStack.isHidden = userCoins <= 0
+    guard userCoins > 0 else { return }
+    let config = UIImage.SymbolConfiguration(pointSize: 9, weight: .bold)
+    for _ in 0..<userCoins {
+      let icon = UIImageView(image: UIImage(
+        systemName: "bitcoinsign.circle.fill", withConfiguration: config))
+      icon.tintColor = NativeTheme.coinPastelActive
+      icon.contentMode = .scaleAspectFit
+      icon.widthAnchor.constraint(equalToConstant: 10).isActive = true
+      icon.heightAnchor.constraint(equalToConstant: 10).isActive = true
+      coinMineStack.addArrangedSubview(icon)
+    }
   }
 
   @objc private func likeTapped() {
@@ -1007,6 +1021,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       self.coinRequesting = false
       guard ok else { return }
       let wasLiked = self.liked
+      let previousCoins = self.userCoins
       self.userCoins = min(2, self.userCoins + 1)
       self.coinCount += 1
       if !self.liked {
@@ -1014,7 +1029,10 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
         self.likeCount += 1
       }
       self.updateActions()
-      self.playCoinAnimation(count: self.userCoins == 2 ? 2 : 1, added: 1)
+      self.playCoinAnimation(
+        count: self.userCoins == 2 ? 2 : 1,
+        added: 1,
+        previousCoins: previousCoins)
       if !wasLiked { self.animateLike(true) }
       self.invalidateInfoCache()
       UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -1081,18 +1099,24 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     bounce.initialVelocity = 0
     bounce.duration = bounce.settlingDuration
     likeIcon.layer.add(bounce, forKey: "likeBounce")
-    if on {
-      let ring = UIView(frame: likeIcon.bounds.insetBy(dx: -3, dy: -3))
+    if on, let host = view {
+      let iconRect = likeIcon.convert(likeIcon.bounds, to: host)
+      let side = max(24, min(iconRect.width, iconRect.height) + 6)
+      let ring = UIView(frame: CGRect(
+        x: iconRect.midX - side / 2,
+        y: iconRect.midY - side / 2,
+        width: side,
+        height: side))
       ring.backgroundColor = .clear
       ring.isUserInteractionEnabled = false
-      ring.layer.cornerRadius = ring.bounds.width / 2
+      ring.layer.cornerRadius = side / 2
       ring.layer.borderWidth = 1.5
       ring.layer.borderColor = NativeTheme.likePastelActive
         .withAlphaComponent(0.75).cgColor
       ring.alpha = 0.9
-      likeIcon.addSubview(ring)
+      host.addSubview(ring)
       UIView.animate(withDuration: 0.5, delay: 0, options: [.curveEaseOut]) {
-        ring.transform = CGAffineTransform(scaleX: 1.9, y: 1.9)
+        ring.transform = CGAffineTransform(scaleX: 2.1, y: 2.1)
         ring.alpha = 0
       } completion: { _ in
         ring.removeFromSuperview()
@@ -1107,8 +1131,36 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     }
   }
 
-  private func playCoinAnimation(count: Int, added: Int) {
+  private func playCoinAnimation(count: Int, added: Int, previousCoins: Int) {
     let host = view!
+    coinIcon.layer.removeAllAnimations()
+    let pop = CASpringAnimation(keyPath: "transform.scale")
+    pop.fromValue = 0.6
+    pop.toValue = 1.0
+    pop.mass = 0.4
+    pop.stiffness = 360
+    pop.damping = 13
+    pop.duration = pop.settlingDuration
+    coinIcon.layer.add(pop, forKey: "coinIconPop")
+
+    let icons = coinMineStack.arrangedSubviews
+    if previousCoins < icons.count {
+      for index in previousCoins..<icons.count {
+        let icon = icons[index]
+        icon.alpha = 0
+        icon.transform = CGAffineTransform(scaleX: 0.2, y: 0.2)
+        UIView.animate(
+          withDuration: 0.26,
+          delay: 0.06 + Double(index - previousCoins) * 0.06,
+          usingSpringWithDamping: 0.62,
+          initialSpringVelocity: 0.4,
+          options: [.curveEaseOut]) {
+          icon.alpha = 1
+          icon.transform = .identity
+        }
+      }
+    }
+
     let start = coinIcon.convert(coinIcon.bounds, to: host)
     let base = CGPoint(x: start.midX, y: start.midY)
     let config = UIImage.SymbolConfiguration(pointSize: 17, weight: .bold)
