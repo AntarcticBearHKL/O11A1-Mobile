@@ -672,8 +672,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         self.engine.stopPipForRestore()
       }
       if self.item.roomId == 0, !self.isMiniWindow {
-        self.danmakuOverlay.resume()
-        self.danmakuOverlay.setTime(self.engine.currentTime)
+        self.danmakuOverlay.setPlaybackActive(
+          self.engine.isPlaying, at: self.engine.currentTime)
       }
     }
     backgroundWatchObserver = NotificationCenter.default.addObserver(
@@ -804,7 +804,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     super.viewDidAppear(animated)
     start()
     if item.roomId == 0, !isMiniWindow {
-      danmakuOverlay.resume()
+      danmakuOverlay.setPlaybackActive(engine.isPlaying, at: engine.currentTime)
     }
   }
 
@@ -919,12 +919,15 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         scrubLoadingShown = false
       }
       startProgressLink()
-      if item.roomId == 0, !isMiniWindow {
-        danmakuOverlay.resume()
+      if item.roomId == 0, !isMiniWindow, !isScrubbing {
+        danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
       }
     } else {
       stopProgressLink()
       progressTick()
+      if item.roomId == 0 {
+        danmakuOverlay.setPlaybackActive(false, at: 0)
+      }
     }
     updatePauseButton()
     if becamePaused {
@@ -1386,8 +1389,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     danmakuOverlay.isHidden = item.roomId > 0
     danmakuOverlay.alpha = 1
     if item.roomId == 0 {
-      danmakuOverlay.resume()
-      danmakuOverlay.setTime(engine.currentTime)
+      danmakuOverlay.setPlaybackActive(engine.isPlaying, at: engine.currentTime)
     }
     playButton.isHidden = false
     playButton.alpha = engine.isPlaying ? 0 : 1
@@ -1453,10 +1455,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       self.loadQuality(qn)
     }
     content.onDanmaku = { [weak self] on in
-      self?.danmakuOverlay.setEnabled(on)
-      if on { self?.danmakuOverlay.setTime(self?.engine.currentTime ?? 0) }
+      guard let self = self else { return }
+      self.danmakuOverlay.setEnabled(on)
+      if on {
+        self.danmakuOverlay.setPlaybackActive(
+          self.engine.isPlaying, at: self.engine.currentTime)
+      }
       UserDefaults.standard.set(on, forKey: "danmaku_enabled")
-      self?.danmakuToggle.alpha = on ? 1 : 0.45
+      self.danmakuToggle.alpha = on ? 1 : 0.45
     }
     content.onDanmakuSettingsChanged = { [weak self] in
       guard let self = self else { return }
@@ -2726,6 +2732,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       if !isScrubbing {
         isScrubbing = true
         scrubGeneration += 1
+        danmakuOverlay.setPlaybackActive(false, at: 0)
         if scrubLoadingShown {
           loadingView.hide()
           scrubLoadingShown = false
@@ -2764,18 +2771,24 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     wasPlayingBeforeScrub = shouldResume
     scrubGeneration += 1
     let generation = scrubGeneration
+    let seekTarget = duration * value
+    danmakuOverlay.setPlaybackActive(false, at: 0)
     if shouldResume, loadingView.isHidden {
       loadingView.show("正在跳转")
       scrubLoadingShown = true
     }
-    engine.seek(to: duration * value, resume: false, tolerance: 0.25) { [weak self] in
+    engine.seek(to: seekTarget, resume: false, tolerance: 0.25) { [weak self] in
       DispatchQueue.main.async {
         guard let self = self, self.scrubGeneration == generation,
               !self.closing else { return }
+        let alreadyPlaying = self.engine.isPlaying
         if shouldResume {
           self.userPaused = false
           self.engine.play()
           self.updatePauseButton()
+          if alreadyPlaying {
+            self.danmakuOverlay.setPlaybackActive(true, at: seekTarget)
+          }
         } else {
           if self.scrubLoadingShown {
             self.loadingView.hide()

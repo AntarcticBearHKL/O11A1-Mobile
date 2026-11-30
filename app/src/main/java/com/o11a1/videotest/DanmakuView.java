@@ -55,6 +55,7 @@ final class DanmakuView extends FrameLayout {
     private Runnable retryRunnable;
     private boolean enabled = true;
     private boolean loaded = false;
+    private boolean playing = false;
     private boolean ticking = false;
     private boolean destroyed = false;
     private Runnable onError;
@@ -73,7 +74,7 @@ final class DanmakuView extends FrameLayout {
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         if (!loaded && cid > 0 && !requestInFlight && retryRunnable == null) retry();
-        if (loaded && enabled) startTicker();
+        if (loaded && enabled && playing) startTicker();
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -190,8 +191,9 @@ final class DanmakuView extends FrameLayout {
                         retryRunnable = null;
                     }
                     reset();
+                    spawnIndex = lowerBound(positionMs);
                     if (onRecover != null) onRecover.run();
-                    if (enabled) startTicker();
+                    if (enabled && playing) startTicker();
                     return;
                 }
                 failureCount += 1;
@@ -236,15 +238,54 @@ final class DanmakuView extends FrameLayout {
 
     void setPosition(long ms) {
         if (ms < 0) ms = 0;
-        if (lastPositionMs - ms > 3000) {
-            // A transient backwards sample (seek buffer, live catch-up) must not
-            // wipe the screen. Rewind the spawn cursor and keep active items.
-            spawnIndex = lowerBound(ms - 500);
-            for (Item item : items) item.spawned = item.time * 1000.0 >= ms - 500;
+        if (Math.abs(ms - lastPositionMs) > 3000) {
+            // A real jump (seek, loop restart, resume from background) must not
+            // replay every comment from the old position over the new frame.
+            seekTo(ms);
+            return;
         }
         positionMs = ms;
         lastPositionMs = ms;
-        if (loaded && enabled) startTicker();
+        if (loaded && enabled && playing) startTicker();
+    }
+
+    /** Align the overlay to a new playback position and drop all old labels. */
+    void seekTo(long ms) {
+        if (ms < 0) ms = 0;
+        positionMs = ms;
+        lastPositionMs = ms;
+        clearActive();
+        spawnIndex = lowerBound(ms - 100);
+        if (loaded && enabled && playing && isAttachedToWindow()) startTicker();
+    }
+
+    /** Whether the video frame is actually advancing. */
+    void setPlaying(boolean value, long ms) {
+        if (ms < 0) ms = 0;
+        if (value) {
+            if (!playing) {
+                playing = true;
+                positionMs = ms;
+                lastPositionMs = ms;
+                clearActive();
+                spawnIndex = lowerBound(ms - 100);
+            } else {
+                setPosition(ms);
+                return;
+            }
+        } else {
+            if (playing) {
+                playing = false;
+                clearActive();
+                removeCallbacks(ticker);
+                ticking = false;
+            }
+            positionMs = ms;
+            lastPositionMs = ms;
+            spawnIndex = lowerBound(ms);
+            return;
+        }
+        if (loaded && enabled && isAttachedToWindow()) startTicker();
     }
 
     private int lowerBound(double timeMs) {
@@ -273,8 +314,9 @@ final class DanmakuView extends FrameLayout {
             if (onRecover != null) onRecover.run();
         } else if (!loaded && cid > 0) {
             retry();
-        } else if (loaded && isAttachedToWindow()) {
+        } else if (loaded && playing && isAttachedToWindow()) {
             if (onRecover != null) onRecover.run();
+            spawnIndex = lowerBound(positionMs);
             startTicker();
         }
     }
@@ -296,7 +338,7 @@ final class DanmakuView extends FrameLayout {
 
     private void tick() {
         ticking = false;
-        if (!enabled || !isAttachedToWindow() || !loaded) return;
+        if (!enabled || !playing || !isAttachedToWindow() || !loaded) return;
         long now = System.currentTimeMillis();
         while (spawnIndex < items.size()) {
             Item item = items.get(spawnIndex);
@@ -323,7 +365,7 @@ final class DanmakuView extends FrameLayout {
     }
 
     private void startTicker() {
-        if (ticking || !enabled || !loaded || !isAttachedToWindow() || destroyed()) return;
+        if (ticking || !enabled || !playing || !loaded || !isAttachedToWindow() || destroyed()) return;
         ticking = true;
         postOnAnimation(ticker);
     }
@@ -382,6 +424,7 @@ final class DanmakuView extends FrameLayout {
     void destroy() {
         destroyed = true;
         loaded = false;
+        playing = false;
         if (retryRunnable != null) {
             removeCallbacks(retryRunnable);
             retryRunnable = null;

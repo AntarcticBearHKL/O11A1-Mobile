@@ -19,6 +19,7 @@ final class DanmakuOverlayView: UIView {
   private var requestInFlight = false
   private var retryWork: DispatchWorkItem?
   private var errorShowing = false
+  private var playbackActive = false
   private(set) var topInset: CGFloat = 76
   private(set) var enabled = true
 
@@ -75,6 +76,7 @@ final class DanmakuOverlayView: UIView {
       loadToken += 1
       failureCount = 0
       errorShowing = false
+      playbackActive = false
       items.removeAll()
       resetPlayback(clearLabels: true)
       onStatusRecover?()
@@ -108,6 +110,7 @@ final class DanmakuOverlayView: UIView {
     let token = loadToken
     if changed {
       // Never let the previous video's comments run on top of the new one.
+      playbackActive = false
       items.removeAll()
       loadedCid = 0
       loggedSpawn = false
@@ -209,11 +212,11 @@ final class DanmakuOverlayView: UIView {
   }
 
   func setTime(_ seconds: Double) {
-    guard enabled, seconds.isFinite, seconds >= 0 else { return }
-    if lastTime.isFinite, lastTime >= 0, seconds + 1.2 < lastTime {
-      // Keep the labels that are already on screen; a transient backward time
-      // sample must not blank the whole overlay.
-      resetPlayback(clearLabels: false)
+    guard enabled, playbackActive, seconds.isFinite, seconds >= 0 else { return }
+    if lastTime.isFinite, lastTime >= 0, abs(seconds - lastTime) > 1.5 {
+      // A real seek/resume jump must not leave the old position's comments
+      // flying over the new frame. Small backward samples are kept as-is.
+      resetPlayback(clearLabels: true)
     }
     lastTime = seconds
     while index < items.count {
@@ -227,6 +230,29 @@ final class DanmakuOverlayView: UIView {
       pending.append(item)
     }
     pump()
+  }
+
+  /// Ties the overlay to real video playback. While paused, loading or seeking
+  /// nothing may be on screen; when playback starts again the overlay restarts
+  /// exactly at the supplied playback time instead of racing ahead of the video.
+  func setPlaybackActive(_ active: Bool, at seconds: Double) {
+    let target = seconds.isFinite ? max(0, seconds) : 0
+    O11A1Trace.mark(
+      "danmaku", "playback active=\(active) at=\(String(format: "%.2f", target))")
+    if active {
+      playbackActive = true
+      resetPlayback(clearLabels: true)
+      lastTime = target
+      guard enabled, cid > 0 else { return }
+      setTime(target)
+    } else {
+      playbackActive = false
+      pending.removeAll()
+      nextSpawnAt = 0
+      stopPump()
+      subviews.forEach { $0.removeFromSuperview() }
+      laneFreeAt.removeAll()
+    }
   }
 
   func setEnabled(_ enabled: Bool) {
@@ -258,7 +284,7 @@ final class DanmakuOverlayView: UIView {
   /// layout transition. It never clears time state, so danmaku resume exactly
   /// where playback is.
   func resume() {
-    guard enabled else { return }
+    guard enabled, playbackActive else { return }
     isHidden = false
     alpha = 1
     if cid > 0, loadedCid != cid {
@@ -432,7 +458,7 @@ final class DanmakuOverlayView: UIView {
   }
 
   private func pump() {
-    guard enabled else {
+    guard enabled, playbackActive else {
       stopPump()
       return
     }

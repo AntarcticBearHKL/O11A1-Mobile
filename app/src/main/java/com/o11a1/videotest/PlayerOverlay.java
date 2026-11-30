@@ -528,7 +528,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                     wheel.setProgress(positionMs, durationMsValue);
                     grid.setProgress(positionMs, durationMsValue);
                 }
-                danmaku.setPosition(positionMs);
+                danmaku.setPlaying(playing, positionMs);
                 updatePlayState(playing);
                 updateLoadingState();
                 long now = System.currentTimeMillis();
@@ -995,6 +995,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         scrubbing = true;
         wasPlayingBeforeScrub = engine.isWantPlay();
         engine.pause();
+        danmaku.setPlaying(false, engine.player().getCurrentPosition());
         showControls();
         durationMs = Math.max(durationMs, engine.player().getDuration());
         scrubStartRatio = durationMs > 0
@@ -1032,6 +1033,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 scrubStartRatio + seconds / (durationMs / 1000.0)));
             long value = (long) (durationMs * scrubRatio);
             engine.seekTo(value);
+            danmaku.seekTo(value);
             wheel.setProgress(value, durationMs);
             grid.setProgress(value, durationMs);
         }
@@ -1049,6 +1051,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 scrubbing = true;
                 wasPlayingBeforeScrub = engine.isWantPlay();
                 engine.pause();
+                danmaku.setPlaying(false, engine.player().getCurrentPosition());
                 seekBubble.setVisibility(View.VISIBLE);
                 showControls();
             }
@@ -1061,6 +1064,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         // A wheel tap can finish without a drag; use the current intent then.
         if (!scrubbing) wasPlayingBeforeScrub = engine.isWantPlay();
         engine.seekTo((long) (durationMs * ratio));
+        danmaku.seekTo((long) (durationMs * ratio));
         scrubbing = false;
         seekBubble.setVisibility(View.GONE);
         if (wasPlayingBeforeScrub) engine.play();
