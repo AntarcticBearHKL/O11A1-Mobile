@@ -56,6 +56,8 @@ final class FeedViewController: UIViewController,
   private var frictionlessWindows = 0
   private var frictionlessSpeed = FrictionlessSettings.cruiseSpeed
   private var frictionlessLoadAttempts = 0
+  private var frictionlessAnchorTime: CFTimeInterval = 0
+  private var frictionlessAnchorOffset: CGFloat = 0
   /// Touching a moving feed must only stop the motion. This marks the touch
   /// that halted a fling/cruise so its card tap cannot open a video.
   private var suppressCardTapForTouch = false
@@ -894,6 +896,10 @@ final class FeedViewController: UIViewController,
   }
 
   @objc private func frictionlessSettingChanged() {
+    if frictionlessActive {
+      frictionlessAnchorOffset = table.contentOffset.y
+      frictionlessAnchorTime = CACurrentMediaTime()
+    }
     frictionlessSpeed = FrictionlessSettings.cruiseSpeed
     if !FrictionlessSettings.enabled {
       stopFrictionlessScroll(restartPreview: true)
@@ -1001,12 +1007,11 @@ final class FeedViewController: UIViewController,
     }
     previewFocusScheduled = false
     let offset = table.contentOffset
-    // Stop UIScrollView's deceleration at this instant, then drive the rest
-    // ourselves so the speed stays locked.
-    table.isScrollEnabled = false
-    table.isScrollEnabled = true
+    // setContentOffset cancels UIScrollView's deceleration without toggling
+    // isScrollEnabled, which can introduce a one-frame jump.
     table.setContentOffset(offset, animated: false)
-    frictionlessLastTime = CACurrentMediaTime()
+    frictionlessAnchorTime = CACurrentMediaTime()
+    frictionlessAnchorOffset = offset.y
     O11A1Trace.mark(
       "feed",
       "frictionless lock offset=\(String(format: "%.0f", offset.y)) speed=\(Int(frictionlessSpeed))")
@@ -1014,14 +1019,16 @@ final class FeedViewController: UIViewController,
 
   private func frictionlessDriveTick() {
     let now = CACurrentMediaTime()
-    let dt = min(0.05, max(0, now - frictionlessLastTime))
-    frictionlessLastTime = now
-    guard dt > 0 else { return }
+    let elapsed = max(0, now - frictionlessAnchorTime)
+    let target = frictionlessAnchorOffset + frictionlessSpeed * CGFloat(elapsed)
     let maxOffset = maxFrictionlessOffset(table)
-    let next = table.contentOffset.y + frictionlessSpeed * CGFloat(dt)
-    if next >= maxOffset - 0.5 {
+    if target >= maxOffset - 0.5 {
       table.setContentOffset(CGPoint(x: table.contentOffset.x, y: maxOffset),
                              animated: false)
+      // Keep the absolute clock pinned to the held position while a page is
+      // in flight, so loading never creates a catch-up jump afterwards.
+      frictionlessAnchorTime = now
+      frictionlessAnchorOffset = maxOffset
       if hasMore {
         if !loading {
           if frictionlessLoadAttempts < 2 {
@@ -1034,15 +1041,14 @@ final class FeedViewController: UIViewController,
             stopFrictionlessScroll(restartPreview: true)
           }
         }
-        // Keep the display link alive while the next page is in flight; the
-        // new rows extend the content and the cruise continues seamlessly.
         return
       }
       stopFrictionlessScroll(restartPreview: true)
       return
     }
     frictionlessLoadAttempts = 0
-    table.setContentOffset(CGPoint(x: table.contentOffset.x, y: next), animated: false)
+    table.setContentOffset(CGPoint(x: table.contentOffset.x, y: target),
+                           animated: false)
   }
 
   private func stopFrictionlessScroll(restartPreview: Bool) {

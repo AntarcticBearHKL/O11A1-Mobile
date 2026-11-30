@@ -79,6 +79,7 @@ final class FeedView extends FrameLayout {
     private int frictionlessLastOffset = 0;
     private float frictionlessSpeed = 0;
     private int frictionlessLoadAttempts = 0;
+    private float frictionlessRemainder = 0f;
     private long frameLastNs = 0;
     private VelocityTracker velocityTracker;
     private final int frictionlessSlop;
@@ -566,6 +567,7 @@ final class FeedView extends FrameLayout {
         frictionlessLocked = true;
         frictionlessActive = true;
         frictionlessLoadAttempts = 0;
+        frictionlessRemainder = 0f;
         list.stopScroll();
         frameLastNs = 0;
         Choreographer.getInstance().removeFrameCallback(driveFrame);
@@ -583,7 +585,7 @@ final class FeedView extends FrameLayout {
             Choreographer.getInstance().postFrameCallback(driveFrame);
             return;
         }
-        float dt = Math.min(0.05f,
+        float dt = Math.min(0.1f,
             Math.max(0f, (frameTimeNanos - frameLastNs) / 1_000_000_000f));
         frameLastNs = frameTimeNanos;
         if (dt <= 0) {
@@ -591,6 +593,7 @@ final class FeedView extends FrameLayout {
             return;
         }
         if (!list.canScrollVertically(1)) {
+            frictionlessRemainder = 0f;
             if (!deferredRows.isEmpty()) {
                 List<VideoItem> rows = new ArrayList<>(deferredRows);
                 deferredRows.clear();
@@ -618,8 +621,12 @@ final class FeedView extends FrameLayout {
             return;
         }
         frictionlessLoadAttempts = 0;
-        int delta = Math.round(FrictionlessSettings.cruisePxPerSecond(context) * dt);
-        if (delta > 0) list.scrollBy(0, delta);
+        frictionlessRemainder += FrictionlessSettings.cruisePxPerSecond(context) * dt;
+        int delta = (int) frictionlessRemainder;
+        if (delta > 0) {
+            frictionlessRemainder -= delta;
+            list.scrollBy(0, delta);
+        }
         Choreographer.getInstance().postFrameCallback(driveFrame);
     }
 
@@ -632,6 +639,7 @@ final class FeedView extends FrameLayout {
         frictionlessLocked = false;
         frictionlessSpeed = 0;
         frictionlessLoadAttempts = 0;
+        frictionlessRemainder = 0f;
         main.removeCallbacks(monitorTick);
         Choreographer.getInstance().removeFrameCallback(driveFrame);
         if (wasActive) {
