@@ -9,26 +9,26 @@ enum SettingsSheetRow {
   case choices(label: String, options: [String], selected: String, onChange: (String) -> Void)
   case gridChoices(label: String, options: [String], selected: String, columns: Int,
                    onChange: (String) -> Void)
+  case list(options: [String], selected: String, onChange: (String) -> Void)
   case section(String)
 }
 
 final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDelegate,
                                         UIScrollViewDelegate {
-  private let sheetTitle: String
   private let rows: [SettingsSheetRow]
+  private let drawerRadius: CGFloat = 8
   private let scrim = UIView()
   private let card = UIView()
   private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let tint = UIView()
   private let scroll = UIScrollView()
   private let body = UIStackView()
-  private let closeButton = UIButton(type: .system)
   private var scrollHeight: NSLayoutConstraint?
   private var dismissPan: UIPanGestureRecognizer?
   private var closing = false
 
   init(title: String, rows: [SettingsSheetRow]) {
-    sheetTitle = title
+    _ = title
     self.rows = rows
     super.init(nibName: nil, bundle: nil)
     modalPresentationStyle = .overFullScreen
@@ -53,7 +53,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
       scrim.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
 
-    card.layer.cornerRadius = NativeTheme.cornerRadius
+    card.layer.cornerRadius = drawerRadius
     card.layer.cornerCurve = .continuous
     card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     card.layer.borderWidth = 1
@@ -76,7 +76,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
                                 constant: 16),
     ])
 
-    blur.layer.cornerRadius = NativeTheme.cornerRadius
+    blur.layer.cornerRadius = drawerRadius
     blur.layer.cornerCurve = .continuous
     blur.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     blur.clipsToBounds = true
@@ -89,7 +89,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
       blur.bottomAnchor.constraint(equalTo: card.bottomAnchor),
     ])
     tint.backgroundColor = NativeTheme.sheetGlass
-    tint.layer.cornerRadius = NativeTheme.cornerRadius
+    tint.layer.cornerRadius = drawerRadius
     tint.layer.cornerCurve = .continuous
     tint.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     tint.clipsToBounds = true
@@ -103,19 +103,6 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
       tint.bottomAnchor.constraint(equalTo: card.bottomAnchor),
     ])
 
-    let grab = UIView()
-    grab.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.5)
-    grab.layer.cornerRadius = 2
-    card.addSubview(grab)
-    grab.translatesAutoresizingMaskIntoConstraints = false
-
-    let title = UILabel()
-    title.text = sheetTitle
-    title.font = UIFont.systemFont(ofSize: 16.5, weight: .bold)
-    title.textColor = NativeTheme.foreground
-    card.addSubview(title)
-    title.translatesAutoresizingMaskIntoConstraints = false
-
     scroll.alwaysBounceVertical = true
     scroll.showsVerticalScrollIndicator = false
     scroll.delegate = self
@@ -128,45 +115,21 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
     scroll.addSubview(body)
     body.translatesAutoresizingMaskIntoConstraints = false
 
-    closeButton.setTitle("关闭", for: .normal)
-    closeButton.titleLabel?.font = UIFont.systemFont(ofSize: 12.5, weight: .bold)
-    closeButton.setTitleColor(NativeTheme.foreground, for: .normal)
-    closeButton.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.06)
-    closeButton.layer.cornerRadius = NativeTheme.cornerRadius
-    closeButton.layer.cornerCurve = .continuous
-    closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
-    card.addSubview(closeButton)
-    closeButton.translatesAutoresizingMaskIntoConstraints = false
-
     scrollHeight = scroll.heightAnchor.constraint(equalToConstant: 100)
     NSLayoutConstraint.activate([
-      grab.centerXAnchor.constraint(equalTo: card.centerXAnchor),
-      grab.topAnchor.constraint(equalTo: card.topAnchor, constant: 9),
-      grab.widthAnchor.constraint(equalToConstant: 38),
-      grab.heightAnchor.constraint(equalToConstant: 4),
-
-      title.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 18),
-      title.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18),
-      title.topAnchor.constraint(equalTo: grab.bottomAnchor, constant: 15),
-
       scroll.leadingAnchor.constraint(equalTo: card.leadingAnchor),
       scroll.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-      scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 12),
+      scroll.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
       scrollHeight!,
 
-      body.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 18),
-      body.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -18),
+      body.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 12),
+      body.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -12),
       body.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
       body.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-      body.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -36),
-
-      closeButton.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 18),
-      closeButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18),
-      closeButton.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 12),
-      closeButton.heightAnchor.constraint(equalToConstant: 44),
-      closeButton.bottomAnchor.constraint(equalTo: card.safeAreaLayoutGuide.bottomAnchor,
-                                           constant: -12),
+      body.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -24),
     ])
+    scroll.bottomAnchor.constraint(
+      equalTo: card.safeAreaLayoutGuide.bottomAnchor, constant: -12).isActive = true
 
     for row in rows {
       add(row)
@@ -199,20 +162,20 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    let width = max(1, card.bounds.width - 36)
+    let width = max(1, card.bounds.width - 24)
     let fitting = body.systemLayoutSizeFitting(
       CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
       withHorizontalFittingPriority: .required,
       verticalFittingPriority: .fittingSizeLevel)
-    let maxBody = view.bounds.height * 0.58
+    let maxBody = view.bounds.height * 0.62
     scrollHeight?.constant = min(max(fitting.height, 1), maxBody)
     tint.backgroundColor = NativeTheme.sheetGlass
     card.layer.borderColor = NativeTheme.barBorder.cgColor
     card.layer.shadowPath = UIBezierPath(
       roundedRect: card.bounds,
       byRoundingCorners: [.topLeft, .topRight],
-      cornerRadii: CGSize(width: NativeTheme.cornerRadius,
-                          height: NativeTheme.cornerRadius)).cgPath
+      cornerRadii: CGSize(width: drawerRadius,
+                          height: drawerRadius)).cgPath
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -237,6 +200,8 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
     case .gridChoices(let label, let options, let selected, let columns, let onChange):
       body.addArrangedSubview(
         makeGridChoiceRow(label, options, selected, columns, onChange))
+    case .list(let options, let selected, let onChange):
+      body.addArrangedSubview(makeListRow(options, selected, onChange))
     case .section(let text):
       let label = UILabel()
       label.text = text
@@ -261,7 +226,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
   private func makeActionRow(_ label: String, _ value: String, _ run: @escaping () -> Void) -> UIView {
     let row = makeBaseRow(label: label, detail: nil)
     let valueLabel = UILabel()
-    valueLabel.text = value.isEmpty ? "›" : value + " ›"
+    valueLabel.text = value.isEmpty ? "" : value
     valueLabel.font = NativeTheme.bodyFont(11.5)
     valueLabel.textColor = NativeTheme.navBlue
     row.content.addArrangedSubview(valueLabel)
@@ -377,7 +342,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
         let button = UIButton(type: .custom)
         button.setTitle(option, for: .normal)
         button.titleLabel?.font = UIFont.systemFont(ofSize: 10, weight: .medium)
-        button.layer.cornerRadius = NativeTheme.cornerRadius
+        button.layer.cornerRadius = 6
         button.layer.cornerCurve = .continuous
         button.layer.borderWidth = 1
         button.contentEdgeInsets = UIEdgeInsets(top: 5, left: 9, bottom: 5, right: 9)
@@ -429,83 +394,66 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
   private func makeGridChoiceRow(_ label: String, _ options: [String],
                                  _ selected: String, _ columns: Int,
                                  _ onChange: @escaping (String) -> Void) -> UIView {
-    let columnCount = max(1, columns)
+    _ = columns
+    let holder = UIStackView()
+    holder.axis = .vertical
+    holder.spacing = 6
+    holder.alignment = .fill
+    let title = UILabel()
+    title.text = label
+    title.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
+    title.textColor = NativeTheme.tertiary
+    title.heightAnchor.constraint(equalToConstant: 22).isActive = true
+    holder.addArrangedSubview(title)
+    holder.addArrangedSubview(makeListRow(options, selected, onChange))
     let wrap = UIView()
-    let labelView = UILabel()
-    labelView.text = label
-    labelView.font = NativeTheme.bodyFont(13)
-    labelView.textColor = NativeTheme.foreground
-    wrap.addSubview(labelView)
-
-    let grid = UIStackView()
-    grid.axis = .vertical
-    grid.spacing = 6
-    grid.alignment = .fill
-    wrap.addSubview(grid)
-
-    var buttons: [UIButton] = []
-    var index = 0
-    while index < options.count {
-      let end = min(index + columnCount, options.count)
-      let row = UIStackView()
-      row.axis = .horizontal
-      row.spacing = 6
-      row.distribution = .fillEqually
-      row.alignment = .fill
-      for option in options[index..<end] {
-        let button = UIButton(type: .custom)
-        button.setTitle(option, for: .normal)
-        button.titleLabel?.font = UIFont.systemFont(ofSize: 12.5, weight: .semibold)
-        button.layer.cornerRadius = NativeTheme.cornerRadius
-        button.layer.cornerCurve = .continuous
-        button.layer.borderWidth = 1
-        button.heightAnchor.constraint(equalToConstant: 46).isActive = true
-        button.addAction(UIAction { _ in
-          for (idx, other) in buttons.enumerated() {
-            let active = idx == (options.firstIndex(of: option) ?? 0)
-            other.backgroundColor = active ? NativeTheme.navSoft : .clear
-            other.setTitleColor(active ? NativeTheme.navBlue : NativeTheme.secondary,
-                                for: .normal)
-            other.layer.borderColor = active
-              ? NativeTheme.navBlue.withAlphaComponent(0.4).cgColor
-              : NativeTheme.hairline.cgColor
-          }
-          onChange(option)
-        }, for: .touchUpInside)
-        buttons.append(button)
-        row.addArrangedSubview(button)
-      }
-      if end - index < columnCount {
-        for _ in (end - index)..<columnCount {
-          let spacer = UIView()
-          spacer.isUserInteractionEnabled = false
-          row.addArrangedSubview(spacer)
-        }
-      }
-      grid.addArrangedSubview(row)
-      index = end
-    }
-    for (idx, button) in buttons.enumerated() {
-      let active = options[idx] == selected
-      button.backgroundColor = active ? NativeTheme.navSoft : .clear
-      button.setTitleColor(active ? NativeTheme.navBlue : NativeTheme.secondary,
-                           for: .normal)
-      button.layer.borderColor = active
-        ? NativeTheme.navBlue.withAlphaComponent(0.4).cgColor
-        : NativeTheme.hairline.cgColor
-    }
-
-    [labelView, grid].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
+    wrap.addSubview(holder)
+    holder.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
-      labelView.leadingAnchor.constraint(equalTo: wrap.leadingAnchor),
-      labelView.trailingAnchor.constraint(equalTo: wrap.trailingAnchor),
-      labelView.topAnchor.constraint(equalTo: wrap.topAnchor, constant: 10),
-      grid.leadingAnchor.constraint(equalTo: wrap.leadingAnchor),
-      grid.trailingAnchor.constraint(equalTo: wrap.trailingAnchor),
-      grid.topAnchor.constraint(equalTo: labelView.bottomAnchor, constant: 8),
-      grid.bottomAnchor.constraint(equalTo: wrap.bottomAnchor, constant: -10),
+      holder.leadingAnchor.constraint(equalTo: wrap.leadingAnchor),
+      holder.trailingAnchor.constraint(equalTo: wrap.trailingAnchor),
+      holder.topAnchor.constraint(equalTo: wrap.topAnchor, constant: 10),
+      holder.bottomAnchor.constraint(equalTo: wrap.bottomAnchor, constant: -8),
     ])
     return separator(after: wrap)
+  }
+
+  private func makeListRow(_ options: [String], _ selected: String,
+                           _ onChange: @escaping (String) -> Void) -> UIView {
+    let stack = UIStackView()
+    stack.axis = .vertical
+    stack.spacing = 6
+    stack.alignment = .fill
+    var buttons: [UIButton] = []
+    for option in options {
+      let button = UIButton(type: .custom)
+      button.setTitle(option, for: .normal)
+      button.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+      button.layer.cornerRadius = 6
+      button.layer.cornerCurve = .continuous
+      button.heightAnchor.constraint(equalToConstant: 50).isActive = true
+      button.addAction(UIAction { [weak self] _ in
+        for (index, other) in buttons.enumerated() {
+          let active = options[index] == option
+          other.backgroundColor = active ? NativeTheme.navSoft
+            : NativeTheme.foreground.withAlphaComponent(0.05)
+          other.setTitleColor(active ? NativeTheme.navBlue : NativeTheme.foreground,
+                              for: .normal)
+        }
+        onChange(option)
+        self?.close()
+      }, for: .touchUpInside)
+      buttons.append(button)
+      stack.addArrangedSubview(button)
+    }
+    for (index, button) in buttons.enumerated() {
+      let active = options[index] == selected
+      button.backgroundColor = active ? NativeTheme.navSoft
+        : NativeTheme.foreground.withAlphaComponent(0.05)
+      button.setTitleColor(active ? NativeTheme.navBlue : NativeTheme.foreground,
+                           for: .normal)
+    }
+    return stack
   }
 
   private func makeBaseRow(label: String, detail: String?) -> (view: UIView, content: UIStackView) {
@@ -524,12 +472,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
     title.numberOfLines = 1
     copy.addArrangedSubview(title)
     if let detail = detail, !detail.isEmpty {
-      let sub = UILabel()
-      sub.text = detail
-      sub.font = NativeTheme.bodyFont(10)
-      sub.textColor = NativeTheme.secondary
-      sub.numberOfLines = 1
-      copy.addArrangedSubview(sub)
+      _ = detail
     }
     content.addArrangedSubview(copy)
     let spacer = UIView()
@@ -541,7 +484,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
       content.leadingAnchor.constraint(equalTo: wrap.leadingAnchor),
       content.trailingAnchor.constraint(equalTo: wrap.trailingAnchor),
       content.centerYAnchor.constraint(equalTo: wrap.centerYAnchor),
-      wrap.heightAnchor.constraint(greaterThanOrEqualToConstant: 52),
+      wrap.heightAnchor.constraint(greaterThanOrEqualToConstant: 56),
       content.topAnchor.constraint(greaterThanOrEqualTo: wrap.topAnchor, constant: 8),
       content.bottomAnchor.constraint(lessThanOrEqualTo: wrap.bottomAnchor, constant: -8),
     ])

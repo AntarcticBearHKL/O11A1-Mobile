@@ -391,6 +391,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       let settings = SettingsViewController()
       settings.embedded = true
       let nav = UINavigationController(rootViewController: settings)
+      nav.setNavigationBarHidden(true, animated: false)
       nav.navigationBar.prefersLargeTitles = false
       nav.navigationBar.tintColor = NativeTheme.foreground
       return nav

@@ -2,34 +2,43 @@ import UIKit
 
 final class SettingsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
   var embedded = false
-  private let table = UITableView(frame: .zero, style: .insetGrouped)
-  private let closeButton = UIButton(type: .system)
+
+  private enum Row {
+    case navigation(title: String, value: String?, action: () -> Void)
+    case toggle(title: String, isOn: Bool, action: (Bool) -> Void)
+    case slider(title: String, fraction: Float,
+                format: (Float) -> String, action: (Float) -> Void)
+    case logout
+  }
+
+  private struct Section {
+    let title: String?
+    let rows: [Row]
+  }
+
+  private let table = UITableView(frame: .zero, style: .plain)
   private var account = AccountInfo()
-  private var dismissHapticSent = false
   private let themes = AppTheme.allCases
   private let qualities: [(String, Int)] = [
     ("4K", 120), ("1080P60", 116), ("1080P+", 112), ("1080P", 80),
     ("720P60", 74), ("720P", 64), ("480P", 32), ("360P", 16),
   ]
   private let feedLayouts = ["单列大卡", "双列瀑布"]
+  private var sections: [Section] = []
 
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = NativeTheme.background
-    navigationItem.title = "设置"
-    if !embedded {
-      navigationItem.rightBarButtonItem = UIBarButtonItem(
-        image: UIImage(systemName: "xmark"),
-        style: .plain,
-        target: self,
-        action: #selector(close)
-      )
-    }
+    navigationItem.title = nil
+    navigationController?.setNavigationBarHidden(true, animated: false)
 
     table.backgroundColor = .clear
+    table.separatorStyle = .none
     table.dataSource = self
     table.delegate = self
-    table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+    table.register(SettingsRowCell.self, forCellReuseIdentifier: SettingsRowCell.reuseID)
+    table.contentInsetAdjustmentBehavior = .automatic
+    table.estimatedRowHeight = 56
     if embedded {
       table.contentInset.bottom = 120
     }
@@ -41,334 +50,259 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
       table.topAnchor.constraint(equalTo: view.topAnchor),
       table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(frictionlessChanged),
-      name: FrictionlessSettings.changed, object: nil)
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(externalSettingsChanged),
-      name: FeedPreviewSettings.changed, object: nil)
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(externalSettingsChanged),
-      name: HomeFeedLayout.changed, object: nil)
+
+    rebuildSections()
     BiliAPI.shared.account { [weak self] info in
       self?.account = info
-      self?.table.reloadData()
-    }
-  }
-
-  deinit {
-    NotificationCenter.default.removeObserver(self)
-  }
-
-  @objc private func frictionlessChanged() {
-    DispatchQueue.main.async { [weak self] in
-      self?.table.reloadData()
-    }
-  }
-
-  @objc private func externalSettingsChanged() {
-    DispatchQueue.main.async { [weak self] in
-      self?.table.reloadData()
-    }
-  }
-
-  @objc private func close() {
-    if !dismissHapticSent {
-      dismissHapticSent = true
-      UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-    }
-    dismiss(animated: true)
-  }
-
-  override func viewWillDisappear(_ animated: Bool) {
-    super.viewWillDisappear(animated)
-    if !dismissHapticSent,
-       isBeingDismissed || navigationController?.isBeingDismissed == true {
-      dismissHapticSent = true
-      UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+      self?.rebuildSections()
     }
   }
 
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
-    dismissHapticSent = false
+    navigationController?.setNavigationBarHidden(true, animated: false)
+    rebuildSections()
   }
 
-  @objc private func frictionlessSwitchChanged(_ sender: UISwitch) {
-    FrictionlessSettings.enabled = sender.isOn
+  // MARK: - Sections
+
+  private func rebuildSections() {
+    let appearance: [Row] = [
+      .navigation(title: "色彩主题", value: ThemeManager.shared.theme.title) {
+        [weak self] in self?.showThemeDrawer()
+      },
+      .toggle(title: "侧躺模式", isOn: SideLyingMode.enabled) { value in
+        SideLyingMode.enabled = value
+      },
+      .toggle(title: "无摩擦模式", isOn: FrictionlessSettings.enabled) { value in
+        FrictionlessSettings.enabled = value
+      },
+      .slider(
+        title: "滚动速度",
+        fraction: Self.speedFraction(FrictionlessSettings.speedMultiplier),
+        format: { fraction in
+          String(format: "%.1f×", Self.speedValue(fraction))
+        },
+        action: { fraction in
+          FrictionlessSettings.speedMultiplier = CGFloat(Self.speedValue(fraction))
+        }),
+    ]
+    let playback: [Row] = [
+      .navigation(title: "播放",
+                  value: PlaybackSettings.qualityName(ThemeManager.shared.quality)) {
+        [weak self] in self?.showPlaybackDrawer()
+      },
+      .navigation(title: "循环模式", value: PlaybackLoopMode.stored.title) {
+        [weak self] in self?.showLoopDrawer()
+      },
+    ]
+    let playlist: [Row] = [
+      .navigation(title: "首页布局",
+                  value: HomeFeedLayout.isGrid ? feedLayouts[1] : feedLayouts[0]) {
+        [weak self] in self?.showLayoutDrawer()
+      },
+      .toggle(title: "自动播放预览", isOn: FeedPreviewSettings.enabled) { value in
+        FeedPreviewSettings.enabled = value
+      },
+    ]
+    let danmaku: [Row] = [
+      .toggle(title: "弹幕显示", isOn: storedBool("danmaku_enabled", true)) { value in
+        UserDefaults.standard.set(value, forKey: "danmaku_enabled")
+      },
+      .slider(
+        title: "不透明度",
+        fraction: storedFloat("danmaku_opacity", 88) / 100,
+        format: { "\(Int(($0 * 100).rounded()))%" },
+        action: { value in
+          UserDefaults.standard.set(value * 100, forKey: "danmaku_opacity")
+        }),
+      .slider(
+        title: "字号",
+        fraction: (storedFloat("danmaku_size", 100) - 50) / 100,
+        format: { "\(Int((50 + $0 * 100).rounded()))%" },
+        action: { value in
+          UserDefaults.standard.set(50 + value * 100, forKey: "danmaku_size")
+        }),
+      .slider(
+        title: "速度",
+        fraction: (storedFloat("danmaku_speed", 100) - 50) / 150,
+        format: { String(format: "%.1f×", (50 + $0 * 150) / 100) },
+        action: { value in
+          UserDefaults.standard.set(50 + value * 150, forKey: "danmaku_speed")
+        }),
+      .slider(
+        title: "显示区域",
+        fraction: (DanmakuSettings.areaPercent() - DanmakuSettings.areaMinimum)
+          / (DanmakuSettings.areaMaximum - DanmakuSettings.areaMinimum),
+        format: {
+          "\(Int((DanmakuSettings.areaMinimum
+            + $0 * (DanmakuSettings.areaMaximum - DanmakuSettings.areaMinimum)).rounded()))%"
+        },
+        action: { value in
+          DanmakuSettings.setAreaPercent(
+            DanmakuSettings.areaMinimum
+              + value * (DanmakuSettings.areaMaximum - DanmakuSettings.areaMinimum))
+        }),
+      .toggle(title: "分布密度", isOn: storedBool("danmaku_density", true)) { value in
+        UserDefaults.standard.set(value, forKey: "danmaku_density")
+      },
+    ]
+    sections = [
+      Section(title: "外观", rows: appearance),
+      Section(title: "播放", rows: playback),
+      Section(title: "播放列表", rows: playlist),
+      Section(title: "弹幕", rows: danmaku),
+      Section(title: nil, rows: [.logout]),
+    ]
+    table.reloadData()
   }
 
-  func numberOfSections(in tableView: UITableView) -> Int { return 6 }
+  // MARK: - Table
+
+  func numberOfSections(in tableView: UITableView) -> Int {
+    return sections.count
+  }
 
   func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-    switch section {
-    case 0: return themes.count + 2
-    case 1: return qualities.count + 1
-    case 2: return 2
-    case 3: return 1
-    case 4: return 1
-    case 5: return account.loggedIn ? 2 : 1
-    default: return 0
-    }
+    return sections[section].rows.count
   }
 
-  func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-    switch section {
-    case 0: return "外观"
-    case 1: return "播放"
-    case 2: return "播放列表"
-    case 3: return "弹幕"
-    case 4: return "侧躺模式"
-    case 5: return "账号"
-    default: return nil
-    }
+  func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+    guard let title = sections[section].title else { return nil }
+    let holder = UIView()
+    let label = UILabel()
+    label.text = title
+    label.font = UIFont.systemFont(ofSize: 11, weight: .bold)
+    label.textColor = NativeTheme.tertiary
+    holder.addSubview(label)
+    label.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      label.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 12),
+      label.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -6),
+    ])
+    return holder
+  }
+
+  func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+    return sections[section].title == nil ? 0.01 : 30
+  }
+
+  func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat {
+    return 0.01
   }
 
   func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-    if indexPath.section == 0, indexPath.row == themes.count {
-      let switchCell = tableView.dequeueReusableCell(withIdentifier: "switchCell")
-        ?? UITableViewCell(style: .default, reuseIdentifier: "switchCell")
-      switchCell.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.04)
-      switchCell.textLabel?.textColor = NativeTheme.foreground
-      switchCell.textLabel?.text = "无摩擦模式"
-      switchCell.selectionStyle = .none
-      let toggle = UISwitch()
-      toggle.isOn = FrictionlessSettings.enabled
-      toggle.onTintColor = NativeTheme.navBlue
-      toggle.addTarget(self, action: #selector(frictionlessSwitchChanged(_:)),
-                       for: .valueChanged)
-      switchCell.accessoryView = toggle
-      return switchCell
-    }
-    if indexPath.section == 0, indexPath.row == themes.count + 1 {
-      let speedCell = tableView.dequeueReusableCell(withIdentifier: "speedCell")
-        ?? UITableViewCell(style: .value1, reuseIdentifier: "speedCell")
-      speedCell.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.04)
-      speedCell.textLabel?.textColor = NativeTheme.foreground
-      speedCell.textLabel?.text = "自动滚动速度"
-      speedCell.detailTextLabel?.textColor = NativeTheme.secondary
-      speedCell.detailTextLabel?.text = String(
-        format: "%.1f×", FrictionlessSettings.speedMultiplier)
-      speedCell.accessoryType = .disclosureIndicator
-      speedCell.tintColor = NativeTheme.accent
-      speedCell.selectionStyle = .default
-      return speedCell
-    }
-    if indexPath.section == 4, indexPath.row == 0 {
-      let switchCell = tableView.dequeueReusableCell(withIdentifier: "sideLyingSwitchCell")
-        ?? UITableViewCell(style: .subtitle, reuseIdentifier: "sideLyingSwitchCell")
-      switchCell.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.04)
-      switchCell.textLabel?.textColor = NativeTheme.foreground
-      switchCell.detailTextLabel?.textColor = NativeTheme.secondary
-      switchCell.textLabel?.text = "反转横竖屏判定"
-      switchCell.detailTextLabel?.text = "横屏手机按竖屏显示，竖屏手机按横屏显示"
-      switchCell.selectionStyle = .none
-      let toggle = UISwitch()
-      toggle.isOn = SideLyingMode.enabled
-      toggle.onTintColor = NativeTheme.navBlue
-      toggle.addTarget(self, action: #selector(sideLyingSwitchChanged(_:)),
-                       for: .valueChanged)
-      switchCell.accessoryView = toggle
-      return switchCell
-    }
-    if indexPath.section == 2, indexPath.row == 1 {
-      let switchCell = tableView.dequeueReusableCell(withIdentifier: "previewSwitchCell")
-        ?? UITableViewCell(style: .subtitle, reuseIdentifier: "previewSwitchCell")
-      switchCell.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.04)
-      switchCell.textLabel?.textColor = NativeTheme.foreground
-      switchCell.detailTextLabel?.textColor = NativeTheme.secondary
-      switchCell.textLabel?.text = "自动播放预览"
-      switchCell.detailTextLabel?.text = "单列信息流自动播放"
-      switchCell.selectionStyle = .none
-      let toggle = UISwitch()
-      toggle.isOn = FeedPreviewSettings.enabled
-      toggle.onTintColor = NativeTheme.navBlue
-      toggle.addTarget(self, action: #selector(previewSwitchChanged(_:)),
-                       for: .valueChanged)
-      switchCell.accessoryView = toggle
-      return switchCell
-    }
-    let needsDetail = (indexPath.section == 1 && indexPath.row == qualities.count)
-      || (indexPath.section == 2 && indexPath.row == 0)
-      || (indexPath.section == 3 && indexPath.row == 0)
-    let cell: UITableViewCell
-    if needsDetail {
-      cell = tableView.dequeueReusableCell(withIdentifier: "detailCell")
-        ?? UITableViewCell(style: .value1, reuseIdentifier: "detailCell")
-    } else {
-      cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-    }
-    cell.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.04)
-    cell.textLabel?.textColor = NativeTheme.foreground
-    cell.textLabel?.text = nil
-    cell.detailTextLabel?.text = nil
-    cell.detailTextLabel?.textColor = NativeTheme.secondary
-    cell.accessoryType = .none
-    cell.accessoryView = nil
-    cell.selectionStyle = .default
-    switch indexPath.section {
-    case 0:
-      let theme = themes[indexPath.row]
-      cell.textLabel?.text = theme.title
-      cell.accessoryType = ThemeManager.shared.theme == theme ? .checkmark : .none
-      cell.tintColor = NativeTheme.accent
-    case 1:
-      if indexPath.row < qualities.count {
-        let quality = qualities[indexPath.row]
-        cell.textLabel?.text = quality.0
-        cell.accessoryType = ThemeManager.shared.quality == quality.1 ? .checkmark : .none
-        cell.tintColor = NativeTheme.accent
-      } else {
-        cell.textLabel?.text = "循环模式"
-        cell.detailTextLabel?.text = PlaybackLoopMode.stored.title
-        cell.accessoryType = .disclosureIndicator
-        cell.tintColor = NativeTheme.accent
+    let cell = tableView.dequeueReusableCell(
+      withIdentifier: SettingsRowCell.reuseID, for: indexPath) as! SettingsRowCell
+    switch sections[indexPath.section].rows[indexPath.row] {
+    case .navigation(let title, let value, _):
+      cell.configureNavigation(title: title, value: value)
+    case .toggle(let title, let isOn, let action):
+      cell.configureToggle(title: title, isOn: isOn, action: action)
+    case .slider(let title, let fraction, let format, let action):
+      cell.configureSlider(title: title, fraction: fraction,
+                           format: format, action: action)
+    case .logout:
+      cell.configureLogout(title: "退出登录") { [weak self] in
+        self?.logoutTapped()
       }
-    case 2:
-      cell.textLabel?.text = "首页布局"
-      cell.detailTextLabel?.text = HomeFeedLayout.isGrid
-        ? feedLayouts[1] : feedLayouts[0]
-      cell.accessoryType = .disclosureIndicator
-      cell.tintColor = NativeTheme.accent
-    case 3:
-      cell.textLabel?.text = "弹幕设置"
-      cell.detailTextLabel?.text = "显示 · 字号 · 速度 · 区域"
-      cell.accessoryType = .disclosureIndicator
-      cell.tintColor = NativeTheme.accent
-    case 5:
-      if account.loggedIn {
-        if indexPath.row == 0 {
-          cell.textLabel?.text = account.name.isEmpty ? "已登录" : account.name
-        } else {
-          cell.textLabel?.text = "退出登录"
-          cell.textLabel?.textColor = NativeTheme.accent
-        }
-      } else {
-        cell.textLabel?.text = "扫码登录"
-        cell.textLabel?.textColor = NativeTheme.accent
-      }
-    default:
-      break
     }
     return cell
   }
 
   func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-    tableView.deselectRow(at: indexPath, animated: true)
-    switch indexPath.section {
-    case 0:
-      if indexPath.row < themes.count {
-        ThemeManager.shared.theme = themes[indexPath.row]
-        table.reloadData()
-      } else if indexPath.row == themes.count + 1 {
-        showFrictionlessSpeed()
-      }
-    case 1:
-      if indexPath.row < qualities.count {
-        let quality = qualities[indexPath.row]
-        ThemeManager.shared.quality = quality.1
-        UserDefaults.standard.set(quality.0, forKey: "o11a1.defaultQuality")
-        table.reloadData()
-      } else {
-        showLoopSettings()
-      }
-    case 2:
-      if indexPath.row == 0 {
-        showLayoutSettings()
-      }
-    case 3:
-      showDanmakuSettings()
-    case 5:
-      if account.loggedIn && indexPath.row == 1 {
-        BiliAPI.shared.logout()
-        account = AccountInfo()
-        table.reloadData()
-      } else if !account.loggedIn {
-        showLogin()
-      }
+    tableView.deselectRow(at: indexPath, animated: false)
+    switch sections[indexPath.section].rows[indexPath.row] {
+    case .navigation(_, _, let action):
+      action()
+    case .logout:
+      logoutTapped()
     default:
       break
     }
   }
 
-  @objc private func previewSwitchChanged(_ sender: UISwitch) {
-    FeedPreviewSettings.enabled = sender.isOn
+  // MARK: - Drawers
+
+  private func presentDrawer(_ rows: [SettingsSheetRow]) {
+    present(SettingsSheetViewController(title: "", rows: rows), animated: false)
   }
 
-  @objc private func sideLyingSwitchChanged(_ sender: UISwitch) {
-    SideLyingMode.enabled = sender.isOn
+  private func showThemeDrawer() {
+    presentDrawer([
+      .list(options: themes.map { $0.title },
+            selected: ThemeManager.shared.theme.title) { [weak self] value in
+        guard let theme = AppTheme.allCases.first(where: { $0.title == value }) else {
+          return
+        }
+        ThemeManager.shared.theme = theme
+        self?.rebuildSections()
+      },
+    ])
   }
 
-  private func showLoopSettings() {
-    let sheet = SettingsSheetViewController(
-      title: "循环模式",
-      rows: [
-        .gridChoices(
-          label: "循环模式",
-          options: PlaybackSettings.loopOptions,
-          selected: PlaybackLoopMode.stored.title,
-          columns: 3) { [weak self] value in
-            PlaybackLoopMode.from(title: value).store()
-            self?.table.reloadData()
-          },
-      ])
-    present(sheet, animated: false)
+  private func showPlaybackDrawer() {
+    presentDrawer([
+      .list(options: qualities.map { $0.0 },
+            selected: PlaybackSettings.qualityName(ThemeManager.shared.quality)) {
+        [weak self] value in
+        guard let entry = self?.qualities.first(where: { $0.0 == value }) else {
+          return
+        }
+        ThemeManager.shared.quality = entry.1
+        UserDefaults.standard.set(entry.0, forKey: "o11a1.defaultQuality")
+        self?.rebuildSections()
+      },
+    ])
   }
 
-  private func showLayoutSettings() {
-    let sheet = SettingsSheetViewController(
-      title: "播放列表",
-      rows: [
-        .gridChoices(
-          label: "首页布局",
-          options: feedLayouts,
-          selected: HomeFeedLayout.isGrid ? feedLayouts[1] : feedLayouts[0],
-          columns: 2) { [weak self] value in
-            HomeFeedLayout.isGrid = value == "双列瀑布"
-            NotificationCenter.default.post(name: HomeFeedLayout.changed, object: nil)
-            self?.table.reloadData()
-          },
-      ])
-    present(sheet, animated: false)
+  private func showLoopDrawer() {
+    presentDrawer([
+      .list(options: PlaybackSettings.loopOptions,
+            selected: PlaybackLoopMode.stored.title) { [weak self] value in
+        PlaybackLoopMode.from(title: value).store()
+        self?.rebuildSections()
+      },
+    ])
   }
 
-  private func showDanmakuSettings() {
-    let defaults = UserDefaults.standard
-    let rows: [SettingsSheetRow] = [
-      .toggle(label: "弹幕显示", detail: nil,
-              isOn: storedBool("danmaku_enabled", true)) { value in
-        defaults.set(value, forKey: "danmaku_enabled")
+  private func showLayoutDrawer() {
+    presentDrawer([
+      .list(options: feedLayouts,
+            selected: HomeFeedLayout.isGrid ? feedLayouts[1] : feedLayouts[0]) {
+        [weak self] value in
+        HomeFeedLayout.isGrid = value == "双列瀑布"
+        NotificationCenter.default.post(name: HomeFeedLayout.changed, object: nil)
+        self?.rebuildSections()
       },
-      .slider(label: "不透明度", min: 0, max: 100,
-              value: storedFloat("danmaku_opacity", 88),
-              unit: "%", step: 1, format: nil) { value in
-        defaults.set(value, forKey: "danmaku_opacity")
-      },
-      .slider(label: "字号", min: 50, max: 150,
-              value: storedFloat("danmaku_size", 100),
-              unit: "%", step: 1, format: nil) { value in
-        defaults.set(value, forKey: "danmaku_size")
-      },
-      .slider(label: "速度", min: 50, max: 200,
-              value: storedFloat("danmaku_speed", 100),
-              unit: "", step: 1,
-              format: { String(format: "%.1f×", Double($0) / 100.0) }) { value in
-        defaults.set(value, forKey: "danmaku_speed")
-      },
-      .slider(label: "显示区域", min: DanmakuSettings.areaMinimum,
-              max: DanmakuSettings.areaMaximum,
-              value: DanmakuSettings.areaPercent(),
-              unit: "%", step: DanmakuSettings.areaStep,
-              format: nil) { value in
-        DanmakuSettings.setAreaPercent(value)
-      },
-      .toggle(label: "分布密度", detail: nil,
-              isOn: storedBool("danmaku_density", true)) { value in
-        defaults.set(value, forKey: "danmaku_density")
-      },
-    ]
-    present(SettingsSheetViewController(title: "弹幕", rows: rows), animated: false)
+    ])
   }
+
+  // MARK: - Account
+
+  private func logoutTapped() {
+    if account.loggedIn {
+      BiliAPI.shared.logout()
+      account = AccountInfo()
+      rebuildSections()
+    } else {
+      let login = LoginViewController()
+      login.modalPresentationStyle = .formSheet
+      login.onLogin = { [weak self] in
+        self?.loadAccount()
+      }
+      present(login, animated: true)
+    }
+  }
+
+  private func loadAccount() {
+    BiliAPI.shared.account { [weak self] info in
+      self?.account = info
+      self?.rebuildSections()
+    }
+  }
+
+  // MARK: - Values
 
   private func storedFloat(_ key: String, _ fallback: Float) -> Float {
     let defaults = UserDefaults.standard
@@ -382,38 +316,210 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     return defaults.bool(forKey: key)
   }
 
-  private func showLogin() {
-    let login = LoginViewController()
-    login.modalPresentationStyle = .formSheet
-    login.onLogin = { [weak self] in
-      self?.loadAccount()
+  /// 0.5x is the left end, 1x is exactly the middle, 3x is the right end.
+  private static func speedFraction(_ speed: CGFloat) -> Float {
+    let value = max(FrictionlessSettings.speedMin,
+                    min(FrictionlessSettings.speedMax, speed))
+    if value <= 1 {
+      return Float((value - FrictionlessSettings.speedMin)
+        / (1 - FrictionlessSettings.speedMin) * 0.5)
     }
-    present(login, animated: true)
+    return Float(0.5 + (value - 1)
+      / (FrictionlessSettings.speedMax - 1) * 0.5)
   }
 
-  private func showFrictionlessSpeed() {
-    let sheet = SettingsSheetViewController(
-      title: "自动滚动速度",
-      rows: [
-        .value(label: "1× 基准", value: "150 点/秒"),
-        .slider(
-          label: "速度",
-          min: Float(FrictionlessSettings.speedMin),
-          max: Float(FrictionlessSettings.speedMax),
-          value: Float(FrictionlessSettings.speedMultiplier),
-          unit: "×",
-          step: 0.1,
-          format: { String(format: "%.1f×", $0) }) { value in
-          FrictionlessSettings.speedMultiplier = CGFloat(value)
-        },
-      ])
-    present(sheet, animated: false)
+  private static func speedValue(_ fraction: Float) -> CGFloat {
+    let value = max(0, min(1, CGFloat(fraction)))
+    if value <= 0.5 {
+      return FrictionlessSettings.speedMin
+        + value / 0.5 * (1 - FrictionlessSettings.speedMin)
+    }
+    return 1 + (value - 0.5) / 0.5
+      * (FrictionlessSettings.speedMax - 1)
+  }
+}
+
+private final class SettingsRowCell: UITableViewCell {
+  static let reuseID = "SettingsRowCell"
+
+  private let pill = UIView()
+  private let body = UIStackView()
+  private let titleRow = UIStackView()
+  private let titleLabel = UILabel()
+  private let valueLabel = UILabel()
+  private let chevron = UIImageView()
+  private let toggle = UISwitch()
+  private let slider = UISlider()
+  private let logoutButton = UIButton(type: .custom)
+  private var sliderHandler: ((Float) -> Void)?
+  private var sliderFormat: ((Float) -> String)?
+  private var toggleHandler: ((Bool) -> Void)?
+  private var logoutHandler: (() -> Void)?
+
+  override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+    super.init(style: style, reuseIdentifier: reuseIdentifier)
+    backgroundColor = .clear
+    contentView.backgroundColor = .clear
+    selectionStyle = .none
+
+    pill.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.04)
+    pill.layer.cornerRadius = 6
+    pill.layer.cornerCurve = .continuous
+    pill.translatesAutoresizingMaskIntoConstraints = false
+    contentView.addSubview(pill)
+
+    body.axis = .vertical
+    body.alignment = .fill
+    body.spacing = 6
+    body.isLayoutMarginsRelativeArrangement = true
+    body.layoutMargins = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+    body.translatesAutoresizingMaskIntoConstraints = false
+    pill.addSubview(body)
+
+    titleLabel.font = UIFont.systemFont(ofSize: 14.5, weight: .medium)
+    titleLabel.textColor = NativeTheme.foreground
+    titleLabel.numberOfLines = 1
+    titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    valueLabel.font = UIFont.systemFont(ofSize: 12, weight: .regular)
+    valueLabel.textColor = NativeTheme.secondary
+    valueLabel.textAlignment = .right
+    valueLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+    chevron.image = UIImage(systemName: "chevron.right",
+                            withConfiguration: UIImage.SymbolConfiguration(
+                              pointSize: 11, weight: .semibold))
+    chevron.tintColor = NativeTheme.tertiary
+
+    toggle.onTintColor = NativeTheme.navBlue
+    toggle.transform = CGAffineTransform(scaleX: 0.86, y: 0.86)
+    toggle.addTarget(self, action: #selector(toggleChanged), for: .valueChanged)
+
+    let spacer = UIView()
+    spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    titleRow.axis = .horizontal
+    titleRow.alignment = .center
+    titleRow.spacing = 8
+    [titleLabel, spacer, valueLabel, chevron, toggle].forEach {
+      titleRow.addArrangedSubview($0)
+    }
+    body.addArrangedSubview(titleRow)
+
+    slider.minimumTrackTintColor = NativeTheme.navBlue
+    slider.maximumTrackTintColor = NativeTheme.foreground.withAlphaComponent(0.12)
+    slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
+    body.addArrangedSubview(slider)
+
+    logoutButton.backgroundColor = .clear
+    logoutButton.layer.cornerRadius = 6
+    logoutButton.layer.cornerCurve = .continuous
+    logoutButton.layer.borderWidth = 1.2
+    logoutButton.layer.borderColor = UIColor.systemRed.withAlphaComponent(0.8).cgColor
+    logoutButton.setTitleColor(.systemRed, for: .normal)
+    logoutButton.titleLabel?.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+    logoutButton.translatesAutoresizingMaskIntoConstraints = false
+    logoutButton.addTarget(self, action: #selector(logoutTapped), for: .touchUpInside)
+    contentView.addSubview(logoutButton)
+
+    NSLayoutConstraint.activate([
+      pill.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 4),
+      pill.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -4),
+      pill.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 2),
+      pill.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -2),
+      pill.heightAnchor.constraint(greaterThanOrEqualToConstant: 52),
+
+      body.leadingAnchor.constraint(equalTo: pill.leadingAnchor),
+      body.trailingAnchor.constraint(equalTo: pill.trailingAnchor),
+      body.topAnchor.constraint(equalTo: pill.topAnchor),
+      body.bottomAnchor.constraint(equalTo: pill.bottomAnchor),
+      titleRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 31),
+      slider.heightAnchor.constraint(equalToConstant: 30),
+
+      logoutButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 4),
+      logoutButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -4),
+      logoutButton.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
+      logoutButton.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6),
+      logoutButton.heightAnchor.constraint(equalToConstant: 54),
+    ])
+    reset()
   }
 
-  private func loadAccount() {
-    BiliAPI.shared.account { [weak self] info in
-      self?.account = info
-      self?.table.reloadData()
-    }
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func prepareForReuse() {
+    super.prepareForReuse()
+    reset()
+  }
+
+  private func reset() {
+    sliderHandler = nil
+    sliderFormat = nil
+    toggleHandler = nil
+    logoutHandler = nil
+    pill.isHidden = false
+    body.isHidden = false
+    titleRow.isHidden = false
+    titleLabel.isHidden = false
+    valueLabel.isHidden = true
+    chevron.isHidden = true
+    toggle.isHidden = true
+    slider.isHidden = true
+    logoutButton.isHidden = true
+  }
+
+  func configureNavigation(title: String, value: String?) {
+    reset()
+    titleLabel.text = title
+    valueLabel.text = value ?? ""
+    valueLabel.isHidden = false
+    chevron.isHidden = false
+  }
+
+  func configureToggle(title: String, isOn: Bool, action: @escaping (Bool) -> Void) {
+    reset()
+    titleLabel.text = title
+    toggle.isHidden = false
+    toggle.isOn = isOn
+    toggleHandler = action
+  }
+
+  func configureSlider(title: String, fraction: Float,
+                       format: @escaping (Float) -> String,
+                       action: @escaping (Float) -> Void) {
+    reset()
+    titleLabel.text = title
+    valueLabel.isHidden = false
+    slider.isHidden = false
+    slider.minimumValue = 0
+    slider.maximumValue = 1
+    slider.value = max(0, min(1, fraction))
+    sliderFormat = format
+    sliderHandler = action
+    valueLabel.text = format(fraction)
+  }
+
+  func configureLogout(title: String, action: @escaping () -> Void) {
+    reset()
+    pill.isHidden = true
+    body.isHidden = true
+    logoutButton.isHidden = false
+    logoutButton.setTitle(title, for: .normal)
+    logoutHandler = action
+  }
+
+  @objc private func toggleChanged() {
+    toggleHandler?(toggle.isOn)
+  }
+
+  @objc private func sliderChanged() {
+    valueLabel.text = sliderFormat?(slider.value) ?? ""
+    sliderHandler?(slider.value)
+  }
+
+  @objc private func logoutTapped() {
+    logoutHandler?()
   }
 }

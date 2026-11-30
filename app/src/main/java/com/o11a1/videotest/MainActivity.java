@@ -17,7 +17,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.Toast;
 
-public final class MainActivity extends Activity implements FeedView.Host, MyView.Host {
+public final class MainActivity extends Activity
+        implements FeedView.Host, MyView.Host, SettingsHomeView.Host {
     private CookieStore cookies;
     private BiliApi api;
     private BiliExtras extras;
@@ -177,11 +178,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     private View fourthView() {
         if (fourthView == null) {
-            if ("settings".equals(fourthId)) {
-                fourthView = new SettingsHomeView(this, this::showSettings);
-            } else {
-                fourthView = new SettingsHomeView(this, this::showSettings);
-            }
+            fourthView = new SettingsHomeView(this, this);
         }
         return fourthView;
     }
@@ -278,7 +275,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                     openHomeModule("settings", "设置",
                         android.R.drawable.ic_menu_manage,
                         new SettingsHomeView(MainActivity.this,
-                            MainActivity.this::showSettings));
+                            MainActivity.this));
                 }
 
                 @Override public void onSidebarSearch() {
@@ -456,73 +453,41 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     private void showSettings() {
-        String theme = NativeTheme.themeMode(this);
-        boolean loggedIn = cookies.loggedIn();
-        boolean frictionless = FrictionlessSettings.enabled(this);
-        boolean grid = NativeTheme.prefs(this).getBoolean("home_grid", false);
-        String[] items = {
-            "外观：" + ("dark".equals(theme) ? "深色" : "light".equals(theme) ? "浅色" : "跟随系统"),
-            "默认清晰度：" + qualityLabel(NativeTheme.quality(this)),
-            "首页布局：" + (grid ? "双列" : "单列"),
-            "流畅滚动：" + (frictionless ? "开" : "关"),
-            "流畅滚动速度：" + speedLabel(FrictionlessSettings.multiplier(this)),
-            "自动播放预览：" + (NativeTheme.prefs(this).getBoolean("feed_preview", true)
-                ? "开" : "关"),
-            "弹幕设置",
-            "侧躺模式：" + (NativeTheme.prefs(this).getBoolean("side_lying", false)
-                ? "开" : "关"),
-            loggedIn ? "退出登录" : "扫码登录"
-        };
-        new AlertDialog.Builder(this)
-            .setTitle("设置")
-            .setItems(items, (dialog, which) -> new android.os.Handler(
-                android.os.Looper.getMainLooper()).postDelayed(() -> {
-                    if (which == 0) chooseTheme();
-                    else if (which == 1) chooseQuality();
-                    else if (which == 2) {
-                        boolean next = !NativeTheme.prefs(this)
-                            .getBoolean("home_grid", false);
-                        NativeTheme.prefs(this).edit().putBoolean("home_grid", next).apply();
-                        if (feed != null) feed.setGrid(next);
-                        Toast.makeText(this, next ? "已切换为双列" : "已切换为单列",
-                            Toast.LENGTH_SHORT).show();
-                    } else if (which == 3) {
-                        boolean next = !FrictionlessSettings.enabled(this);
-                        FrictionlessSettings.setEnabled(this, next);
-                        Toast.makeText(this, next ? "流畅滚动已开启" : "流畅滚动已关闭",
-                            Toast.LENGTH_SHORT).show();
-                    } else if (which == 4) {
-                        chooseFrictionlessSpeed();
-                    } else if (which == 5) {
-                        boolean next = !NativeTheme.prefs(this)
-                            .getBoolean("feed_preview", true);
-                        NativeTheme.prefs(this).edit()
-                            .putBoolean("feed_preview", next).apply();
-                        if (feed != null) feed.setPreviewEnabled(next);
-                        Toast.makeText(this, next ? "自动播放预览已开启" : "自动播放预览已关闭",
-                            Toast.LENGTH_SHORT).show();
-                    } else if (which == 6) {
-                        showDanmakuSettings();
-                    } else if (which == 7) {
-                        boolean next = !NativeTheme.prefs(this)
-                            .getBoolean("side_lying", false);
-                        NativeTheme.prefs(this).edit()
-                            .putBoolean("side_lying", next).apply();
-                        Toast.makeText(this, next ? "侧躺模式已开启" : "侧躺模式已关闭",
-                            Toast.LENGTH_SHORT).show();
-                    } else if (which == 8) {
-                        if (loggedIn) {
-                            cookies.clear();
-                            FollowStore.clear();
-                            Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
-                        } else {
-                            showLogin();
-                        }
-                    }
-                }, 150))
-            .setOnDismissListener(d -> root.performHapticFeedback(
-                android.view.HapticFeedbackConstants.VIRTUAL_KEY))
-            .show();
+        closeMyView();
+        if (!"settings".equals(fourthId) || !(fourthView instanceof SettingsHomeView)) {
+            openHomeModule("settings", "设置",
+                android.R.drawable.ic_menu_manage,
+                new SettingsHomeView(this, this));
+        } else {
+            showTab(3);
+        }
+    }
+
+    @Override public boolean settingsLoggedIn() {
+        return cookies.loggedIn();
+    }
+
+    @Override public void settingsLogin() {
+        showLogin();
+    }
+
+    @Override public void settingsLogout() {
+        cookies.clear();
+        FollowStore.clear();
+        Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
+        if (myView != null) myView.reload();
+    }
+
+    @Override public void settingsGridChanged(boolean grid) {
+        if (feed != null) feed.setGrid(grid);
+    }
+
+    @Override public void settingsPreviewChanged(boolean enabled) {
+        if (feed != null) feed.setPreviewEnabled(enabled);
+    }
+
+    @Override public void settingsThemeChanged() {
+        recreate();
     }
 
     private static String speedLabel(float value) {
