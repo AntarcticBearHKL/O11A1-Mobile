@@ -62,6 +62,17 @@ final class FeedViewController: UIViewController,
   /// Touching a moving feed must only stop the motion. This marks the touch
   /// that halted a fling/cruise so its card tap cannot open a video.
   private var suppressCardTapForTouch = false
+  private var edgeSwipeSuppressUntil: CFTimeInterval = 0
+
+  /// Called by the host as soon as a horizontal edge swipe is recognised.
+  /// The tap recognisers underneath must not open a card for the same touch.
+  func suppressCardTapForEdgeSwipe() {
+    edgeSwipeSuppressUntil = CACurrentMediaTime() + 0.6
+  }
+
+  private var isEdgeSwipeSuppressed: Bool {
+    CACurrentMediaTime() < edgeSwipeSuppressUntil
+  }
 
   private struct FeedAnchor {
     let key: String
@@ -724,6 +735,7 @@ final class FeedViewController: UIViewController,
     cell.onAvatar = { [weak self] in
       guard let self = self,
             !self.suppressCardTapForTouch,
+            !self.isEdgeSwipeSuppressed,
             !self.isFeedScrolling() else { return }
       self.suspendPreviewForProfile()
       self.onProfile?(item.mid)
@@ -763,7 +775,8 @@ final class FeedViewController: UIViewController,
   }
 
   private func open(_ item: VideoItem, source: UIView) {
-    guard !suppressCardTapForTouch, !isFeedScrolling() else { return }
+    guard !isEdgeSwipeSuppressed,
+          !suppressCardTapForTouch, !isFeedScrolling() else { return }
     if item.seasonId > 0 || item.kind == "season" {
       onSeason?(item)
       return

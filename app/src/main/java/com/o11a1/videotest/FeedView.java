@@ -71,6 +71,7 @@ final class FeedView extends FrameLayout {
     private boolean grid = false;
     private boolean feedMovingAtTouch = false;
     private boolean suppressCardTapForTouch = false;
+    private long suppressCardTapUntil = 0;
     private boolean touching = false;
     private boolean frictionlessPending = false;
     private boolean frictionlessMonitoring = false;
@@ -497,6 +498,7 @@ final class FeedView extends FrameLayout {
         ensureSearch();
         searchOpen = false;
         searchFromLeft = fromLeft;
+        suppressCardTapUntil = System.currentTimeMillis() + 600;
         searchView.setVisibility(View.VISIBLE);
         searchView.setTranslationX(fromLeft ? -getWidth() : getWidth());
         list.setTranslationX(0);
@@ -726,7 +728,8 @@ final class FeedView extends FrameLayout {
     }
 
     boolean canOpenCard() {
-        return !suppressCardTapForTouch && !isFeedMoving();
+        return !suppressCardTapForTouch && !isFeedMoving()
+            && System.currentTimeMillis() >= suppressCardTapUntil;
     }
 
     void onResumeFeed() {

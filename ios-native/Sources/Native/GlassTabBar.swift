@@ -513,7 +513,20 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   }
 
   func setHidden(_ shouldHide: Bool, animated: Bool) {
-    guard shouldHide != barHidden else { return }
+    if !shouldHide {
+      // A direct `isHidden = true` from an older presentation path could leave
+      // the bar permanently invisible even though barHidden is already false.
+      // Showing always clears that state and any interrupted slide.
+      isHidden = false
+      if !barHidden {
+        layer.removeAllAnimations()
+        transform = .identity
+        alpha = 1
+        return
+      }
+    } else if barHidden {
+      return
+    }
     barHidden = shouldHide
     if shouldHide {
       displayLink?.invalidate()
@@ -540,6 +553,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
         }
       }
     } else {
+      layer.removeAllAnimations()
       self.transform = transform
       self.alpha = alpha
       if !shouldHide {

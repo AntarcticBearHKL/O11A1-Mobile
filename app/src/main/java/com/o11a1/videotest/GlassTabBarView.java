@@ -278,7 +278,17 @@ final class GlassTabBarView extends FrameLayout {
     }
 
     void setHidden(boolean shouldHide, boolean animate) {
-        if (shouldHide == hidden) return;
+        if (!shouldHide) {
+            setVisibility(VISIBLE);
+            if (!hidden) {
+                animate().cancel();
+                setTranslationY(0);
+                setAlpha(1f);
+                return;
+            }
+        } else if (hidden) {
+            return;
+        }
         hidden = shouldHide;
         float distance = getHeight() + NativeTheme.dp(getContext(), 28);
         if (animate) {

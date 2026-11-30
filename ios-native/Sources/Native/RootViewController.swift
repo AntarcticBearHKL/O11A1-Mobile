@@ -9,6 +9,10 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private let topAvatar = UIImageView()
   private var currentChild: UIViewController?
   private var player: PlayerViewController?
+  private var playerCoversHome: Bool {
+    guard let player = player else { return false }
+    return !player.isMiniWindow && !player.isSystemPip
+  }
   private var upProfile: UpProfileViewController?
   private var profileCoveredByPlayer = false
   private var resumePlayerAfterProfile = false
@@ -142,7 +146,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     let searchEdge = UIPanGestureRecognizer(
       target: self, action: #selector(handleHomeSearchEdge(_:)))
     searchEdge.delegate = self
-    searchEdge.cancelsTouchesInView = false
+    // Once the edge swipe is recognised nothing underneath may also receive
+    // the touch (previously the card tap opened the video at the same time).
+    searchEdge.cancelsTouchesInView = true
     view.addGestureRecognizer(searchEdge)
     homeSearchPan = searchEdge
 
@@ -255,6 +261,22 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
           self.homeSearch?.testSearch("原神")
         }
       }
+    case "search-player-return":
+      // Reproduces the old stuck-toolbar path: search open, a player opens on
+      // top of it, then both are dismissed.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+        guard let self = self else { return }
+        self.openHomeSearch(from: 1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+          self.feed?.openFirstForTest()
+          DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            self.closePlayer()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+              self.closeHomeSearch(animated: false)
+            }
+          }
+        }
+      }
     case "player-bvid":
       let bvid = ProcessInfo.processInfo.environment["O11A1_TEST_BVID"] ?? ""
       let second = ProcessInfo.processInfo.environment["O11A1_TEST_BVID2"] ?? ""
@@ -324,7 +346,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       loading.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
     view.bringSubviewToFront(loading)
-    tabBar.isHidden = true
+    tabBar.setHidden(true, animated: false)
     homeLoadingView = loading
     loading.start()
   }
@@ -336,7 +358,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     loading.finish { [weak self, weak loading] in
       loading?.removeFromSuperview()
       guard let self = self else { return }
-      self.tabBar.isHidden = false
+      let chromeHidden = self.playerCoversHome || self.homeSearchOpen
+      self.tabBar.setHidden(chromeHidden, animated: false)
     }
   }
 
@@ -584,7 +607,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     view.addSubview(controller.view)
     controller.didMove(toParent: self)
     player = controller
-    tabBar.isHidden = true
+    tabBar.setHidden(true, animated: false)
     searchButton.isHidden = true
     avatarButton.isHidden = true
     if upProfile != nil {
@@ -633,8 +656,11 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   }
 
   private func setTopChromeHidden(_ hidden: Bool, animated: Bool) {
-    tabBar.setHidden(hidden, animated: animated)
-    let alpha: CGFloat = hidden ? 0 : 1
+    // Scroll-driven visibility must never override a full-screen player or the
+    // home search overlay. A minimized player still leaves the home toolbar up.
+    let hide = hidden || homeSearchOpen || playerCoversHome
+    tabBar.setHidden(hide, animated: animated)
+    let alpha: CGFloat = hide ? 0 : 1
     if animated {
       UIView.animate(withDuration: 0.35, delay: 0,
                      options: [.allowUserInteraction, .beginFromCurrentState]) {
@@ -649,13 +675,13 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
 
   private func playerDidMinimize() {
     if homeSearchOpen {
-      tabBar.isHidden = true
+      tabBar.setHidden(true, animated: false)
       searchButton.isHidden = true
       avatarButton.isHidden = true
       setNeedsStatusBarAppearanceUpdate()
       return
     }
-    tabBar.isHidden = false
+    tabBar.setHidden(false, animated: false)
     searchButton.isHidden = false
     avatarButton.isHidden = false
     feed?.setToolbarHidden(false)
@@ -664,7 +690,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   }
 
   private func playerDidExpand() {
-    tabBar.isHidden = true
+    tabBar.setHidden(true, animated: false)
     searchButton.isHidden = true
     avatarButton.isHidden = true
     setNeedsStatusBarAppearanceUpdate()
@@ -684,7 +710,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       self.homeSearchPan?.isEnabled = true
     }
     if homeSearchOpen {
-      tabBar.isHidden = true
+      tabBar.setHidden(true, animated: false)
       searchButton.isHidden = true
       avatarButton.isHidden = true
       if let search = homeSearch {
@@ -693,7 +719,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         view.bringSubviewToFront(search.view)
       }
     } else {
-      tabBar.isHidden = false
+      tabBar.setHidden(false, animated: false)
       searchButton.isHidden = false
       avatarButton.isHidden = false
       feed?.setToolbarHidden(false)
@@ -970,10 +996,14 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         || abs(velocity.x) > abs(velocity.y) * 1.5
       guard horizontal else { return false }
       if homeSearchStartX < width / 6.0 {
-        return translation.x > 1 || velocity.x > 1
+        guard translation.x > 1 || velocity.x > 1 else { return false }
+        feed?.suppressCardTapForEdgeSwipe()
+        return true
       }
       if homeSearchStartX > width * 5.0 / 6.0 {
-        return translation.x < -1 || velocity.x < -1
+        guard translation.x < -1 || velocity.x < -1 else { return false }
+        feed?.suppressCardTapForEdgeSwipe()
+        return true
       }
       return false
     }
@@ -1107,9 +1137,10 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       search.view.isHidden = true
       search.view.transform = .identity
       search.reset()
-      self.tabBar.setHidden(false, animated: false)
+      guard !self.playerCoversHome else { return }
       self.searchButton.isHidden = false
       self.avatarButton.isHidden = false
+      self.setTopChromeHidden(false, animated: false)
       if self.currentChild is FeedViewController {
         self.feed?.setToolbarHidden(false)
         self.feed?.resumePreview()
