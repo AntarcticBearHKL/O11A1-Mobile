@@ -54,6 +54,7 @@ final class FeedView extends FrameLayout {
     private final List<VideoItem> deferredRows = new ArrayList<>();
     private String previewKey = "";
     private int previewToken = 0;
+    private boolean previewEnabled;
     private int nextPage = 1;
     private int fresh = 1;
     private boolean loading = false;
@@ -99,6 +100,7 @@ final class FeedView extends FrameLayout {
         fresh = storedFresh();
         frictionlessSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         grid = NativeTheme.prefs(context).getBoolean("home_grid", false);
+        previewEnabled = NativeTheme.prefs(context).getBoolean("feed_preview", true);
         setBackgroundColor(NativeTheme.background(context));
         setClipChildren(true);
 
@@ -328,13 +330,30 @@ final class FeedView extends FrameLayout {
     }
 
     private void schedulePreview() {
+        if (!previewEnabled) return;
         main.removeCallbacks(previewRunnable);
         main.postDelayed(previewRunnable, 180);
+    }
+
+    void setPreviewEnabled(boolean value) {
+        previewEnabled = value;
+        NativeTheme.prefs(context).edit().putBoolean("feed_preview", value).apply();
+        if (!value) {
+            main.removeCallbacks(previewRunnable);
+            previewToken += 1;
+            if (previewEngine != null) {
+                previewEngine.pause();
+                previewHidden(true);
+            }
+        } else {
+            schedulePreview();
+        }
     }
 
     private final Runnable previewRunnable = this::startPreview;
 
     private void startPreview() {
+        if (!previewEnabled) return;
         if (searchOpen || grid || touching || isFeedMoving()
             || adapter.getItemCount() == 0) return;
         int first = layoutManager.findFirstVisibleItemPosition();

@@ -466,6 +466,9 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             "首页布局：" + (grid ? "双列" : "单列"),
             "流畅滚动：" + (frictionless ? "开" : "关"),
             "流畅滚动速度：" + speedLabel(FrictionlessSettings.multiplier(this)),
+            "自动播放预览：" + (NativeTheme.prefs(this).getBoolean("feed_preview", true)
+                ? "开" : "关"),
+            "弹幕设置",
             loggedIn ? "退出登录" : "扫码登录"
         };
         new AlertDialog.Builder(this)
@@ -489,6 +492,16 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                     } else if (which == 4) {
                         chooseFrictionlessSpeed();
                     } else if (which == 5) {
+                        boolean next = !NativeTheme.prefs(this)
+                            .getBoolean("feed_preview", true);
+                        NativeTheme.prefs(this).edit()
+                            .putBoolean("feed_preview", next).apply();
+                        if (feed != null) feed.setPreviewEnabled(next);
+                        Toast.makeText(this, next ? "自动播放预览已开启" : "自动播放预览已关闭",
+                            Toast.LENGTH_SHORT).show();
+                    } else if (which == 6) {
+                        showDanmakuSettings();
+                    } else if (which == 7) {
                         if (loggedIn) {
                             cookies.clear();
                             FollowStore.clear();
@@ -556,9 +569,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     private void chooseQuality() {
-        String[] labels = {"1080P", "720P", "480P"};
-        int[] values = {80, 64, 32};
-        int checked = 1;
+        String[] labels = {"4K", "1080P60", "1080P+", "1080P",
+            "720P60", "720P", "480P", "360P"};
+        int[] values = {120, 116, 112, 80, 74, 64, 32, 16};
+        int checked = 3;
         int current = NativeTheme.quality(this);
         for (int i = 0; i < values.length; i++) if (values[i] == current) checked = i;
         new AlertDialog.Builder(this)
@@ -570,8 +584,23 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             })
             .show();
     }
+
+    private void showDanmakuSettings() {
+        boolean enabled = NativeTheme.prefs(this).getBoolean("danmaku_enabled", true);
+        new AlertDialog.Builder(this)
+            .setTitle("弹幕设置")
+            .setMultiChoiceItems(new String[]{"默认显示弹幕"}, new boolean[]{enabled},
+                (dialog, which, checked) -> NativeTheme.prefs(this).edit()
+                    .putBoolean("danmaku_enabled", checked).apply())
+            .setPositiveButton("好", null)
+            .show();
+    }
     private static String qualityLabel(int qn) {
+        if (qn >= 120) return "4K";
+        if (qn >= 116) return "1080P60";
+        if (qn >= 112) return "1080P+";
         if (qn >= 80) return "1080P";
+        if (qn >= 74) return "720P60";
         if (qn >= 64) return "720P";
         if (qn >= 32) return "480P";
         return "360P";
