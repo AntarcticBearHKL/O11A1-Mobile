@@ -170,17 +170,14 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     if window == nil {
       displayLink?.invalidate()
       displayLink = nil
+    } else {
+      applyBlurStyle()
     }
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
     layoutItems(expansion)
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    applyBlurStyle()
   }
 
   private func applyBlurStyle() {
