@@ -683,12 +683,12 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
 
   private func sideLyingLandscape(upsideDown: Bool) -> UIInterfaceOrientationMask {
     // The last physical landscape direction tells which side of the phone was
-    // down. Right-side lying has always used landscapeRight; the opposite side
-    // must use landscapeLeft, otherwise the video is upside down.
+    // down. Side-lying uses the opposite interface landscape so the player is
+    // upright; the upside-down physical portrait mirrors that choice.
     if lastLandscapeDevice == .landscapeRight {
-      return upsideDown ? .landscapeRight : .landscapeLeft
+      return upsideDown ? .landscapeLeft : .landscapeRight
     }
-    return upsideDown ? .landscapeLeft : .landscapeRight
+    return upsideDown ? .landscapeRight : .landscapeLeft
   }
 
   @objc private func sideLyingModeChanged() {
