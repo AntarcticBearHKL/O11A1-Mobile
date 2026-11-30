@@ -940,7 +940,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   private func applyPlaying(_ playing: Bool) {
-    let becamePaused = lastAppliedPlaying && !playing
+    let wasPlaying = lastAppliedPlaying
+    let becamePlaying = !wasPlaying && playing
+    let becamePaused = wasPlaying && !playing
     lastAppliedPlaying = playing
     playGlyph.setSymbol("pause.fill", pointSize: 38)
     pausedVeil.isHidden = true
@@ -951,7 +953,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         scrubLoadingShown = false
       }
       startProgressLink()
-      if item.roomId == 0, !isMiniWindow, !isScrubbing {
+      if becamePlaying, item.roomId == 0, !isMiniWindow, !isScrubbing {
         if videoFrameReady, !initialSeekPending {
           danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
         } else {
@@ -961,7 +963,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     } else {
       stopProgressLink()
       progressTick()
-      if item.roomId == 0 {
+      if becamePaused, item.roomId == 0 {
         danmakuOverlay.setPlaybackActive(false, at: 0)
       }
     }
