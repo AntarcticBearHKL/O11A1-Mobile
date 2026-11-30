@@ -408,7 +408,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
 
   private func showEntry(_ id: String, compactIndex: Int) {
     feed?.setToolbarHidden(false)
-    tabBar.isHidden = false
+    tabBar.setHidden(false, animated: false)
     searchButton.isHidden = false
     avatarButton.isHidden = false
     setTopChromeHidden(false, animated: true)
@@ -1051,7 +1051,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     search.view.transform = CGAffineTransform(
       translationX: max(1, view.bounds.width) * side, y: 0)
     view.bringSubviewToFront(search.view)
-    tabBar.isHidden = true
+    tabBar.setExpanded(false, animated: false)
+    tabBar.setHidden(true, animated: false)
     searchButton.isHidden = true
     avatarButton.isHidden = true
     feed?.setToolbarHidden(true)
@@ -1097,7 +1098,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       search.view.isHidden = true
       search.view.transform = .identity
       search.reset()
-      self.tabBar.isHidden = false
+      self.tabBar.setHidden(false, animated: false)
       self.searchButton.isHidden = false
       self.avatarButton.isHidden = false
       if self.currentChild is FeedViewController {

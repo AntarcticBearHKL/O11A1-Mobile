@@ -8,6 +8,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -54,11 +55,14 @@ final class SearchView extends FrameLayout {
     private boolean hotLoaded = false;
     private int mode = 0;
     private int token = 0;
+    private float edgeDownX = 0;
+    private float edgeDownY = 0;
+    private int edgeDirection = 0;
+    private boolean edgeClosing = false;
 
     SearchView(Context context, BiliApi api, OnOpen onOpen, Runnable onClose) {
         super(context);
-        this.context = context;
-        this.api = api;
+        this.context = context;        this.api = api;
         this.onOpen = onOpen;
         this.onClose = onClose;
         setBackgroundColor(NativeTheme.background(context));
@@ -188,6 +192,39 @@ final class SearchView extends FrameLayout {
             listParams.topMargin = NativeTheme.dp(context, 64);
             return insets;
         });
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                edgeDownX = event.getX();
+                edgeDownY = event.getY();
+                edgeClosing = false;
+                float width = Math.max(1, getWidth());
+                edgeDirection = edgeDownX < width / 6f
+                    ? 1 : (edgeDownX > width * 5f / 6f ? -1 : 0);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (edgeDirection != 0 && !edgeClosing) {
+                    float dx = event.getX() - edgeDownX;
+                    float dy = event.getY() - edgeDownY;
+                    float toward = edgeDirection > 0 ? dx : -dx;
+                    if (Math.abs(toward) > Math.abs(dy) * 1.2f
+                        && toward > NativeTheme.dp(context, 60)) {
+                        edgeClosing = true;
+                        if (onClose != null) onClose.run();
+                        return true;
+                    }
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                edgeDirection = 0;
+                break;
+            default:
+                break;
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     void focus() {

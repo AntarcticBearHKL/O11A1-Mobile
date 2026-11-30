@@ -41,6 +41,7 @@ final class ModuleView extends FrameLayout {
     private final long targetId;
     private final String initialTitle;
     private final Listener listener;
+    private final boolean embedded;
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ModuleAdapter adapter;
@@ -58,6 +59,11 @@ final class ModuleView extends FrameLayout {
 
     ModuleView(Context context, BiliApi api, BiliExtras extras, Type type, long targetId,
                String title, Listener listener) {
+        this(context, api, extras, type, targetId, title, listener, false);
+    }
+
+    ModuleView(Context context, BiliApi api, BiliExtras extras, Type type, long targetId,
+               String title, Listener listener, boolean embedded) {
         super(context);
         this.context = context;
         this.api = api;
@@ -66,12 +72,14 @@ final class ModuleView extends FrameLayout {
         this.targetId = targetId;
         this.initialTitle = title;
         this.listener = listener;
+        this.embedded = embedded;
         setBackgroundColor(NativeTheme.background(context));
         setClickable(true);
 
         LinearLayout top = new LinearLayout(context);
         top.setOrientation(LinearLayout.VERTICAL);
-        top.setPadding(NativeTheme.dp(context, 8), statusBar() + NativeTheme.dp(context, 6),
+        top.setPadding(NativeTheme.dp(context, 8),
+            embedded ? NativeTheme.dp(context, 8) : statusBar() + NativeTheme.dp(context, 6),
             NativeTheme.dp(context, 8), 0);
         addView(top, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
@@ -88,6 +96,7 @@ final class ModuleView extends FrameLayout {
         back.setOnClickListener(v -> {
             if (listener != null) listener.onClose();
         });
+        if (embedded) back.setVisibility(GONE);
         titleRow.addView(back, new LinearLayout.LayoutParams(
             NativeTheme.dp(context, 44), NativeTheme.dp(context, 44)));
 
@@ -146,8 +155,12 @@ final class ModuleView extends FrameLayout {
             }
         });
         LayoutParams listParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
-        listParams.topMargin = statusBar() + NativeTheme.dp(context, 58)
-            + (filterLabels.length > 0 ? NativeTheme.dp(context, 40) : 0);
+        listParams.topMargin = embedded
+            ? NativeTheme.dp(context, 56)
+                + (filterLabels.length > 0 ? NativeTheme.dp(context, 40) : 0)
+            : statusBar() + NativeTheme.dp(context, 58)
+                + (filterLabels.length > 0 ? NativeTheme.dp(context, 40) : 0);
+        list.setPadding(0, 0, 0, embedded ? NativeTheme.dp(context, 120) : 0);
         addView(list, listParams);
 
         status = new TextView(context);

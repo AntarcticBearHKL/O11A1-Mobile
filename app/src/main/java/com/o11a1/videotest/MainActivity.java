@@ -40,6 +40,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private boolean feedReady = false;
     private boolean toolbarHidden;
     private boolean searchVisible;
+    private String fourthId = "settings";
+    private String fourthTitle = "设置";
+    private int fourthIcon = android.R.drawable.ic_menu_manage;
+    private View fourthView;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -150,28 +154,72 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                 currentView = feed;
                 break;
             case 1:
-                if (following == null) {
-                    following = new VideoListView(this, extras, VideoListView.Mode.FOLLOWING, 0,
-                        (item, source) -> openPlayer(item, source), this::showLogin);
-                }
-                currentView = following;
-                break;
-            case 2:
                 if (dynamic == null) {
                     dynamic = new VideoListView(this, extras, VideoListView.Mode.DYNAMIC, 0,
                         (item, source) -> openPlayer(item, source), this::showLogin);
                 }
                 currentView = dynamic;
                 break;
-            default:
+            case 2:
                 if (fish == null) fish = new FishView(this, extras);
                 currentView = fish;
+                break;
+            default:
+                currentView = fourthView();
                 break;
         }
         content.addView(currentView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         tabBar.select(index, false);
         root.bringChildToFront(tabBar);
+    }
+
+    private View fourthView() {
+        if (fourthView == null) {
+            if ("settings".equals(fourthId)) {
+                fourthView = new SettingsHomeView(this, this::showSettings);
+            } else {
+                fourthView = new SettingsHomeView(this, this::showSettings);
+            }
+        }
+        return fourthView;
+    }
+
+    private void openHomeModule(String id, String title, int iconRes, View view) {
+        if (fourthView != null && fourthView != view) {
+            content.removeView(fourthView);
+            if (fourthView instanceof ModuleView) {
+                ((ModuleView) fourthView).destroy();
+            }
+        }
+        fourthId = id;
+        fourthTitle = title;
+        fourthIcon = iconRes;
+        fourthView = view;
+        tabBar.setFourth(title, iconRes);
+        showTab(3);
+    }
+
+    private void openHomeModuleView(ModuleView.Type type, String title, int iconRes) {
+        ModuleView view = new ModuleView(this, api, extras, type, 0, title,
+            new ModuleView.Listener() {
+                @Override public void onItem(ModuleItem item) {
+                    if (item == null || item.kind == ModuleItem.Kind.MESSAGE) return;
+                    if (item.kind == ModuleItem.Kind.SEASON) {
+                        openModuleView(ModuleView.Type.SEASON, item.seasonId, item.title);
+                    } else {
+                        openPlayer(item.toVideo(), null);
+                    }
+                }
+
+                @Override public void onLogin() {
+                    showLogin();
+                }
+
+                @Override public void onClose() {
+                }
+            }, true);
+        openHomeModule(type.name().toLowerCase(java.util.Locale.ROOT), title, iconRes, view);
     }
 
     @Override public void onOpenPlayer(VideoItem item, View source) {
@@ -205,11 +253,34 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                 }
 
                 @Override public void onSidebarModule(ModuleView.Type type, String title) {
-                    openModuleView(type, 0, title);
+                    if (type == ModuleView.Type.FOLLOWING) {
+                        VideoListView list = new VideoListView(
+                            MainActivity.this, extras, VideoListView.Mode.FOLLOWING, 0,
+                            (item, source) -> openPlayer(item, source), MainActivity.this::showLogin);
+                        openHomeModule("following", "关注",
+                            R.drawable.ic_nav_follow, list);
+                    } else if (type == ModuleView.Type.LIVE) {
+                        openHomeModuleView(type, title, R.drawable.ic_nav_live);
+                    } else if (type == ModuleView.Type.BANGUMI) {
+                        openHomeModuleView(type, title, R.drawable.ic_nav_bangumi);
+                    } else if (type == ModuleView.Type.MESSAGES) {
+                        openHomeModuleView(type, title, R.drawable.ic_nav_messages);
+                    } else if (type == ModuleView.Type.HISTORY) {
+                        openHomeModuleView(type, title, R.drawable.ic_nav_history);
+                    } else {
+                        openModuleView(type, 0, title);
+                    }
                 }
 
                 @Override public void onSidebarMy() {
                     openMyView();
+                }
+
+                @Override public void onSidebarSettings() {
+                    openHomeModule("settings", "设置",
+                        android.R.drawable.ic_menu_manage,
+                        new SettingsHomeView(MainActivity.this,
+                            MainActivity.this::showSettings));
                 }
 
                 @Override public void onSidebarSearch() {

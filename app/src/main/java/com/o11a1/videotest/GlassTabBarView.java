@@ -19,12 +19,12 @@ final class GlassTabBarView extends FrameLayout {
         void select(int index);
     }
 
-    private final String[] titles = {"推荐", "关注", "动态", "养鱼"};
+    private final String[] titles = {"推荐", "动态", "养鱼", "设置"};
     private final int[] icons = {
         R.drawable.ic_nav_home,
-        R.drawable.ic_nav_follow,
         R.drawable.ic_nav_dynamic,
-        R.drawable.ic_nav_fish
+        R.drawable.ic_nav_fish,
+        android.R.drawable.ic_menu_manage
     };
     private final int[] macaronSoft = {
         0xFFF6C9D5, 0xFFCDEBDD, 0xFFDBD7F4, 0xFFFBE9C6
@@ -112,6 +112,21 @@ final class GlassTabBarView extends FrameLayout {
 
     void setOnSelect(OnSelect value) {
         onSelect = value;
+    }
+
+    /** Replace the fourth compact slot with the last opened module. */
+    void setFourth(String title, int iconRes) {
+        if (title == null || title.isEmpty() || iconRes == 0) return;
+        titles[3] = title;
+        icons[3] = iconRes;
+        labels[3].setText(title);
+        images[3].setImageResource(iconRes);
+        int color = NativeTheme.isDark(getContext()) ? macaronSoft[3] : macaronDeep[3];
+        if (selected == 3) {
+            color = macaronDeep[3];
+        }
+        images[3].setColorFilter(color);
+        labels[3].setTextColor(color);
     }
 
     void select(int index, boolean notify) {

@@ -65,6 +65,7 @@ final class FeedView extends FrameLayout {
     private float gestureDownY;
     private long gestureStartAt;
     private boolean searchDragging = false;
+    private boolean searchFromLeft = false;
     private boolean sidebarGesture = false;
     private boolean toolbarHidden = false;
     private boolean grid = false;
@@ -428,16 +429,27 @@ final class FeedView extends FrameLayout {
             case MotionEvent.ACTION_MOVE:
                 float dx = event.getX() - gestureDownX;
                 float dy = event.getY() - gestureDownY;
+                float width = Math.max(1, getWidth());
+                boolean leftZone = gestureDownX < width / 6f;
+                boolean rightZone = gestureDownX > width * 5f / 6f;
                 if (!searchDragging && !sidebarGesture && !feedMovingAtTouch
                     && Math.abs(dx) > NativeTheme.dp(context, 28)
                     && Math.abs(dx) > Math.abs(dy) * 1.3f) {
-                    if (dx < 0) {
-                        beginSearchDrag();
+                    if (rightZone && dx < 0) {
+                        beginSearchDrag(false);
                         searchDragging = true;
-                    } else {
-                        sidebarGesture = true;
+                        return true;
                     }
-                    return true;
+                    if (leftZone && dx > 0) {
+                        beginSearchDrag(true);
+                        searchDragging = true;
+                        return true;
+                    }
+                    if (dx > 0) {
+                        sidebarGesture = true;
+                        return true;
+                    }
+                    return false;
                 }
                 return false;
             default:
@@ -458,11 +470,15 @@ final class FeedView extends FrameLayout {
         if (!searchDragging) return super.onTouchEvent(event);
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_MOVE:
-                updateSearchDrag(Math.max(0, gestureDownX - event.getX()));
+                updateSearchDrag(searchFromLeft
+                    ? Math.max(0, event.getX() - gestureDownX)
+                    : Math.max(0, gestureDownX - event.getX()));
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                float translation = Math.max(0, gestureDownX - event.getX());
+                float translation = searchFromLeft
+                    ? Math.max(0, event.getX() - gestureDownX)
+                    : Math.max(0, gestureDownX - event.getX());
                 long elapsed = Math.max(1, System.currentTimeMillis() - gestureStartAt);
                 float velocity = translation / (elapsed / 1000f);
                 searchDragging = false;
@@ -477,11 +493,12 @@ final class FeedView extends FrameLayout {
         }
     }
 
-    private void beginSearchDrag() {
+    private void beginSearchDrag(boolean fromLeft) {
         ensureSearch();
         searchOpen = false;
+        searchFromLeft = fromLeft;
         searchView.setVisibility(View.VISIBLE);
-        searchView.setTranslationX(getWidth());
+        searchView.setTranslationX(fromLeft ? -getWidth() : getWidth());
         list.setTranslationX(0);
         previewHidden(true);
         if (previewEngine != null) previewEngine.pause();
@@ -489,8 +506,13 @@ final class FeedView extends FrameLayout {
 
     private void updateSearchDrag(float translation) {
         if (searchView == null) return;
-        searchView.setTranslationX(Math.max(0, getWidth() - translation));
-        list.setTranslationX(-translation * 0.18f);
+        if (searchFromLeft) {
+            searchView.setTranslationX(Math.min(0, -getWidth() + translation));
+            list.setTranslationX(translation * 0.18f);
+        } else {
+            searchView.setTranslationX(Math.max(0, getWidth() - translation));
+            list.setTranslationX(-translation * 0.18f);
+        }
     }
 
     private void ensureSearch() {
@@ -525,15 +547,16 @@ final class FeedView extends FrameLayout {
         if (searchView == null) return;
         searchOpen = false;
         host.onSearchVisibility(false);
+        float target = searchFromLeft ? -getWidth() : getWidth();
         if (animate) {
-            searchView.animate().translationX(getWidth()).setDuration(220).withEndAction(() -> {
+            searchView.animate().translationX(target).setDuration(220).withEndAction(() -> {
                 searchView.setVisibility(View.GONE);
                 list.setTranslationX(0);
                 schedulePreview();
             }).start();
         } else {
             searchView.setVisibility(View.GONE);
-            searchView.setTranslationX(getWidth());
+            searchView.setTranslationX(target);
             list.setTranslationX(0);
             schedulePreview();
         }

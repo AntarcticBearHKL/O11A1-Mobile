@@ -17,6 +17,7 @@ final class SidebarView extends FrameLayout {
         void onSidebarHome();
         void onSidebarModule(ModuleView.Type type, String title);
         void onSidebarMy();
+        void onSidebarSettings();
         void onSidebarSearch();
         void onSidebarClosed();
     }
@@ -66,6 +67,8 @@ final class SidebarView extends FrameLayout {
         nav.addView(new View(context), new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, 0, 1f));
 
+        addRow(nav, "关注", R.drawable.ic_nav_follow,
+            () -> host.onSidebarModule(ModuleView.Type.FOLLOWING, "关注"));
         addRow(nav, "直播", R.drawable.ic_nav_live,
             () -> host.onSidebarModule(ModuleView.Type.LIVE, "直播"));
         addRow(nav, "番剧", R.drawable.ic_nav_bangumi,
@@ -89,6 +92,7 @@ final class SidebarView extends FrameLayout {
         footer.setOrientation(LinearLayout.VERTICAL);
         sheet.addView(footer, new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        addRow(footer, "设置", android.R.drawable.ic_menu_manage, host::onSidebarSettings);
         addRow(footer, "用户", R.drawable.ic_nav_my, host::onSidebarMy);
     }
 
