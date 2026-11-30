@@ -1035,15 +1035,20 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
 
   @objc private func shareTapped() {
     let bvid = detailBvid.isEmpty ? item.bvid : detailBvid
-    let link = bvid.isEmpty
-      ? "https://www.bilibili.com/video/av\(actionAid)"
-      : "https://www.bilibili.com/video/\(bvid)"
-    ClipboardShareWatcher.shared.ignore(link)
-    UIPasteboard.general.string = link
-    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    shareTitle.text = "已复制"
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-      self?.shareTitle.text = "分享"
+    let title = (titleLabel.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    BiliAPI.shared.shareText(
+      aid: actionAid,
+      bvid: bvid,
+      title: title.isEmpty ? item.title : title
+    ) { [weak self] text in
+      guard let self = self, !text.isEmpty else { return }
+      ClipboardShareWatcher.shared.ignore(text)
+      UIPasteboard.general.string = text
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      self.shareTitle.text = "已复制"
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+        self?.shareTitle.text = "分享"
+      }
     }
   }
 

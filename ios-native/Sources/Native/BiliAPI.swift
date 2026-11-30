@@ -384,6 +384,40 @@ final class BiliAPI {
     }
   }
 
+  func shareText(aid: Int64, bvid: String, title: String,
+                 completion: @escaping (String) -> Void) {
+    let link: String
+    if !bvid.isEmpty {
+      link = "https://www.bilibili.com/video/\(bvid)"
+    } else if aid > 0 {
+      link = "https://www.bilibili.com/video/av\(aid)"
+    } else {
+      link = ""
+    }
+    let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let fallback: String
+    if cleanTitle.isEmpty {
+      fallback = link
+    } else if link.isEmpty {
+      fallback = "【\(cleanTitle)】"
+    } else {
+      fallback = "【\(cleanTitle)】 \(link)"
+    }
+    guard aid > 0, !link.isEmpty else {
+      completion(fallback)
+      return
+    }
+    run({ self.client.shareContent(aid: aid, title: cleanTitle) }) { result in
+      guard case .success(let json) = result else {
+        completion(fallback)
+        return
+      }
+      let content = o11a1String(json["content"])
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      completion(content.isEmpty ? fallback : content)
+    }
+  }
+
   func prefetchVideoInfo(bvid: String) {
     guard !bvid.isEmpty else { return }
     let key = "bvid:\(bvid)"

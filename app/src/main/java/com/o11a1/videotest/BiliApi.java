@@ -639,6 +639,32 @@ final class BiliApi {
         }
     }
 
+    /** Official share text: 【title-哔哩哔哩】 https://b23.tv/... */
+    String shareContent(long aid, String title) {
+        if (aid <= 0) return "";
+        try {
+            cookies.ensureBuvid();
+            String buvid = cookies.get("buvid3");
+            if (buvid == null || buvid.isEmpty()) buvid = "o11a1";
+            String body = "platform=unix&share_channel=COPY"
+                + "&share_id=" + enc("main.ugc-video-detail.0.0.pv")
+                + "&share_mode=4&oid=" + aid
+                + "&buvid=" + enc(buvid)
+                + "&build=7710300"
+                + "&share_title=" + enc(title == null ? "" : title)
+                + "&ts=" + (System.currentTimeMillis() / 1000L);
+            String raw = cookies.request(
+                "https://api.bilibili.com/x/share/click", null, "POST", body);
+            JSONObject json = new JSONObject(raw);
+            JSONObject data = json.optJSONObject("data");
+            String content = data == null ? "" : data.optString("content", "");
+            return content == null ? "" : content.trim();
+        } catch (Throwable error) {
+            Log.w(TAG, "share content failed", error);
+            return "";
+        }
+    }
+
     void logout() {
         cookies.clear();
     }

@@ -924,15 +924,32 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     }
 
     private void share() {
+        if (destroyed) return;
         String bvid = detailBvid.isEmpty() ? item.bvid : detailBvid;
-        if (bvid.isEmpty()) return;
-        ClipboardManager manager = (ClipboardManager) context.getSystemService(
-            Context.CLIPBOARD_SERVICE);
-        if (manager != null) {
-            manager.setPrimaryClip(ClipData.newPlainText("video",
-                "https://www.bilibili.com/video/" + bvid));
-            Toast.makeText(context, "已复制链接", Toast.LENGTH_SHORT).show();
-        }
+        long aid = detailAid > 0 ? detailAid : item.aid;
+        if (bvid.isEmpty() && aid <= 0) return;
+        final String title = item.title == null ? "" : item.title.trim();
+        final String link = bvid.isEmpty()
+            ? "https://www.bilibili.com/video/av" + aid
+            : "https://www.bilibili.com/video/" + bvid;
+        final String fallback = title.isEmpty()
+            ? link : "【" + title + "】 " + link;
+        shareLabel.setText("处理中");
+        pool.execute(() -> {
+            String content = api.shareContent(aid, title);
+            final String text = content == null || content.trim().isEmpty()
+                ? fallback : content.trim();
+            main.post(() -> {
+                if (destroyed) return;
+                ClipboardManager manager = (ClipboardManager) context.getSystemService(
+                    Context.CLIPBOARD_SERVICE);
+                if (manager != null) {
+                    manager.setPrimaryClip(ClipData.newPlainText("video", text));
+                    Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show();
+                }
+                shareLabel.setText("分享");
+            });
+        });
     }
 
     @Override public void onFollowChanged(long mid, boolean followed) {

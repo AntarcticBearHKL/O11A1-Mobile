@@ -1961,6 +1961,38 @@ final class O11A1BiliClient {
     return writeResult(payload, key: "liked", value: on)
   }
 
+  /// Bilibili's official share text: a bracketed video title followed by a
+  /// b23.tv short link. The endpoint needs the aid, so callers without one
+  /// should use their own title + long-link fallback.
+  func shareContent(aid: Int64, title: String) -> Data {
+    guard aid > 0 else { return o11a1Error("缺少视频信息") }
+    ensureBuvid()
+    let buvid = cookies.get("buvid3") ?? "o11a1"
+    guard let payload = postForm(
+      "https://api.bilibili.com/x/share/click",
+      fields: [
+        "platform": "unix",
+        "share_channel": "COPY",
+        "share_id": "main.ugc-video-detail.0.0.pv",
+        "share_mode": "4",
+        "oid": "\(aid)",
+        "buvid": buvid,
+        "build": "7710300",
+        "share_title": title,
+        "ts": "\(Int(Date().timeIntervalSince1970))",
+      ]) else {
+      return o11a1Error("生成分享链接失败")
+    }
+    let code = o11a1Int(payload["code"])
+    let data = payload["data"] as? [String: Any]
+    let content = o11a1String(data?["content"])
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard code == 0, !content.isEmpty else {
+      return apiFailure(code, o11a1String(payload["message"]))
+    }
+    return o11a1Data(["ok": true, "content": content])
+  }
+
   func coin(aid: Int64, count: Int, likeAlso: Bool) -> Data {
     guard canWrite() else { return needLogin("请先登录") }
     guard let payload = postForm("https://api.bilibili.com/x/web-interface/coin/add", fields: [
