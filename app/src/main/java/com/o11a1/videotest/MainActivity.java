@@ -57,6 +57,7 @@ public final class MainActivity extends Activity
         cookies = new CookieStore(this);
         api = new BiliApi(cookies);
         extras = new BiliExtras(cookies, api);
+        WatchStore.init(this);
 
         root = new FrameLayout(this);
         root.setBackgroundColor(NativeTheme.background(this));
@@ -484,6 +485,10 @@ public final class MainActivity extends Activity
 
     @Override public void settingsPreviewChanged(boolean enabled) {
         if (feed != null) feed.setPreviewEnabled(enabled);
+    }
+
+    @Override public void settingsFeedFilterChanged() {
+        if (feed != null) feed.reloadWithFilters();
     }
 
     @Override public void settingsThemeChanged() {

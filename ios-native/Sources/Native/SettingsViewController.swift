@@ -101,6 +101,12 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
                   value: HomeFeedLayout.isGrid ? feedLayouts[1] : feedLayouts[0]) {
         [weak self] in self?.showLayoutDrawer()
       },
+      .toggle(title: "过滤看过的", isOn: FeedFilterSettings.filterWatched) { value in
+        FeedFilterSettings.filterWatched = value
+      },
+      .navigation(title: "时间筛选", value: FeedFilterSettings.timeFilter.title) {
+        [weak self] in self?.showTimeFilterDrawer()
+      },
       .toggle(title: "自动播放预览", isOn: FeedPreviewSettings.enabled) { value in
         FeedPreviewSettings.enabled = value
       },
@@ -271,6 +277,16 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         [weak self] value in
         HomeFeedLayout.isGrid = value == "双列瀑布"
         NotificationCenter.default.post(name: HomeFeedLayout.changed, object: nil)
+        self?.rebuildSections()
+      },
+    ])
+  }
+
+  private func showTimeFilterDrawer() {
+    presentDrawer([
+      .list(options: FeedTimeFilter.allCases.map { $0.title },
+            selected: FeedFilterSettings.timeFilter.title) { [weak self] value in
+        FeedFilterSettings.timeFilter = FeedTimeFilter.from(title: value)
         self?.rebuildSections()
       },
     ])

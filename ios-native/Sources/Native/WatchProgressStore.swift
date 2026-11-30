@@ -38,23 +38,31 @@ final class WatchProgressStore {
     return entry.seconds
   }
 
+  /// Any video in the ledger, including finished ones. Finished entries are
+  /// kept with their full duration as a marker; `position` still returns 0 for
+  /// them, so resume playback is unchanged.
+  func hasWatched(_ bvid: String) -> Bool {
+    guard !bvid.isEmpty else { return false }
+    lock.lock()
+    defer { lock.unlock() }
+    return entries[bvid] != nil
+  }
+
   func update(bvid: String, seconds: Double, duration: Double) {
     guard !bvid.isEmpty, seconds.isFinite, seconds >= 3 else { return }
     let finished = duration > 0 && seconds >= duration - 3
     lock.lock()
-    if finished {
-      entries.removeValue(forKey: bvid)
-    } else {
-      entries[bvid] = Entry(seconds: max(0, seconds),
-                            duration: max(0, duration),
-                            updated: Date().timeIntervalSince1970)
-      if entries.count > maxEntries {
-        let overflow = entries.count - maxEntries
-        let oldest = entries.sorted { $0.value.updated < $1.value.updated }
-          .prefix(overflow)
-          .map { $0.key }
-        for key in oldest { entries.removeValue(forKey: key) }
-      }
+    let durationValue = max(0, duration)
+    entries[bvid] = Entry(
+      seconds: finished ? durationValue : max(0, seconds),
+      duration: durationValue,
+      updated: Date().timeIntervalSince1970)
+    if entries.count > maxEntries {
+      let overflow = entries.count - maxEntries
+      let oldest = entries.sorted { $0.value.updated < $1.value.updated }
+        .prefix(overflow)
+        .map { $0.key }
+      for key in oldest { entries.removeValue(forKey: key) }
     }
     let snapshot = entries
     lock.unlock()
@@ -62,18 +70,21 @@ final class WatchProgressStore {
   }
 
   /// Merge server history rows only when this device has no newer local point.
-  /// History items carry a server-side progress in seconds.
+  /// History items carry a server-side progress in seconds. Completed items are
+  /// recorded as watched markers so feed filtering can remove them too.
   func mergeHistory(_ items: [VideoItem]) {
     var changed = false
+    let now = Date().timeIntervalSince1970
     lock.lock()
     for item in items {
       guard !item.bvid.isEmpty, item.progress >= 3 else { continue }
       if entries[item.bvid] != nil { continue }
       let duration = Double(item.durationSec)
-      if duration > 0, Double(item.progress) >= duration - 3 { continue }
-      entries[item.bvid] = Entry(seconds: Double(item.progress),
-                                 duration: duration,
-                                 updated: Date().timeIntervalSince1970)
+      let finished = duration > 0 && Double(item.progress) >= duration - 3
+      entries[item.bvid] = Entry(
+        seconds: finished ? duration : Double(item.progress),
+        duration: duration,
+        updated: now)
       changed = true
     }
     let snapshot = entries

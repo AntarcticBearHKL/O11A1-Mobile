@@ -32,6 +32,7 @@ final class SettingsHomeView extends FrameLayout {
         void settingsGridChanged(boolean grid);
         void settingsPreviewChanged(boolean enabled);
         void settingsThemeChanged();
+        void settingsFeedFilterChanged();
     }
 
     private interface Picker {
@@ -50,6 +51,7 @@ final class SettingsHomeView extends FrameLayout {
     private TextView themeValue;
     private TextView qualityValue;
     private TextView layoutValue;
+    private TextView timeValue;
     private Dialog drawer;
 
     SettingsHomeView(Context context, Host host) {
@@ -98,6 +100,13 @@ final class SettingsHomeView extends FrameLayout {
         layoutValue = addNavigation("首页布局",
             NativeTheme.prefs(context).getBoolean("home_grid", false)
                 ? layoutLabels[1] : layoutLabels[0], this::showLayoutDrawer);
+        addToggle("过滤看过的", FeedFilterSettings.filterWatched(context),
+            (button, checked) -> {
+                FeedFilterSettings.setFilterWatched(context, checked);
+                host.settingsFeedFilterChanged();
+            });
+        timeValue = addNavigation("时间筛选",
+            FeedFilterSettings.timeTitle(context), this::showTimeFilterDrawer);
         addToggle("自动播放预览",
             NativeTheme.prefs(context).getBoolean("feed_preview", true),
             (button, checked) -> {
@@ -306,6 +315,17 @@ final class SettingsHomeView extends FrameLayout {
             if (layoutValue != null) layoutValue.setText(layoutLabels[index]);
             host.settingsGridChanged(next);
         });
+    }
+
+    private void showTimeFilterDrawer() {
+        showDrawer(FeedFilterSettings.timeLabels,
+            FeedFilterSettings.timeIndex(context), index -> {
+                FeedFilterSettings.setTimeIndex(context, index);
+                if (timeValue != null) {
+                    timeValue.setText(FeedFilterSettings.timeLabels[index]);
+                }
+                host.settingsFeedFilterChanged();
+            });
     }
 
     private void showDrawer(String[] labels, int selected, final Picker picker) {

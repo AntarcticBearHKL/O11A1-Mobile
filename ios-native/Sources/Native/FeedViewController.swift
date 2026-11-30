@@ -44,6 +44,10 @@ final class FeedViewController: UIViewController,
   private var loading = false
   private var hasMore = true
   private let maxFeedItems = 100
+  private var filterFillPasses = 0
+  private var filterFilling = false
+  private var filterFillBase = 0
+  private let filterFillPassLimit = 8
   private var lastOffset: CGFloat = 0
   private var lastGridPrefetchAt: CFTimeInterval = 0
   private var frictionlessLink: CADisplayLink?
@@ -100,6 +104,7 @@ final class FeedViewController: UIViewController,
 
   deinit {
     frictionlessLink?.invalidate()
+    NotificationCenter.default.removeObserver(self)
   }
 
   override func viewDidLoad() {
@@ -215,6 +220,9 @@ final class FeedViewController: UIViewController,
     NotificationCenter.default.addObserver(
       self, selector: #selector(frictionlessSettingChanged),
       name: FrictionlessSettings.changed, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(feedFilterChanged),
+      name: FeedFilterSettings.changed, object: nil)
     load(reset: true)
   }
 
@@ -304,6 +312,9 @@ final class FeedViewController: UIViewController,
       nextPage = 1
       fresh = RecommendSeedStore.next
       hasMore = homeSource != "none" && homeSource != "dynamic" && homeSource != "fish"
+      filterFillPasses = 0
+      filterFilling = false
+      filterFillBase = 0
       unloadPreviewMedia()
       items = []
       statusLabel.text = "正在加载\(sourceTitle)…"
@@ -402,17 +413,20 @@ final class FeedViewController: UIViewController,
   }
 
   private func finish(_ values: [VideoItem], reset: Bool) {
+    WatchProgressStore.shared.mergeHistory(values)
+    let filtered = FeedFilterSettings.isActive
+      ? values.filter { FeedFilterSettings.allows($0) }
+      : values
     if reset {
       unloadPreviewMedia()
-      items = values
+      items = filtered
       previewSuspended = false
-      completeFinish(values: values, reset: true, appendStart: 0)
-      reportInitialLoadIfNeeded()
+      completeFinish(rawValues: values, reset: true, appendStart: 0)
       return
     }
     var existing = Set(items.map { "\($0.bvid)-\($0.roomId)" })
     var incoming: [VideoItem] = []
-    for item in values where !existing.contains("\(item.bvid)-\(item.roomId)") {
+    for item in filtered where !existing.contains("\(item.bvid)-\(item.roomId)") {
       incoming.append(item)
       existing.insert("\(item.bvid)-\(item.roomId)")
     }
@@ -423,20 +437,24 @@ final class FeedViewController: UIViewController,
       "feed",
       "append begin old=\(items.count) add=\(incoming.count) offset=\(String(format: "%.0f", table.contentOffset.y)) size=\(String(format: "%.0f", table.contentSize.height)) grid=\(HomeFeedLayout.isGrid)")
     items.append(contentsOf: incoming)
-    completeFinish(values: values, reset: false, appendStart: appendStart)
+    completeFinish(rawValues: values, reset: false, appendStart: appendStart)
     if !isFrictionlessScrolling {
       restoreFeedAnchor(anchor, reason: "append")
     }
   }
 
-  private func completeFinish(values: [VideoItem], reset: Bool,
+  private func completeFinish(rawValues: [VideoItem], reset: Bool,
                               appendStart: Int) {
-    hasMore = !values.isEmpty
+    hasMore = !rawValues.isEmpty
     nextPage += 1
-    WatchProgressStore.shared.mergeHistory(values)
     statusLabel.isHidden = !items.isEmpty
     if items.isEmpty {
-      statusLabel.text = "\(sourceTitle)暂时没有内容\n轻触屏幕重试"
+      if FeedFilterSettings.isActive && hasMore
+          && filterFillPasses < filterFillPassLimit {
+        statusLabel.text = "正在筛选内容…"
+      } else {
+        statusLabel.text = "\(sourceTitle)暂时没有内容\n轻触屏幕重试"
+      }
       statusLabel.isHidden = false
     }
     if reset {
@@ -475,6 +493,45 @@ final class FeedViewController: UIViewController,
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
       self?.trimIfNeeded()
+    }
+    fillFilteredFeed(appendStart: appendStart)
+  }
+
+  /// With filters on, a raw page can shrink to a handful of cards. Keep
+  /// fetching pages until this batch has twenty visible items, the source runs
+  /// out, or the pass limit stops a very restrictive filter from spinning.
+  private func fillFilteredFeed(appendStart: Int) {
+    if !items.isEmpty {
+      reportInitialLoadIfNeeded()
+    }
+    guard FeedFilterSettings.isActive else {
+      filterFilling = false
+      reportInitialLoadIfNeeded()
+      return
+    }
+    if !filterFilling {
+      filterFillBase = appendStart
+    }
+    let added = max(0, items.count - filterFillBase)
+    if added >= 20 || !hasMore || filterFillPasses >= filterFillPassLimit {
+      filterFilling = false
+      filterFillPasses = 0
+      if items.isEmpty {
+        statusLabel.text = "没有符合筛选条件的视频"
+        statusLabel.isHidden = false
+      }
+      reportInitialLoadIfNeeded()
+      return
+    }
+    filterFilling = true
+    filterFillPasses += 1
+    if items.isEmpty {
+      statusLabel.text = "正在筛选内容…"
+      statusLabel.isHidden = false
+    }
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, self.hasMore, !self.loading else { return }
+      self.load(reset: false)
     }
   }
 
@@ -938,6 +995,11 @@ final class FeedViewController: UIViewController,
     if !FrictionlessSettings.enabled {
       stopFrictionlessScroll(restartPreview: true)
     }
+  }
+
+  @objc private func feedFilterChanged() {
+    guard isViewLoaded else { return }
+    load(reset: true)
   }
 
   @objc private func handleFrictionlessTouch(_ gesture: UILongPressGestureRecognizer) {

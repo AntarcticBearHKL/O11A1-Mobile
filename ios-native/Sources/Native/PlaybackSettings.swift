@@ -145,3 +145,92 @@ enum FrictionlessSettings {
     }
   }
 }
+
+enum FeedTimeFilter: String, CaseIterable {
+  case off
+  case today
+  case threeDays
+  case week
+  case month
+  case year
+
+  var title: String {
+    switch self {
+    case .off: return "??"
+    case .today: return "??"
+    case .threeDays: return "???"
+    case .week: return "??"
+    case .month: return "??"
+    case .year: return "??"
+    }
+  }
+
+  func startDate(now: Date = Date()) -> Date? {
+    let calendar = Calendar.current
+    switch self {
+    case .off:
+      return nil
+    case .today:
+      return calendar.startOfDay(for: now)
+    case .threeDays:
+      return now.addingTimeInterval(-3 * 24 * 60 * 60)
+    case .week:
+      return calendar.dateInterval(of: .weekOfYear, for: now)?.start
+    case .month:
+      return calendar.dateInterval(of: .month, for: now)?.start
+    case .year:
+      return calendar.dateInterval(of: .year, for: now)?.start
+    }
+  }
+
+  static func from(title: String) -> FeedTimeFilter {
+    return allCases.first(where: { $0.title == title }) ?? .off
+  }
+}
+
+enum FeedFilterSettings {
+  static let changed = Notification.Name("o11a1.feedFilter.changed")
+  private static let watchedKey = "o11a1.feedFilterWatched"
+  private static let timeKey = "o11a1.feedFilterTime"
+
+  static var filterWatched: Bool {
+    get { UserDefaults.standard.bool(forKey: watchedKey) }
+    set {
+      let defaults = UserDefaults.standard
+      guard defaults.bool(forKey: watchedKey) != newValue else { return }
+      defaults.set(newValue, forKey: watchedKey)
+      NotificationCenter.default.post(name: changed, object: nil)
+    }
+  }
+
+  static var timeFilter: FeedTimeFilter {
+    get {
+      let raw = UserDefaults.standard.string(forKey: timeKey) ?? ""
+      return FeedTimeFilter(rawValue: raw) ?? .off
+    }
+    set {
+      let defaults = UserDefaults.standard
+      guard timeFilter != newValue else { return }
+      defaults.set(newValue.rawValue, forKey: timeKey)
+      NotificationCenter.default.post(name: changed, object: nil)
+    }
+  }
+
+  static var isActive: Bool {
+    return filterWatched || timeFilter != .off
+  }
+
+  static func allows(_ item: VideoItem, now: Date = Date()) -> Bool {
+    if filterWatched, WatchProgressStore.shared.hasWatched(item.bvid) {
+      return false
+    }
+    if let start = timeFilter.startDate(now: now) {
+      guard item.pubdate > 0 else { return false }
+      let seconds = item.pubdate > 100_000_000_000
+        ? item.pubdate / 1000 : item.pubdate
+      let published = Date(timeIntervalSince1970: TimeInterval(seconds))
+      if published < start { return false }
+    }
+    return true
+  }
+}

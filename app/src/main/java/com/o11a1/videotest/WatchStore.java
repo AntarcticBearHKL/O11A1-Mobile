@@ -39,14 +39,20 @@ final class WatchStore {
         return value == null ? 0 : Math.max(0, value);
     }
 
+    /** True for any video in the ledger, including finished ones (stored as 0). */
+    static synchronized boolean hasWatched(String bvid) {
+        return bvid != null && !bvid.isEmpty() && progress.containsKey(bvid);
+    }
+
     static synchronized void save(String bvid, long positionMs, long durationMs) {
         if (bvid == null || bvid.isEmpty() || positionMs <= 0) return;
         long seconds = positionMs / 1000;
         if (durationMs > 0 && durationMs - positionMs <= 3000) {
-            progress.remove(bvid);
+            progress.put(bvid, 0L);
         } else {
             progress.put(bvid, seconds);
-        }        persistLocked();
+        }
+        persistLocked();
     }
 
     static synchronized void clear(String bvid) {

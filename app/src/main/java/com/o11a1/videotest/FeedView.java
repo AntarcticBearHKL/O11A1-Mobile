@@ -60,6 +60,9 @@ final class FeedView extends FrameLayout {
     private boolean loading = false;
     private boolean hasMore = true;
     private boolean initialReadyReported = false;
+    private int filterFillPasses = 0;
+    private boolean filterFilling = false;
+    private int filterFillBase = 0;
     private SearchView searchView;
     private boolean searchOpen = false;
     private float gestureDownX;
@@ -261,6 +264,10 @@ final class FeedView extends FrameLayout {
         load(true);
     }
 
+    void reloadWithFilters() {
+        load(true);
+    }
+
     private void load(boolean reset) {
         load(reset, false);
     }
@@ -272,6 +279,9 @@ final class FeedView extends FrameLayout {
             nextPage = 1;
             fresh = storedFresh();
             hasMore = true;
+            filterFillPasses = 0;
+            filterFilling = false;
+            filterFillBase = 0;
         }
         loading = true;
         final int page = nextPage;
@@ -286,11 +296,12 @@ final class FeedView extends FrameLayout {
             main.post(() -> {
                 loading = false;
                 if (value == null || !value.optBoolean("ok", false)) {
-                    if (reset) reportInitialReady();
+                    if (reset || adapter.getItemCount() == 0) reportInitialReady();
                     return;
                 }
-                List<VideoItem> rows = parseItems(value);
-                hasMore = !rows.isEmpty();
+                List<VideoItem> rawRows = parseItems(value);
+                List<VideoItem> rows = FeedFilterSettings.filter(context, rawRows);
+                hasMore = !rawRows.isEmpty();
                 nextPage += 1;
                 fresh += 1;
                 storeFresh(fresh);
@@ -298,14 +309,19 @@ final class FeedView extends FrameLayout {
                     deferredRows.clear();
                     adapter.setItems(rows);
                     list.scrollToPosition(0);
-                    reportInitialReady();
+                    if (!FeedFilterSettings.isActive(context) || !rows.isEmpty()) {
+                        reportInitialReady();
+                    }
+                    fillFilteredFeed(0);
                 } else {
                     if (isFrictionless() && !allowCruise) {
                         deferredRows.addAll(rows);
                         return;
                     }
+                    int appendStart = adapter.getItemCount();
                     adapter.append(rows);
                     if (allowCruise) frictionlessLoadAttempts = 0;
+                    fillFilteredFeed(appendStart);
                 }
                 schedulePreview();
             });
@@ -316,6 +332,32 @@ final class FeedView extends FrameLayout {
         if (initialReadyReported) return;
         initialReadyReported = true;
         host.onFeedReady();
+    }
+
+    private void fillFilteredFeed(int appendStart) {
+        if (!FeedFilterSettings.isActive(context)) {
+            filterFilling = false;
+            reportInitialReady();
+            return;
+        }
+        if (adapter.getItemCount() > 0) {
+            reportInitialReady();
+        }
+        if (!filterFilling) {
+            filterFillBase = appendStart;
+        }
+        int added = adapter.getItemCount() - filterFillBase;
+        if (added >= 20 || !hasMore || filterFillPasses >= 8) {
+            filterFilling = false;
+            filterFillPasses = 0;
+            reportInitialReady();
+            return;
+        }
+        filterFilling = true;
+        filterFillPasses += 1;
+        main.postDelayed(() -> {
+            if (hasMore && !loading) load(false, true);
+        }, 120);
     }
 
     private List<VideoItem> parseItems(JSONObject json) {
