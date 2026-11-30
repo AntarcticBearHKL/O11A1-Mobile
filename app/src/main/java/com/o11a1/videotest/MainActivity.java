@@ -197,7 +197,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         fourthTitle = title;
         fourthIcon = iconRes;
         fourthView = view;
-        tabBar.setFourth(title, iconRes);
+        tabBar.setFourth(title, iconRes, id);
         showTab(3);
     }
 

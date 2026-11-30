@@ -537,6 +537,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
                           preview: PreviewHandoff? = nil) {
     O11A1Trace.mark(
       "open", "player bvid=\(item.bvid) cid=\(item.cid) room=\(item.roomId) start=\(String(format: "%.1f", startAt)) existing=\(player != nil) preview=\(preview != nil)")
+    // The player owns its edge gestures. While it is open (or opening) the
+    // home search pan must not compete with close/seek swipes.
+    homeSearchPan?.isEnabled = false
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
     if let presented = presentedViewController {
       presented.dismiss(animated: false)
@@ -676,6 +679,11 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     player = nil
     profileCoveredByPlayer = false
     endOrientationTracking()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+      guard let self = self, self.player == nil,
+            self.presentedViewController == nil else { return }
+      self.homeSearchPan?.isEnabled = true
+    }
     if homeSearchOpen {
       tabBar.isHidden = true
       searchButton.isHidden = true
@@ -936,7 +944,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       feedScrollingAtEdgeTouch = feed?.isFeedScrolling() ?? false
     }
     if gestureRecognizer === homeSearchPan {
-      if homeSearchOpen { return false }
+      if homeSearchOpen || player != nil || presentedViewController != nil {
+        return false
+      }
       if touch.view?.isDescendant(of: tabBar) == true { return false }
       if touch.view?.isDescendant(of: searchButton) == true { return false }
       if touch.view?.isDescendant(of: avatarButton) == true { return false }

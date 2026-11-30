@@ -32,7 +32,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     UIColor(red: 0.980, green: 0.847, blue: 0.780, alpha: 1),
     UIColor(red: 0.949, green: 0.827, blue: 0.898, alpha: 1),
     UIColor(red: 0.867, green: 0.910, blue: 0.831, alpha: 1),
-    UIColor(red: 0.880, green: 0.890, blue: 0.920, alpha: 1),
+    UIColor(red: 0.760, green: 0.900, blue: 0.900, alpha: 1),
   ]
   private let macaronDeep: [UIColor] = [
     UIColor(red: 0.714, green: 0.365, blue: 0.471, alpha: 1),
@@ -43,7 +43,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     UIColor(red: 0.655, green: 0.380, blue: 0.271, alpha: 1),
     UIColor(red: 0.635, green: 0.349, blue: 0.502, alpha: 1),
     UIColor(red: 0.365, green: 0.498, blue: 0.322, alpha: 1),
-    UIColor(red: 0.420, green: 0.450, blue: 0.520, alpha: 1),
+    UIColor(red: 0.270, green: 0.550, blue: 0.550, alpha: 1),
   ]
   private(set) var selectedIndex = 0
   private(set) var barHidden = false
@@ -142,6 +142,21 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     applyExpansion(0)
   }
 
+  private func colorIndex(for id: String) -> Int {
+    switch id {
+    case "recommend": return 0
+    case "dynamic": return 1
+    case "fish": return 2
+    case "settings": return 3
+    case "following": return 4
+    case "live": return 5
+    case "bangumi": return 6
+    case "messages": return 7
+    case "history": return 8
+    default: return 0
+    }
+  }
+
   private func rebuildItems() {
     for item in items {
       item.removeFromSuperview()
@@ -154,6 +169,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
 
     let allTitles = tabTitles + menuTitles
     let allSymbols = tabSymbols + menuSymbols
+    let allIDs = tabIDs + menuIDs
     for _ in 0..<max(0, allTitles.count - 1) {
       let line = UIView()
       line.backgroundColor = NativeTheme.hairline
@@ -165,10 +181,10 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     for index in 0..<allTitles.count {
       let item = TabItemView()
       item.tag = index
-      let colorIndex = index % macaronSoft.count
+      let ci = colorIndex(for: index < allIDs.count ? allIDs[index] : "")
       item.configure(title: allTitles[index], symbol: allSymbols[index],
                      menu: index >= tabTitles.count,
-                     soft: macaronSoft[colorIndex], deep: macaronDeep[colorIndex])
+                     soft: macaronSoft[ci], deep: macaronDeep[ci])
       item.addTarget(self, action: #selector(itemTapped(_:)), for: .touchUpInside)
       contentClip.addSubview(item)
       items.append(item)
@@ -428,8 +444,9 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   }
 
   private func updatePillColor(animated: Bool) {
-    guard selectedIndex >= 0, selectedIndex < macaronSoft.count else { return }
-    let color = macaronSoft[selectedIndex]
+    guard selectedIndex >= 0, selectedIndex < tabIDs.count else { return }
+    let ci = colorIndex(for: tabIDs[selectedIndex])
+    let color = macaronSoft[ci]
     if animated {
       UIView.transition(
         with: pill, duration: 0.26,

@@ -22,6 +22,7 @@ final class GlassTabBarView extends FrameLayout {
     }
 
     private final String[] titles = {"推荐", "动态", "养鱼", "设置"};
+    private final String[] ids = {"recommend", "dynamic", "fish", "settings"};
     private final int[] icons = {
         R.drawable.ic_nav_home,
         R.drawable.ic_nav_dynamic,
@@ -29,10 +30,12 @@ final class GlassTabBarView extends FrameLayout {
         android.R.drawable.ic_menu_manage
     };
     private final int[] macaronSoft = {
-        0xFFF6C9D5, 0xFFCDEBDD, 0xFFDBD7F4, 0xFFFBE9C6
+        0xFFF6C9D5, 0xFFCDEBDD, 0xFFDBD7F4, 0xFFFBE9C6,
+        0xFFCFE8F7, 0xFFFAD8C7, 0xFFF2D3E5, 0xFFDDE8D4, 0xFFC2E6E6
     };
     private final int[] macaronDeep = {
-        0xFFB65D78, 0xFF4E8B6E, 0xFF6F64A5, 0xFFA17C32
+        0xFFB65D78, 0xFF4E8B6E, 0xFF6F64A5, 0xFFA17C32,
+        0xFF4B7F9C, 0xFFA76145, 0xFFA25A80, 0xFF5D7F52, 0xFF458C8C
     };
     private final LinearLayout row;
     private final LinearLayout[] items = new LinearLayout[titles.length];
@@ -142,18 +145,33 @@ final class GlassTabBarView extends FrameLayout {
     }
 
     /** Replace the fourth compact slot with the last opened module. */
-    void setFourth(String title, int iconRes) {
+    void setFourth(String title, int iconRes, String id) {
         if (title == null || title.isEmpty() || iconRes == 0) return;
         titles[3] = title;
         icons[3] = iconRes;
+        ids[3] = id == null ? "settings" : id;
         labels[3].setText(title);
         images[3].setImageResource(iconRes);
-        int color = NativeTheme.isDark(getContext()) ? macaronSoft[3] : macaronDeep[3];
-        if (selected == 3) {
-            color = macaronDeep[3];
-        }
+        int color = NativeTheme.isDark(getContext())
+            ? macaronSoft[colorIndex(ids[3])] : macaronDeep[colorIndex(ids[3])];
+        if (selected == 3) color = macaronDeep[colorIndex(ids[3])];
         images[3].setColorFilter(color);
         labels[3].setTextColor(color);
+    }
+
+    private int colorIndex(String id) {
+        switch (id == null ? "" : id) {
+            case "recommend": return 0;
+            case "dynamic": return 1;
+            case "fish": return 2;
+            case "settings": return 3;
+            case "following": return 4;
+            case "live": return 5;
+            case "bangumi": return 6;
+            case "messages": return 7;
+            case "history": return 8;
+            default: return 0;
+        }
     }
 
     void select(int index, boolean notify) {
@@ -163,9 +181,10 @@ final class GlassTabBarView extends FrameLayout {
         boolean dark = NativeTheme.isDark(getContext());
         for (int i = 0; i < items.length; i++) {
             boolean active = i == index;
+            int ci = colorIndex(ids[i]);
             int color = active
-                ? macaronDeep[i]
-                : (dark ? macaronSoft[i] : macaronDeep[i]);
+                ? macaronDeep[ci]
+                : (dark ? macaronSoft[ci] : macaronDeep[ci]);
             images[i].setColorFilter(color);
             labels[i].setTextColor(color);
             labels[i].setTypeface(Typeface.create(
@@ -173,8 +192,8 @@ final class GlassTabBarView extends FrameLayout {
             items[i].setBackground(null);
             items[i].setAlpha(1f);
         }
-        pill.setBackground(NativeTheme.rounded(macaronSoft[index],
-            NativeTheme.dp(getContext(), 18)));
+        pill.setBackground(NativeTheme.rounded(
+            macaronSoft[colorIndex(ids[index])], NativeTheme.dp(getContext(), 18)));
         if (changed) {
             animatePillToSelected();
             bounce(images[index]);
