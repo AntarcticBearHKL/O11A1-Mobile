@@ -134,9 +134,10 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         title: "显示区域",
         fraction: (DanmakuSettings.areaPercent() - DanmakuSettings.areaMinimum)
           / (DanmakuSettings.areaMaximum - DanmakuSettings.areaMinimum),
-        format: {
-          "\(Int((DanmakuSettings.areaMinimum
-            + $0 * (DanmakuSettings.areaMaximum - DanmakuSettings.areaMinimum)).rounded()))%"
+        format: { value in
+          let percent = DanmakuSettings.areaMinimum
+            + value * (DanmakuSettings.areaMaximum - DanmakuSettings.areaMinimum)
+          return "\(Int(percent.rounded()))%"
         },
         action: { value in
           DanmakuSettings.setAreaPercent(
