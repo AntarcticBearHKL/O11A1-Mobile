@@ -67,7 +67,7 @@ final class SettingsHomeView extends FrameLayout {
 
         list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(4), statusBar() + dp(8), dp(4),
+        list.setPadding(dp(2), statusBar() + dp(8), dp(2),
             dp(118) + navigationBar());
         scroll.addView(list, new ScrollView.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));

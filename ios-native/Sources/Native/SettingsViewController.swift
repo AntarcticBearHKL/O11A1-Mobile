@@ -177,7 +177,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     holder.addSubview(label)
     label.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
-      label.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 12),
+      label.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 10),
       label.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -6),
     ])
     return holder
@@ -372,7 +372,7 @@ private final class SettingsRowCell: UITableViewCell {
     body.alignment = .fill
     body.spacing = 6
     body.isLayoutMarginsRelativeArrangement = true
-    body.layoutMargins = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+    body.layoutMargins = UIEdgeInsets(top: 8, left: 6, bottom: 8, right: 6)
     body.translatesAutoresizingMaskIntoConstraints = false
     pill.addSubview(body)
 
