@@ -2719,9 +2719,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     if !finished {
       if !isScrubbing {
         isScrubbing = true
-        wasPlayingBeforeScrub = engine.isPlaying
+        // Use the viewer's intent, not the momentary AVPlayer state: while a
+        // stream is buffering isPlaying is false even though playback should
+        // continue after the seek.
+        wasPlayingBeforeScrub = !userPaused
         scrubLastSeek = 0
-        engine.pause()
+        engine.pauseForSeek()
       }
       if duration > 0 { wheel.durationSeconds = duration }
       wheel.progress = value
@@ -2738,15 +2741,25 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       }
       return
     }
+    // A wheel tap can finish without a drag; capture the intent in that case
+    // instead of reusing a stale flag from the previous gesture.
+    let shouldResume = isScrubbing ? wasPlayingBeforeScrub : !userPaused
     seekBubble.isHidden = true
     if duration > 0 { wheel.durationSeconds = duration }
     wheel.progress = value
     grid.progress = value
     wheel.currentText = format(duration * value)
-    engine.seek(to: duration * value, resume: wasPlayingBeforeScrub)
+    engine.seek(to: duration * value, resume: false)
     isScrubbing = false
-    if wasPlayingBeforeScrub {
+    wasPlayingBeforeScrub = shouldResume
+    if shouldResume {
+      userPaused = false
       engine.play()
+      applyPlaying(true)
+    } else {
+      userPaused = true
+      engine.pause()
+      applyPlaying(false)
     }
   }
 

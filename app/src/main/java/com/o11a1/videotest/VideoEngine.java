@@ -199,6 +199,11 @@ final class VideoEngine {
         player.setPlayWhenReady(false);
     }
 
+    /** The viewer's playback intent, unaffected by transient buffering. */
+    boolean isWantPlay() {
+        return wantPlay;
+    }
+
     void toggle() {
         if (isPlaying()) pause(); else play();
     }

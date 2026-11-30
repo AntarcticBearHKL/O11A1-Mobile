@@ -993,7 +993,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
 
     private void beginScrub() {
         scrubbing = true;
-        wasPlayingBeforeScrub = engine.isPlaying();
+        wasPlayingBeforeScrub = engine.isWantPlay();
         engine.pause();
         showControls();
         durationMs = Math.max(durationMs, engine.player().getDuration());
@@ -1047,7 +1047,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         if (!finished) {
             if (!scrubbing) {
                 scrubbing = true;
-                wasPlayingBeforeScrub = engine.isPlaying();
+                wasPlayingBeforeScrub = engine.isWantPlay();
                 engine.pause();
                 seekBubble.setVisibility(View.VISIBLE);
                 showControls();
@@ -1058,10 +1058,13 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             seekBubble.setText(formatBubble(value));
             return;
         }
+        // A wheel tap can finish without a drag; use the current intent then.
+        if (!scrubbing) wasPlayingBeforeScrub = engine.isWantPlay();
         engine.seekTo((long) (durationMs * ratio));
         scrubbing = false;
         seekBubble.setVisibility(View.GONE);
         if (wasPlayingBeforeScrub) engine.play();
+        else engine.pause();
     }
 
     private static String formatBubble(long ms) {

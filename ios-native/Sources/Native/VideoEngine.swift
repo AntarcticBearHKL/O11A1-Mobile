@@ -445,6 +445,12 @@ final class VideoEngine: NSObject {
     player.pause()
   }
 
+  /// Freeze the picture for an interactive scrub without recording a user
+  /// pause. The matching play() resumes exactly as playback was before.
+  func pauseForSeek() {
+    player.pause()
+  }
+
   func toggle() {
     if isPlaying { pause() } else { play() }
   }
