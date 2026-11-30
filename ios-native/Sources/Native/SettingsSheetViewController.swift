@@ -524,6 +524,15 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
     }
   }
 
+  func scrollViewDidEndDragging(_ scrollView: UIScrollView,
+                                willDecelerate decelerate: Bool) {
+    guard scrollView === scroll, !closing, !decelerate else { return }
+    let pull = max(0, -scrollView.contentOffset.y)
+    if pull > 60 {
+      close()
+    }
+  }
+
   @objc private func close() {
     guard !closing else { return }
     closing = true
