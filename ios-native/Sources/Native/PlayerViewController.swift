@@ -1767,11 +1767,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   @objc private func retryPlayback() {
-    guard item.roomId == 0, !closing else { return }
+    guard !closing else { return }
     loadingView.hide()
     resolutionRetryUsed = false
     mediaRefreshCount = 0
-    loadQuality(min(currentQuality, 64))
+    loadQuality(item.roomId > 0 ? currentQuality : min(currentQuality, 64))
   }
 
   /// Called when every media URL handed to AVPlayer failed. Bust the cached
