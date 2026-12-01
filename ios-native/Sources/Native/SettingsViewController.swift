@@ -571,7 +571,7 @@ private final class SettingsRowCell: UITableViewCell {
                        action: @escaping (Float) -> Void) {
     reset()
     titleRow.isHidden = true
-    body.layoutMargins = UIEdgeInsets(top: 2, left: 5, bottom: 2, right: 6)
+    body.layoutMargins = UIEdgeInsets(top: 2, left: 4, bottom: 2, right: 6)
     slider.isHidden = false
     slider.configure(title: title, valueText: format(fraction),
                      value: max(0, min(1, fraction)))

@@ -207,7 +207,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         });
         LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, dp(52));
-        barParams.leftMargin = dp(7);
+        barParams.leftMargin = dp(6);
         barParams.rightMargin = dp(10);
         barParams.bottomMargin = dp(4);
         list.addView(bar, barParams);    }
