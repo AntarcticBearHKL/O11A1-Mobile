@@ -26,15 +26,16 @@ final class MultiFingerLongPress {
     private boolean swallowing;
     private boolean cancelChildPending;
 
-    private final Runnable longPressRunnable = () -> {
-        if (!active || triggered) return;
-        triggered = true;
-        if (listener != null) listener.onTwoFingerLongPress();
-    };
+    private final Runnable longPressRunnable;
 
     MultiFingerLongPress(Context context, Listener listener) {
         this.listener = listener;
         slop = ViewConfiguration.get(context).getScaledTouchSlop() * 2;
+        longPressRunnable = () -> {
+            if (!active || triggered) return;
+            triggered = true;
+            if (listener != null) listener.onTwoFingerLongPress();
+        };
     }
 
     /**
