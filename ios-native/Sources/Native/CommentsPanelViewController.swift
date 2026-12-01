@@ -1520,8 +1520,8 @@ private final class PanelReplyCell: UITableViewCell {
     NSLayoutConstraint.activate([
       indent.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
       indent.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.1),
-      stack.leadingAnchor.constraint(equalTo: indent.trailingAnchor),
-      stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      stack.leadingAnchor.constraint(equalTo: indent.trailingAnchor, constant: 14),
+      stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
       stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 39),
       stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
     ])
@@ -1677,8 +1677,8 @@ private final class PanelMoreCell: UITableViewCell {
     NSLayoutConstraint.activate([
       indent.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
       indent.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.1),
-      button.leadingAnchor.constraint(equalTo: indent.trailingAnchor),
-      button.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      button.leadingAnchor.constraint(equalTo: indent.trailingAnchor, constant: 14),
+      button.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
       button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 39),
       button.heightAnchor.constraint(equalToConstant: 48),
       button.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
