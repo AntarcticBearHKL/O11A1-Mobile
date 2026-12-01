@@ -49,10 +49,15 @@ final class VideoListView extends FrameLayout {
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private int page = 1;
+    private int generation = 0;
+    private String order = "pubdate";
     private String dynamicOffset = "";
     private boolean dynamicDone = false;
     private boolean loading = false;
     private boolean spaceHeaderShown = false;
+    private LinearLayout sortDock;
+    private TextView latestSort;
+    private TextView playSort;
 
     VideoListView(Context context, BiliExtras extras, Mode mode, long mid, OnOpen onOpen, Runnable onLogin) {
         super(context);
@@ -160,12 +165,110 @@ final class VideoListView extends FrameLayout {
         statusParams.gravity = Gravity.CENTER;
         addView(status, statusParams);
 
+        if (mode == Mode.SPACE) {
+            list.setPadding(0, 0, 0,
+                NativeTheme.dp(context, 96) + navigationBar(context));
+            buildSortDock();
+        }
+
+        load();
+    }
+
+    private void buildSortDock() {
+        Context context = getContext();
+        int softPink = 0xFFF6C9D5;
+        int deepPink = 0xFFB65D78;
+        int softBlue = 0xFFCFE8F7;
+        int deepBlue = 0xFF4B7F9C;
+        int[] soft = {softPink, softBlue};
+        int[] deep = {deepPink, deepBlue};
+
+        sortDock = new LinearLayout(context);
+        sortDock.setOrientation(LinearLayout.HORIZONTAL);
+        sortDock.setGravity(Gravity.CENTER);
+        sortDock.setPadding(NativeTheme.dp(context, 5), 0,
+            NativeTheme.dp(context, 5), 0);
+        sortDock.setBackground(NativeTheme.glassPanel(
+            context, NativeTheme.dp(context, 18)));
+        sortDock.setElevation(NativeTheme.dp(context, 12));
+        sortDock.setClipToOutline(true);
+        LayoutParams dockParams = new LayoutParams(
+            NativeTheme.dp(context, 304), NativeTheme.dp(context, 66));
+        dockParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        dockParams.bottomMargin = NativeTheme.dp(context, 28) + navigationBar(context);
+        addView(sortDock, dockParams);
+
+        latestSort = sortButton("新发布", soft[0], deep[0]);
+        playSort = sortButton("播放量", soft[1], deep[1]);
+        latestSort.setOnClickListener(v -> setOrder("pubdate"));
+        playSort.setOnClickListener(v -> setOrder("click"));
+        LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(
+            0, NativeTheme.dp(context, 52), 1f);
+        first.leftMargin = NativeTheme.dp(context, 5);
+        first.rightMargin = NativeTheme.dp(context, 2);
+        LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(
+            0, NativeTheme.dp(context, 52), 1f);
+        second.leftMargin = NativeTheme.dp(context, 2);
+        second.rightMargin = NativeTheme.dp(context, 5);
+        sortDock.addView(latestSort, first);
+        sortDock.addView(playSort, second);
+        updateSortButtons();
+    }
+
+    private TextView sortButton(String label, int soft, int deep) {
+        TextView button = new TextView(getContext());
+        button.setText(label);
+        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
+        button.setTypeface(NativeTheme.titleTypeface());
+        button.setGravity(Gravity.CENTER);
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setTag(new int[]{soft, deep});
+        return button;
+    }
+
+    private void updateSortButtons() {
+        if (latestSort == null || playSort == null) return;
+        TextView[] buttons = {latestSort, playSort};
+        String[] values = {"pubdate", "click"};
+        boolean dark = NativeTheme.isDark(getContext());
+        for (int i = 0; i < buttons.length; i += 1) {
+            TextView button = buttons[i];
+            int[] colors = (int[]) button.getTag();
+            if (colors == null || colors.length < 2) continue;
+            boolean on = order.equals(values[i]);
+            button.setTextColor(on ? colors[1] : (dark ? colors[0] : colors[1]));
+            if (on) {
+                button.setBackground(NativeTheme.rounded(
+                    colors[0], NativeTheme.dp(getContext(), 18)));
+            } else {
+                button.setBackground(null);
+            }
+        }
+    }
+
+    private void setOrder(String next) {
+        if (next.equals(order)) return;
+        order = next;
+        generation += 1;
+        loading = false;
+        page = 1;
+        adapter.setItems(new ArrayList<>());
+        list.scrollToPosition(0);
+        status.setVisibility(GONE);
+        updateSortButtons();
+        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
         load();
     }
 
     private static int statusBar(Context context) {
         int id = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
         return id > 0 ? context.getResources().getDimensionPixelSize(id) : NativeTheme.dp(context, 24);
+    }
+
+    private static int navigationBar(Context context) {
+        int id = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        return id > 0 ? context.getResources().getDimensionPixelSize(id) : 0;
     }
 
     private void load() {
@@ -176,18 +279,21 @@ final class VideoListView extends FrameLayout {
             status.setVisibility(VISIBLE);
         }
         final int request = page;
+        final int requestGeneration = generation;
         final String requestDynamicOffset = dynamicOffset;
+        final String requestOrder = order;
         pool.execute(() -> {
             JSONObject result;
             if (mode == Mode.DYNAMIC) {
                 result = extras.dynamicFeed(requestDynamicOffset, "all");
             } else if (mode == Mode.SPACE) {
-                result = extras.space(mid, request, "pubdate");
+                result = extras.space(mid, request, requestOrder);
             } else {
                 result = extras.following(request);
             }
             final JSONObject value = result;
             main.post(() -> {
+                if (requestGeneration != generation) return;
                 loading = false;
                 if (value == null || !value.optBoolean("ok", false)) {
                     if (adapter.getItemCount() == 0) {
@@ -248,6 +354,8 @@ final class VideoListView extends FrameLayout {
     }
 
     void reload() {
+        generation += 1;
+        loading = false;
         adapter.setItems(new ArrayList<>());
         page = 1;
         dynamicOffset = "";

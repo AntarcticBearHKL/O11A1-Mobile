@@ -26,6 +26,12 @@ final class UpProfileViewController: UIViewController, UITableViewDataSource,
   private let sortBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
   private let latestButton = UIButton(type: .custom)
   private let playButton = UIButton(type: .custom)
+  private let sortThemes: [(soft: UIColor, deep: UIColor)] = [
+    (UIColor(red: 0.965, green: 0.788, blue: 0.835, alpha: 1),
+     UIColor(red: 0.714, green: 0.365, blue: 0.471, alpha: 1)),
+    (UIColor(red: 0.812, green: 0.910, blue: 0.969, alpha: 1),
+     UIColor(red: 0.294, green: 0.498, blue: 0.612, alpha: 1)),
+  ]
   private var items: [VideoItem] = []
   private var page = 1
   private var order = "pubdate"
@@ -439,10 +445,13 @@ final class UpProfileViewController: UIViewController, UITableViewDataSource,
 
   private func updateSort() {
     sortDock.layer.borderColor = NativeTheme.hairline.cgColor
+    let dark = traitCollection.userInterfaceStyle == .dark
     for (index, button) in [latestButton, playButton].enumerated() {
       let on = (index == 0 && order == "pubdate") || (index == 1 && order == "click")
-      button.backgroundColor = on ? NativeTheme.foreground : .clear
-      button.setTitleColor(on ? NativeTheme.background : NativeTheme.secondary, for: .normal)
+      let theme = sortThemes[index % sortThemes.count]
+      button.backgroundColor = on ? theme.soft : .clear
+      button.setTitleColor(on ? theme.deep : (dark ? theme.soft : theme.deep),
+                           for: .normal)
       button.layer.borderWidth = 0
     }
   }
