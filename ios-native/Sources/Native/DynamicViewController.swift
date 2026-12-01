@@ -15,6 +15,7 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
   private let scroll = UIScrollView()
   private let list = UIStackView()
   private let refreshControl = UIRefreshControl()
+  private let topFade = TopBlurView()
 
   private let loadingStack = UIStackView()
   private let loadingSpinner = UIActivityIndicatorView(style: .medium)
@@ -71,6 +72,7 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
                                        bottom: 112 + view.safeAreaInsets.bottom,
                                        right: 0)
     scroll.verticalScrollIndicatorInsets.top = view.safeAreaInsets.top
+    topFade.updateHeight(safeAreaTop: view.safeAreaInsets.top)
   }
 
   private func buildList() {
@@ -103,6 +105,17 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
       list.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
       list.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
     ])
+
+    topFade.isUserInteractionEnabled = false
+    topFade.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(topFade)
+    NSLayoutConstraint.activate([
+      topFade.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      topFade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      topFade.topAnchor.constraint(equalTo: view.topAnchor),
+    ])
+    topFade.updateHeight(safeAreaTop: view.safeAreaInsets.top)
+    view.bringSubviewToFront(topFade)
   }
 
   private func buildLoading() {
@@ -475,7 +488,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     mediaScroll.alwaysBounceHorizontal = true
     mediaScroll.clipsToBounds = true
     mediaScroll.isHidden = true
-    mediaScroll.contentInset = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
+    mediaScroll.contentInset = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
     mediaScroll.heightAnchor.constraint(equalToConstant: 380).isActive = true
     mediaScroll.addSubview(mediaStack)
     mediaStack.axis = .horizontal
@@ -506,14 +519,14 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     top.spacing = 12
     top.isLayoutMarginsRelativeArrangement = true
     top.directionalLayoutMargins = NSDirectionalEdgeInsets(
-      top: 10, leading: 6, bottom: 0, trailing: 6)
+      top: 10, leading: 10, bottom: 0, trailing: 10)
 
     let bottom = UIStackView(arrangedSubviews: [videoCard, articleCard, footer])
     bottom.axis = .vertical
     bottom.spacing = 12
     bottom.isLayoutMarginsRelativeArrangement = true
     bottom.directionalLayoutMargins = NSDirectionalEdgeInsets(
-      top: 0, leading: 6, bottom: 10, trailing: 6)
+      top: 0, leading: 10, bottom: 10, trailing: 10)
 
     let content = UIStackView(arrangedSubviews: [top, mediaScroll, bottom])
     content.axis = .vertical
@@ -760,7 +773,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     mediaScroll.isHidden = urls.isEmpty
     guard !urls.isEmpty else { return }
     mediaScroll.alwaysBounceHorizontal = urls.count > 1
-    mediaScroll.contentOffset = CGPoint(x: -6, y: 0)
+    mediaScroll.contentOffset = CGPoint(x: -10, y: 0)
 
     for url in urls {
       let image = UIImageView()
@@ -773,10 +786,10 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
 
       if urls.count == 1 {
         image.widthAnchor.constraint(
-          equalTo: contentView.widthAnchor, constant: -12).isActive = true
+          equalTo: contentView.widthAnchor, constant: -20).isActive = true
       } else {
         image.widthAnchor.constraint(
-          lessThanOrEqualTo: contentView.widthAnchor, constant: -24).isActive = true
+          lessThanOrEqualTo: contentView.widthAnchor, constant: -36).isActive = true
         image.widthAnchor.constraint(lessThanOrEqualToConstant: 380).isActive = true
         let preferred = image.widthAnchor.constraint(equalToConstant: 380)
         preferred.priority = .defaultHigh

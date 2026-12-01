@@ -87,8 +87,8 @@ final class DynamicPostRow extends FrameLayout {
         LayoutParams separatorParams = new LayoutParams(
             LayoutParams.MATCH_PARENT, Math.max(1, dp(0.5f)));
         separatorParams.gravity = Gravity.TOP;
-        separatorParams.leftMargin = dp(6);
-        separatorParams.rightMargin = dp(6);
+        separatorParams.leftMargin = dp(10);
+        separatorParams.rightMargin = dp(10);
         addView(separator, separatorParams);
 
         LinearLayout header = new LinearLayout(context);
@@ -97,8 +97,8 @@ final class DynamicPostRow extends FrameLayout {
         header.setMinimumHeight(dp(54));
         LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        headerParams.leftMargin = dp(6);
-        headerParams.rightMargin = dp(6);
+        headerParams.leftMargin = dp(10);
+        headerParams.rightMargin = dp(10);
         content.addView(header, headerParams);
 
         avatar = new ImageView(context);
@@ -144,8 +144,8 @@ final class DynamicPostRow extends FrameLayout {
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         textParams.topMargin = dp(12);
-        textParams.leftMargin = dp(6);
-        textParams.rightMargin = dp(6);
+        textParams.leftMargin = dp(10);
+        textParams.rightMargin = dp(10);
         content.addView(text, textParams);
 
         // Full-bleed image rail with tall cards and horizontal fling.
@@ -153,7 +153,7 @@ final class DynamicPostRow extends FrameLayout {
         media.setHorizontalScrollBarEnabled(false);
         media.setOverScrollMode(OVER_SCROLL_NEVER);
         media.setClipToPadding(false);
-        media.setPadding(dp(6), 0, dp(6), 0);
+        media.setPadding(dp(10), 0, dp(10), 0);
         media.setVisibility(GONE);
         LinearLayout.LayoutParams mediaParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -175,8 +175,8 @@ final class DynamicPostRow extends FrameLayout {
         LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         videoParams.topMargin = dp(12);
-        videoParams.leftMargin = dp(6);
-        videoParams.rightMargin = dp(6);
+        videoParams.leftMargin = dp(10);
+        videoParams.rightMargin = dp(10);
         content.addView(videoCard, videoParams);
 
         FrameLayout coverHost = new FrameLayout(context) {
@@ -234,8 +234,8 @@ final class DynamicPostRow extends FrameLayout {
         LinearLayout.LayoutParams articleParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, dp(84));
         articleParams.topMargin = dp(12);
-        articleParams.leftMargin = dp(6);
-        articleParams.rightMargin = dp(6);
+        articleParams.leftMargin = dp(10);
+        articleParams.rightMargin = dp(10);
         content.addView(articleCard, articleParams);
         articleCard.setOnClickListener(v -> {
             if (!linkURL.isEmpty() && onLink != null) {
@@ -284,8 +284,8 @@ final class DynamicPostRow extends FrameLayout {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT);
         footerParams.topMargin = dp(14);
-        footerParams.leftMargin = dp(6);
-        footerParams.rightMargin = dp(6);
+        footerParams.leftMargin = dp(10);
+        footerParams.rightMargin = dp(10);
         content.addView(footer, footerParams);
 
         likeCount = new TextView(context);
@@ -421,8 +421,8 @@ final class DynamicPostRow extends FrameLayout {
 
         int count = Math.min(9, images.size());
         int screen = getResources().getDisplayMetrics().widthPixels;
-        int singleWidth = screen - dp(12);
-        int cardWidth = Math.max(dp(220), Math.min(dp(380), screen - dp(24)));
+        int singleWidth = screen - dp(20);
+        int cardWidth = Math.max(dp(220), Math.min(dp(380), screen - dp(40)));
         int cardHeight = dp(380);
         for (int i = 0; i < count; i += 1) {
             ImageView image = new ImageView(getContext());

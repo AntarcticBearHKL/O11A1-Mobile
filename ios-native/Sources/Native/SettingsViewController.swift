@@ -238,7 +238,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     let label = UILabel()
     label.text = title
     label.font = UIFont.systemFont(ofSize: 15, weight: .bold)
-    label.textColor = NativeTheme.foreground
+    label.textColor = settingsThemes[section % settingsThemes.count].accent
     holder.addSubview(label)
     label.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
@@ -275,8 +275,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     if case .logout = sections[indexPath.section].rows[indexPath.row] {
       return cell
     }
-    let index = indexPath.section * 7 + indexPath.row
-    cell.applyTheme(settingsThemes[index % settingsThemes.count])
+    cell.applyTheme(settingsThemes[indexPath.section % settingsThemes.count])
     return cell
   }
 

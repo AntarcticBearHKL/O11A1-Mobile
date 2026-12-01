@@ -2,6 +2,7 @@ package com.o11a1.videotest;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
@@ -97,6 +98,19 @@ final class DynamicView extends FrameLayout {
         });
         addView(scroll, new LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        int topHeight = statusBar(context) + dp(18);
+        FrostedBackdropView topBlur = new FrostedBackdropView(context);
+        topBlur.setClickable(false);
+        addView(topBlur, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
+        View fade = new View(context);
+        GradientDrawable fadeDrawable = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0x00FFFFFF & NativeTheme.background(context),
+                NativeTheme.background(context)});
+        fade.setBackground(fadeDrawable);
+        fade.setClickable(false);
+        addView(fade, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
 
         loadingView = buildLoading(context);
         addView(loadingView, centeredParams());
