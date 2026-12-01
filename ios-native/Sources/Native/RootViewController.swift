@@ -343,6 +343,12 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       if dynamic == nil {
         let list = DynamicViewController()
         list.onOpenVideo = { [weak self] item in self?.openPlayer(item, from: nil) }
+        list.onOpenComments = { [weak self] item in
+          self?.presentDynamicComments(item)
+        }
+        list.onToolbar = { [weak self] hidden in
+          self?.setTopChromeHidden(hidden, animated: true)
+        }
         list.onLogin = { [weak self, weak list] in
           guard let self = self else { return }
           let login = LoginViewController()
@@ -400,6 +406,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       list.onSelect = { [weak self] item in
         self?.openPlayer(item, from: nil)
       }
+      list.onToolbar = { [weak self] hidden in
+        self?.setTopChromeHidden(hidden, animated: true)
+      }
       list.onLogin = { [weak self, weak list] in
         guard let self = self else { return }
         let login = LoginViewController()
@@ -411,6 +420,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     case "settings":
       let settings = SettingsViewController()
       settings.embedded = true
+      settings.onToolbar = { [weak self] hidden in
+        self?.setTopChromeHidden(hidden, animated: true)
+      }
       let nav = UINavigationController(rootViewController: settings)
       nav.setNavigationBarHidden(true, animated: false)
       nav.navigationBar.prefersLargeTitles = false
@@ -429,6 +441,13 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     for child in root.subviews {
       installHomeSearchDependency(in: child)
     }
+  }
+
+  private func presentDynamicComments(_ item: DynamicItem) {
+    guard let oid = Int64(item.id), oid > 0 else { return }
+    let controller = CommentsPanelViewController(aid: oid, commentType: 17)
+    controller.modalPresentationStyle = .overFullScreen
+    present(controller, animated: true)
   }
 
   private func showChild(_ controller: UIViewController) {

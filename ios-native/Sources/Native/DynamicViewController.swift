@@ -1,14 +1,16 @@
 import UIKit
 
-/// Followed creators' latest videos and posts. Flat, content-first layout:
-/// one quiet filter row, then a timeline of avatars, text, media and videos.
-final class DynamicViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+/// Followed creators' timeline. Chrome is deliberately absent: the list runs
+/// under one soft top blur, and the whole page is a flat stack of posts split
+/// by the same dividers used by comments.
+final class DynamicViewController: UIViewController, UITableViewDataSource,
+  UITableViewDelegate {
   var onOpenVideo: ((VideoItem) -> Void)?
+  var onOpenComments: ((DynamicItem) -> Void)?
   var onLogin: (() -> Void)?
+  var onToolbar: ((Bool) -> Void)?
 
-  private let filterBar = UIStackView()
-  private var filterButtons: [UIButton] = []
-  private let refreshButton = UIButton(type: .system)
+  private let topFade = TopBlurView()
   private let table = UITableView(frame: .zero, style: .plain)
   private let refreshControl = UIRefreshControl()
 
@@ -30,32 +32,37 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
   private var page = 1
   private var loading = false
   private var hasMore = true
-  private var filter = "all"
   private var failed = false
   private var needsLogin = false
   private var requestToken = 0
-  private var fillPasses = 0
   private var pendingRefresh = false
 
-  private let filterNames = ["全部", "视频", "图文"]
-  private let filterValues = ["all", "video", "image"]
+  private var lastScrollY: CGFloat = 0
+  private var toolbarHidden = false
+  private var lastToolbarChange: CFTimeInterval = 0
 
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = NativeTheme.background
 
-    buildFilters()
     buildList()
+    buildTopFade()
     buildLoading()
     buildState()
     buildFooter()
-    applyFilterStyle()
     reload()
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    toolbarHidden = false
+    onToolbar?(false)
   }
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    updateBottomInset()
+    updateInsets()
+    topFade.updateHeight(safeAreaTop: view.safeAreaInsets.top)
     if table.tableFooterView === footer {
       footer.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 44)
     }
@@ -63,54 +70,15 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
 
   override func viewSafeAreaInsetsDidChange() {
     super.viewSafeAreaInsetsDidChange()
-    updateBottomInset()
+    updateInsets()
   }
 
-  private func updateBottomInset() {
-    table.contentInset = UIEdgeInsets(top: 0, left: 0,
+  private func updateInsets() {
+    table.contentInset = UIEdgeInsets(top: view.safeAreaInsets.top + 12,
+                                      left: 0,
                                       bottom: 112 + view.safeAreaInsets.bottom,
                                       right: 0)
-  }
-
-  // MARK: - Chrome
-
-  private func buildFilters() {
-    filterBar.axis = .horizontal
-    filterBar.spacing = 6
-    filterBar.alignment = .center
-    view.addSubview(filterBar)
-    filterBar.translatesAutoresizingMaskIntoConstraints = false
-
-    for index in 0..<filterValues.count {
-      let button = UIButton(type: .custom)
-      button.tag = index
-      button.setTitle(filterNames[index], for: .normal)
-      button.titleLabel?.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
-      button.contentEdgeInsets = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
-      button.layer.cornerRadius = 10
-      button.layer.cornerCurve = .continuous
-      button.heightAnchor.constraint(equalToConstant: 30).isActive = true
-      button.addTarget(self, action: #selector(filterTapped(_:)), for: .touchUpInside)
-      filterButtons.append(button)
-      filterBar.addArrangedSubview(button)
-    }
-
-    let config = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-    refreshButton.setImage(UIImage(systemName: "arrow.clockwise", withConfiguration: config),
-                           for: .normal)
-    refreshButton.tintColor = NativeTheme.tertiary
-    refreshButton.addTarget(self, action: #selector(refreshTapped), for: .touchUpInside)
-    view.addSubview(refreshButton)
-    refreshButton.translatesAutoresizingMaskIntoConstraints = false
-
-    NSLayoutConstraint.activate([
-      filterBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
-      filterBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
-      refreshButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
-      refreshButton.centerYAnchor.constraint(equalTo: filterBar.centerYAnchor),
-      refreshButton.widthAnchor.constraint(equalToConstant: 30),
-      refreshButton.heightAnchor.constraint(equalToConstant: 30),
-    ])
+    table.verticalScrollIndicatorInsets.top = view.safeAreaInsets.top
   }
 
   private func buildList() {
@@ -119,10 +87,11 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
     table.dataSource = self
     table.delegate = self
     table.rowHeight = UITableView.automaticDimension
-    table.estimatedRowHeight = 260
+    table.estimatedRowHeight = 330
     table.register(DynamicPostCell.self, forCellReuseIdentifier: DynamicPostCell.reuseID)
     table.showsVerticalScrollIndicator = false
     table.contentInsetAdjustmentBehavior = .never
+    table.allowsSelection = false
     table.backgroundView = nil
     refreshControl.tintColor = NativeTheme.navBlue
     refreshControl.addTarget(self, action: #selector(refreshPulled), for: .valueChanged)
@@ -132,9 +101,21 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
     NSLayoutConstraint.activate([
       table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      table.topAnchor.constraint(equalTo: filterBar.bottomAnchor, constant: 8),
+      table.topAnchor.constraint(equalTo: view.topAnchor),
       table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
+  }
+
+  private func buildTopFade() {
+    topFade.isUserInteractionEnabled = false
+    view.addSubview(topFade)
+    topFade.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      topFade.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      topFade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      topFade.topAnchor.constraint(equalTo: view.topAnchor),
+    ])
+    topFade.updateHeight(safeAreaTop: view.safeAreaInsets.top)
   }
 
   private func buildLoading() {
@@ -221,41 +202,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
     ])
   }
 
-  private func applyFilterStyle() {
-    for (index, button) in filterButtons.enumerated() {
-      let active = filterValues[index] == filter
-      button.backgroundColor = active ? NativeTheme.navSoft : .clear
-      button.setTitleColor(active ? NativeTheme.navBlue : NativeTheme.secondary,
-                           for: .normal)
-    }
-  }
-
-  @objc private func filterTapped(_ sender: UIButton) {
-    let index = sender.tag
-    guard filterValues.indices.contains(index), filterValues[index] != filter else { return }
-    filter = filterValues[index]
-    applyFilterStyle()
-    requestToken += 1
-    loading = false
-    pendingRefresh = false
-    refreshControl.endRefreshing()
-    items = []
-    page = 1
-    hasMore = true
-    fillPasses = 0
-    failed = false
-    needsLogin = false
-    table.reloadData()
-    table.setContentOffset(.zero, animated: false)
-    load(reset: true)
-  }
-
-  @objc private func refreshTapped() {
-    guard !loading else { return }
-    pendingRefresh = true
-    resetAndLoad()
-  }
-
   @objc private func refreshPulled() {
     guard !loading else {
       refreshControl.endRefreshing()
@@ -269,7 +215,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
     requestToken += 1
     page = 1
     hasMore = true
-    fillPasses = 0
     failed = false
     needsLogin = false
     load(reset: true)
@@ -285,7 +230,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
     items = []
     page = 1
     hasMore = true
-    fillPasses = 0
     failed = false
     needsLogin = false
     table.reloadData()
@@ -303,7 +247,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
     loading = true
     updateState()
     updateFooter()
-    BiliAPI.shared.dynamicTimeline(page: page, filter: filter) { [weak self] result in
+    BiliAPI.shared.dynamicTimeline(page: page, filter: "all") { [weak self] result in
       guard let self = self, token == self.requestToken else { return }
       self.loading = false
       switch result {
@@ -330,15 +274,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
         self.hasMore = value.1
         self.page += 1
         self.table.reloadData()
-        let filling = self.fillIfNeeded()
-        if filling && self.items.isEmpty {
-          self.loadingStack.isHidden = false
-          self.stateStack.isHidden = true
-          self.table.isHidden = true
-          self.loadingSpinner.startAnimating()
-        } else {
-          self.updateState()
-        }
+        self.updateState()
       }
       if self.pendingRefresh {
         self.pendingRefresh = false
@@ -346,19 +282,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
       }
       self.updateFooter()
     }
-  }
-
-  @discardableResult
-  private func fillIfNeeded() -> Bool {
-    guard filter != "all", items.count < 8, hasMore, fillPasses < 6 else { return false }
-    fillPasses += 1
-    let token = requestToken
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-      guard let self = self, token == self.requestToken else { return }
-      guard !self.loading, self.hasMore else { return }
-      self.load(reset: false)
-    }
-    return true
   }
 
   private func updateState() {
@@ -405,8 +328,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
       table.tableFooterView = nil
       footerSpinner.stopAnimating()
     }
-    refreshButton.isEnabled = !loading
-    refreshButton.alpha = loading ? 0.35 : 1
   }
 
   @objc private func stateAction() {
@@ -415,7 +336,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
     } else if failed {
       reload()
     } else {
-      refreshTapped()
+      resetAndLoad()
     }
   }
 
@@ -429,14 +350,43 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
     let cell = tableView.dequeueReusableCell(
       withIdentifier: DynamicPostCell.reuseID, for: indexPath) as! DynamicPostCell
     let item = items[indexPath.row]
-    cell.configure(item)
+    cell.configure(item, showsTopSeparator: indexPath.row != 0)
     cell.onVideo = { [weak self] video in
       self?.onOpenVideo?(video)
+    }
+    cell.onOpen = { [weak self] in
+      guard let self = self else { return }
+      if let video = item.video {
+        self.onOpenVideo?(video)
+      } else {
+        self.onOpenComments?(item)
+      }
     }
     return cell
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    // Toolbar follows the scroll direction and returns at the top of the list.
+    let y = scrollView.contentOffset.y + scrollView.contentInset.top
+    let delta = y - lastScrollY
+    lastScrollY = y
+    let now = CACurrentMediaTime()
+    if y <= 6 {
+      if toolbarHidden {
+        toolbarHidden = false
+        onToolbar?(false)
+      }
+    } else if abs(delta) > 3, now - lastToolbarChange > 0.2 {
+      if delta > 0, !toolbarHidden {
+        toolbarHidden = true
+        lastToolbarChange = now
+        onToolbar?(true)
+      } else if delta < 0, toolbarHidden {
+        toolbarHidden = false
+        lastToolbarChange = now
+        onToolbar?(false)
+      }
+    }
     guard !loading, hasMore, !items.isEmpty else { return }
     guard scrollView.contentSize.height > 0 else { return }
     if scrollView.contentOffset.y > scrollView.contentSize.height - scrollView.bounds.height * 1.6 {
@@ -445,10 +395,11 @@ final class DynamicViewController: UIViewController, UITableViewDataSource, UITa
   }
 }
 
-final class DynamicPostCell: UITableViewCell {
+final class DynamicPostCell: UITableViewCell, UIGestureRecognizerDelegate {
   static let reuseID = "DynamicPostCell"
 
   var onVideo: ((VideoItem) -> Void)?
+  var onOpen: (() -> Void)?
 
   private let avatar = UIImageView()
   private let author = UILabel()
@@ -475,31 +426,35 @@ final class DynamicPostCell: UITableViewCell {
 
     avatar.contentMode = .scaleAspectFill
     avatar.clipsToBounds = true
-    avatar.layer.cornerRadius = 17
+    avatar.layer.cornerRadius = 18
     avatar.layer.cornerCurve = .continuous
-    avatar.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.18)
-    contentView.addSubview(avatar)
-    avatar.translatesAutoresizingMaskIntoConstraints = false
+    avatar.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.14)
+    avatar.widthAnchor.constraint(equalToConstant: 36).isActive = true
+    avatar.heightAnchor.constraint(equalToConstant: 36).isActive = true
 
-    author.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+    author.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
     author.textColor = NativeTheme.foreground
     author.numberOfLines = 1
-    time.font = NativeTheme.bodyFont(10)
+    author.lineBreakMode = .byTruncatingTail
+    time.font = NativeTheme.bodyFont(11)
     time.textColor = NativeTheme.tertiary
 
-    let header = UIStackView(arrangedSubviews: [author, time])
-    header.axis = .vertical
-    header.spacing = 2
-    header.alignment = .leading
-    header.heightAnchor.constraint(equalToConstant: 34).isActive = true
+    let names = UIStackView(arrangedSubviews: [author, time])
+    names.axis = .vertical
+    names.spacing = 3
+    names.alignment = .leading
+    let header = UIStackView(arrangedSubviews: [avatar, names])
+    header.axis = .horizontal
+    header.alignment = .center
+    header.spacing = 10
 
-    text.font = NativeTheme.bodyFont(14)
-    text.textColor = NativeTheme.foreground
+    text.font = NativeTheme.bodyFont(15)
+    text.textColor = NativeTheme.foreground.withAlphaComponent(0.92)
     text.numberOfLines = 0
     text.isHidden = true
 
     media.axis = .vertical
-    media.spacing = 4
+    media.spacing = 5
     media.alignment = .fill
     media.isHidden = true
 
@@ -509,32 +464,33 @@ final class DynamicPostCell: UITableViewCell {
 
     let content = UIStackView(arrangedSubviews: [header, text, media, videoCard, footer])
     content.axis = .vertical
-    content.spacing = 10
+    content.spacing = 12
     content.alignment = .fill
-    content.setCustomSpacing(8, after: header)
+    content.setCustomSpacing(12, after: header)
     contentView.addSubview(content)
     content.translatesAutoresizingMaskIntoConstraints = false
 
-    separator.backgroundColor = NativeTheme.hairline
+    separator.backgroundColor = NativeTheme.commentSeparator
     contentView.addSubview(separator)
     separator.translatesAutoresizingMaskIntoConstraints = false
 
     NSLayoutConstraint.activate([
-      avatar.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
-      avatar.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
-      avatar.widthAnchor.constraint(equalToConstant: 34),
-      avatar.heightAnchor.constraint(equalToConstant: 34),
-
-      content.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: 12),
+      content.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
       content.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
-      content.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
-      content.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -16),
+      content.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 18),
+      content.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -22),
 
-      separator.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: 12),
+      // Divider belongs to the top of every post; the first row hides it.
+      separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
       separator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
-      separator.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-      separator.heightAnchor.constraint(equalToConstant: 0.5),
+      separator.topAnchor.constraint(equalTo: contentView.topAnchor),
+      separator.heightAnchor.constraint(equalToConstant: 0.75),
     ])
+
+    let tap = UITapGestureRecognizer(target: self, action: #selector(cellTapped))
+    tap.delegate = self
+    tap.cancelsTouchesInView = false
+    contentView.addGestureRecognizer(tap)
   }
 
   required init?(coder: NSCoder) {
@@ -545,7 +501,8 @@ final class DynamicPostCell: UITableViewCell {
     videoCard.backgroundColor = NativeTheme.surface
     videoCard.layer.cornerRadius = 12
     videoCard.layer.cornerCurve = .continuous
-    videoCard.heightAnchor.constraint(equalToConstant: 82).isActive = true
+    videoCard.clipsToBounds = true
+    videoCard.heightAnchor.constraint(equalToConstant: 92).isActive = true
     videoCard.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(videoTapped)))
 
@@ -553,7 +510,7 @@ final class DynamicPostCell: UITableViewCell {
     videoCover.clipsToBounds = true
     videoCover.layer.cornerRadius = 8
     videoCover.layer.cornerCurve = .continuous
-    videoCover.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.15)
+    videoCover.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.12)
     videoCover.isUserInteractionEnabled = false
     videoCard.addSubview(videoCover)
 
@@ -567,7 +524,7 @@ final class DynamicPostCell: UITableViewCell {
     videoDuration.isUserInteractionEnabled = false
     videoCard.addSubview(videoDuration)
 
-    videoTitle.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+    videoTitle.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
     videoTitle.textColor = NativeTheme.foreground
     videoTitle.numberOfLines = 2
     videoTitle.isUserInteractionEnabled = false
@@ -585,8 +542,8 @@ final class DynamicPostCell: UITableViewCell {
     NSLayoutConstraint.activate([
       videoCover.leadingAnchor.constraint(equalTo: videoCard.leadingAnchor, constant: 8),
       videoCover.centerYAnchor.constraint(equalTo: videoCard.centerYAnchor),
-      videoCover.widthAnchor.constraint(equalToConstant: 120),
-      videoCover.heightAnchor.constraint(equalToConstant: 68),
+      videoCover.widthAnchor.constraint(equalToConstant: 128),
+      videoCover.heightAnchor.constraint(equalToConstant: 76),
 
       videoDuration.trailingAnchor.constraint(equalTo: videoCover.trailingAnchor, constant: -4),
       videoDuration.bottomAnchor.constraint(equalTo: videoCover.bottomAnchor, constant: -4),
@@ -595,11 +552,11 @@ final class DynamicPostCell: UITableViewCell {
 
       videoTitle.leadingAnchor.constraint(equalTo: videoCover.trailingAnchor, constant: 12),
       videoTitle.trailingAnchor.constraint(equalTo: videoCard.trailingAnchor, constant: -12),
-      videoTitle.topAnchor.constraint(equalTo: videoCard.topAnchor, constant: 13),
+      videoTitle.topAnchor.constraint(equalTo: videoCard.topAnchor, constant: 15),
 
       videoMeta.leadingAnchor.constraint(equalTo: videoTitle.leadingAnchor),
       videoMeta.trailingAnchor.constraint(equalTo: videoTitle.trailingAnchor),
-      videoMeta.topAnchor.constraint(equalTo: videoTitle.bottomAnchor, constant: 5),
+      videoMeta.topAnchor.constraint(equalTo: videoTitle.bottomAnchor, constant: 6),
     ])
   }
 
@@ -607,7 +564,7 @@ final class DynamicPostCell: UITableViewCell {
     let footer = UIStackView()
     footer.axis = .horizontal
     footer.alignment = .center
-    footer.spacing = 16
+    footer.spacing = 18
 
     let like = makeStat(iconView: likeIcon, label: likeLabel, symbol: "hand.thumbsup")
     let comment = makeStat(iconView: commentIcon, label: commentLabel, symbol: "bubble.left")
@@ -618,21 +575,21 @@ final class DynamicPostCell: UITableViewCell {
 
   private func makeStat(iconView: UIImageView, label: UILabel,
                         symbol: String) -> UIView {
-    let config = UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)
+    let config = UIImage.SymbolConfiguration(pointSize: 12, weight: .medium)
     iconView.image = UIImage(systemName: symbol, withConfiguration: config)
     iconView.tintColor = NativeTheme.tertiary
     iconView.contentMode = .scaleAspectFit
-    iconView.widthAnchor.constraint(equalToConstant: 13).isActive = true
-    iconView.heightAnchor.constraint(equalToConstant: 13).isActive = true
+    iconView.widthAnchor.constraint(equalToConstant: 14).isActive = true
+    iconView.heightAnchor.constraint(equalToConstant: 14).isActive = true
 
-    label.font = NativeTheme.numberFont(10.5)
+    label.font = NativeTheme.numberFont(11)
     label.textColor = NativeTheme.tertiary
     label.textAlignment = .left
 
     let group = UIStackView(arrangedSubviews: [iconView, label])
     group.axis = .horizontal
     group.alignment = .center
-    group.spacing = 4
+    group.spacing = 5
     return group
   }
 
@@ -640,12 +597,13 @@ final class DynamicPostCell: UITableViewCell {
     super.prepareForReuse()
     video = nil
     onVideo = nil
+    onOpen = nil
     avatar.image = nil
     videoCover.image = nil
     media.arrangedSubviews.forEach { $0.removeFromSuperview() }
   }
 
-  func configure(_ item: DynamicItem) {
+  func configure(_ item: DynamicItem, showsTopSeparator: Bool) {
     author.text = item.author
     time.text = NativeTheme.timeAgo(item.time)
     ImageLoader.shared.load(item.avatar, into: avatar, placeholder: nil)
@@ -655,13 +613,13 @@ final class DynamicPostCell: UITableViewCell {
     } else {
       text.isHidden = false
       let paragraph = NSMutableParagraphStyle()
-      paragraph.minimumLineHeight = 22
-      paragraph.maximumLineHeight = 22
+      paragraph.minimumLineHeight = 25
+      paragraph.maximumLineHeight = 25
       text.attributedText = NSAttributedString(
         string: item.text,
         attributes: [
-          .font: NativeTheme.bodyFont(14),
-          .foregroundColor: NativeTheme.foreground,
+          .font: NativeTheme.bodyFont(15),
+          .foregroundColor: NativeTheme.foreground.withAlphaComponent(0.92),
           .paragraphStyle: paragraph,
         ])
     }
@@ -688,7 +646,8 @@ final class DynamicPostCell: UITableViewCell {
 
     likeLabel.text = o11a1Count(Int64(item.likes))
     commentLabel.text = o11a1Count(Int64(item.comments))
-    separator.backgroundColor = NativeTheme.hairline
+    separator.backgroundColor = NativeTheme.commentSeparator
+    separator.isHidden = !showsTopSeparator
   }
 
   private func buildMedia(_ images: [String]) {
@@ -705,37 +664,55 @@ final class DynamicPostCell: UITableViewCell {
     } else {
       columns = 3
     }
-    let aspect: CGFloat = urls.count == 1 ? 0.625 : 1.0
     var index = 0
     while index < urls.count {
       let row = UIStackView()
       row.axis = .horizontal
-      row.spacing = 4
+      row.spacing = 5
       row.distribution = .fillEqually
       row.alignment = .fill
-      for column in 0..<columns {
-        if index + column < urls.count {
+      for _ in 0..<columns {
+        if index < urls.count {
           let image = UIImageView()
           image.contentMode = .scaleAspectFill
           image.clipsToBounds = true
           image.layer.cornerRadius = 10
           image.layer.cornerCurve = .continuous
-          image.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.14)
-          image.heightAnchor.constraint(
-            equalTo: image.widthAnchor, multiplier: aspect).isActive = true
-          ImageLoader.shared.load(urls[index + column], into: image, placeholder: nil)
+          image.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.12)
+          if columns == 1 {
+            image.heightAnchor.constraint(equalToConstant: 230).isActive = true
+          } else {
+            image.heightAnchor.constraint(
+              equalTo: image.widthAnchor, multiplier: 1).isActive = true
+          }
+          ImageLoader.shared.load(urls[index], into: image, placeholder: nil)
           row.addArrangedSubview(image)
+          index += 1
         } else {
           row.addArrangedSubview(UIView())
         }
       }
-      index += columns
       media.addArrangedSubview(row)
     }
+  }
+
+  @objc private func cellTapped() {
+    onOpen?()
   }
 
   @objc private func videoTapped() {
     guard let video = video else { return }
     onVideo?(video)
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                         shouldReceive touch: UITouch) -> Bool {
+    if touch.view?.isDescendant(of: videoCard) == true { return false }
+    var view = touch.view
+    while let current = view {
+      if current is UIControl { return false }
+      view = current.superview
+    }
+    return true
   }
 }

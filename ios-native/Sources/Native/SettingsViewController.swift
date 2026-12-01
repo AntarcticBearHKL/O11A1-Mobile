@@ -2,6 +2,11 @@ import UIKit
 
 final class SettingsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
   var embedded = false
+  var onToolbar: ((Bool) -> Void)?
+
+  private var lastScrollY: CGFloat = 0
+  private var toolbarHidden = false
+  private var lastToolbarChange: CFTimeInterval = 0
 
   private enum Row {
     case navigation(title: String, value: String?, action: () -> Void)
@@ -178,6 +183,35 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
 
   func numberOfSections(in tableView: UITableView) -> Int {
     return sections.count
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    toolbarHidden = false
+    onToolbar?(false)
+  }
+
+  func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    let y = scrollView.contentOffset.y + scrollView.contentInset.top
+    let delta = y - lastScrollY
+    lastScrollY = y
+    let now = CACurrentMediaTime()
+    if y <= 6 {
+      if toolbarHidden {
+        toolbarHidden = false
+        onToolbar?(false)
+      }
+    } else if abs(delta) > 3, now - lastToolbarChange > 0.2 {
+      if delta > 0, !toolbarHidden {
+        toolbarHidden = true
+        lastToolbarChange = now
+        onToolbar?(true)
+      } else if delta < 0, toolbarHidden {
+        toolbarHidden = false
+        lastToolbarChange = now
+        onToolbar?(false)
+      }
+    }
   }
 
   func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {

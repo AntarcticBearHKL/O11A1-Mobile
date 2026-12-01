@@ -52,6 +52,8 @@ final class ModuleView extends FrameLayout {
     private final String[] filterLabels;
     private final int[] filterValues;
     private int filterIndex = 0;
+    private boolean barHidden = false;
+    private long lastBarChange = 0;
     private int page = 1;
     private String cursor = "";
     private boolean loading = false;
@@ -151,6 +153,7 @@ final class ModuleView extends FrameLayout {
         list.setAdapter(adapter);
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
+                updateToolbar(dy, recyclerView.computeVerticalScrollOffset());
                 if (!recyclerView.canScrollVertically(1)) load(false);
             }
         });
@@ -174,6 +177,19 @@ final class ModuleView extends FrameLayout {
         addView(status, statusParams);
 
         load(true);
+    }
+
+    private void updateToolbar(int dy, int position) {
+        if (Math.abs(dy) < 3) return;
+        boolean hide = dy > 0 && position > NativeTheme.dp(context, 20);
+        if (position <= 8) hide = false;
+        long now = System.currentTimeMillis();
+        if (hide == barHidden || now - lastBarChange < 120) return;
+        barHidden = hide;
+        lastBarChange = now;
+        if (context instanceof MainActivity) {
+            ((MainActivity) context).setBottomBarHidden(hide);
+        }
     }
 
     private int statusBar() {

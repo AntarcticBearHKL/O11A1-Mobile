@@ -62,6 +62,7 @@ final class CommentsPanelView extends FrameLayout {
     private final Context context;
     private final BiliExtras extras;
     private final long aid;
+    private final int commentType;
     private final RecyclerView list;
     private final CommentAdapter adapter = new CommentAdapter();
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
@@ -85,10 +86,16 @@ final class CommentsPanelView extends FrameLayout {
     private long swipeLastAt = 0;
 
     CommentsPanelView(Context context, BiliApi api, BiliExtras extras, long aid) {
+        this(context, api, extras, aid, 1);
+    }
+
+    CommentsPanelView(Context context, BiliApi api, BiliExtras extras, long aid,
+                      int commentType) {
         super(context);
         this.context = context;
         this.extras = extras;
         this.aid = aid;
+        this.commentType = commentType;
         setBackgroundColor(NativeTheme.surface(context));
         setClickable(true);
 
@@ -245,7 +252,7 @@ final class CommentsPanelView extends FrameLayout {
         final int requestPage = page;
         final int requestSort = sort;
         pool.execute(() -> {
-            JSONObject result = extras.comments(aid, requestPage, requestSort);
+            JSONObject result = extras.comments(aid, requestPage, requestSort, commentType);
             final JSONObject value = result;
             main.post(() -> {
                 if (destroyed) return;
@@ -332,7 +339,7 @@ final class CommentsPanelView extends FrameLayout {
         // 加载中 cannot alter the layout. The comment row is never touched.
         if (state.expanded) adapter.notifyMoreChanged(rpid);
         pool.execute(() -> {
-            JSONObject result = extras.commentsReplies(aid, rpid, requestPage);
+            JSONObject result = extras.commentsReplies(aid, rpid, requestPage, commentType);
             final JSONObject value = result;
             main.post(() -> {
                 if (destroyed) return;
@@ -665,7 +672,7 @@ final class CommentsPanelView extends FrameLayout {
             } else {
                 ((CommentHolder) holder).row.setItem(row.item,
                     replyStates.get(row.item.rpid),
-                    () -> toggleReplies(row.item), image);
+                    () -> toggleReplies(row.item), image, position != 0);
             }
         }
 
@@ -781,15 +788,17 @@ final class CommentsPanelView extends FrameLayout {
             super(context);
             setOrientation(VERTICAL);
             setBackgroundColor(Color.TRANSPARENT);
-            setPadding(NativeTheme.dp(context, 14), NativeTheme.dp(context, 20),
+            setPadding(NativeTheme.dp(context, 14), 0,
                 NativeTheme.dp(context, 14), 0);
 
             LinearLayout titleRow = new LinearLayout(context);
             titleRow.setOrientation(HORIZONTAL);
             titleRow.setGravity(Gravity.CENTER_VERTICAL);
             titleRow.setMinimumHeight(NativeTheme.dp(context, 38));
-            addView(titleRow, new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            titleParams.topMargin = NativeTheme.dp(context, 20);
+            addView(titleRow, titleParams);
 
             avatar = new ImageView(context);
             avatar.setBackgroundColor(NativeTheme.tertiary(context));
@@ -877,8 +886,8 @@ final class CommentsPanelView extends FrameLayout {
             separator.setBackgroundColor(NativeTheme.commentSeparator(context));
             LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
-            separatorParams.topMargin = NativeTheme.dp(context, 20);
-            addView(separator, separatorParams);
+            // Divider on the top edge of every comment except the first.
+            addView(separator, 0, separatorParams);
         }
 
         static TextView metric(Context context) {
@@ -894,7 +903,7 @@ final class CommentsPanelView extends FrameLayout {
         }
 
         void setItem(CommentItem item, ReplyState state, RunnableAction toggle,
-                     ImageAction image) {
+                     ImageAction image, boolean showsTopSeparator) {
             onToggle = toggle;
             name.setText(item.user == null || item.user.isEmpty() ? "用户" : item.user);
             location.setText(normalizeLocation(item.location));
@@ -929,7 +938,7 @@ final class CommentsPanelView extends FrameLayout {
             setOnClickListener(v -> {
                 if (onToggle != null) onToggle.run();
             });
-            separator.setVisibility(VISIBLE);
+            separator.setVisibility(showsTopSeparator ? VISIBLE : GONE);
         }
 
         static String normalizeLocation(String raw) {

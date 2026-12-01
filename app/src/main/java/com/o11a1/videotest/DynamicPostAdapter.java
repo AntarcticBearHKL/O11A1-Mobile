@@ -19,10 +19,10 @@ final class DynamicPostAdapter extends RecyclerView.Adapter<DynamicPostAdapter.H
     }
 
     private final List<DynamicItem> items = new ArrayList<>();
-    private final DynamicPostRow.OnVideo onVideo;
+    private final DynamicPostRow.OnOpen onOpen;
 
-    DynamicPostAdapter(DynamicPostRow.OnVideo onVideo) {
-        this.onVideo = onVideo;
+    DynamicPostAdapter(DynamicPostRow.OnOpen onOpen) {
+        this.onOpen = onOpen;
     }
 
     List<DynamicItem> items() {
@@ -47,7 +47,7 @@ final class DynamicPostAdapter extends RecyclerView.Adapter<DynamicPostAdapter.H
     }
 
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        DynamicPostRow row = new DynamicPostRow(parent.getContext(), onVideo);
+        DynamicPostRow row = new DynamicPostRow(parent.getContext(), onOpen);
         row.setLayoutParams(new RecyclerView.LayoutParams(
             RecyclerView.LayoutParams.MATCH_PARENT,
             RecyclerView.LayoutParams.WRAP_CONTENT));
@@ -55,7 +55,7 @@ final class DynamicPostAdapter extends RecyclerView.Adapter<DynamicPostAdapter.H
     }
 
     @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
-        holder.row.bind(items.get(position));
+        holder.row.bind(items.get(position), position != 0);
     }
 
     @Override public int getItemCount() {

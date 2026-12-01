@@ -9,8 +9,12 @@ final class ModuleListViewController: UIViewController, UITableViewDataSource, U
   var onSelect: ((VideoItem) -> Void)?
   var onLogin: (() -> Void)?
   var onClose: (() -> Void)?
+  var onToolbar: ((Bool) -> Void)?
   var embedded = false
 
+  private var lastToolbarY: CGFloat = 0
+  private var toolbarHidden = false
+  private var lastToolbarChange: CFTimeInterval = 0
   private let mode: Mode
   private let targetId: Int64
   private var titleText: String
@@ -364,6 +368,12 @@ final class ModuleListViewController: UIViewController, UITableViewDataSource, U
     }
   }
 
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    toolbarHidden = false
+    onToolbar?(false)
+  }
+
   func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
     return items.count
   }
@@ -388,6 +398,26 @@ final class ModuleListViewController: UIViewController, UITableViewDataSource, U
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    let y = scrollView.contentOffset.y + scrollView.contentInset.top
+    let delta = y - lastToolbarY
+    lastToolbarY = y
+    let now = CACurrentMediaTime()
+    if y <= 6 {
+      if toolbarHidden {
+        toolbarHidden = false
+        onToolbar?(false)
+      }
+    } else if abs(delta) > 3, now - lastToolbarChange > 0.2 {
+      if delta > 0, !toolbarHidden {
+        toolbarHidden = true
+        lastToolbarChange = now
+        onToolbar?(true)
+      } else if delta < 0, toolbarHidden {
+        toolbarHidden = false
+        lastToolbarChange = now
+        onToolbar?(false)
+      }
+    }
     if scrollView.contentOffset.y > scrollView.contentSize.height - scrollView.bounds.height * 2 {
       load(reset: false)
     }

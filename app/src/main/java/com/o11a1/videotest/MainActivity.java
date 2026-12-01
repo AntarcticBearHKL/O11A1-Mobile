@@ -177,6 +177,10 @@ public final class MainActivity extends Activity
 
     private void showTab(int index) {
         if (currentView != null) content.removeView(currentView);
+        toolbarHidden = false;
+        if (overlay == null && myView == null && moduleView == null) {
+            tabBar.setHidden(false, false);
+        }
         String entryId;
         switch (index) {
             case 0:
@@ -187,7 +191,8 @@ public final class MainActivity extends Activity
             case 1:
                 if (dynamic == null) {
                     dynamic = new DynamicView(this, extras,
-                        (item, source) -> openPlayer(item, source), this::showLogin);
+                        (item, source) -> openPlayer(item, source),
+                        this::openDynamicComments, this::showLogin);
                 }
                 currentView = dynamic;
                 entryId = "dynamic";
@@ -303,9 +308,49 @@ public final class MainActivity extends Activity
     }
 
     @Override public void onToolbarHidden(boolean hidden) {
+        setBottomBarHidden(hidden);
+    }
+
+    /** Used by Dynamic/Settings/Module pages for the same scroll behaviour. */
+    void setBottomBarHidden(boolean hidden) {
         toolbarHidden = hidden;
         if (searchVisible) return;
         tabBar.setHidden(hidden, true);
+    }
+
+    private void openDynamicComments(DynamicItem item) {
+        if (item == null || item.id == null) return;
+        long oid;
+        try {
+            oid = Long.parseLong(item.id.trim());
+        } catch (Throwable error) {
+            return;
+        }
+        if (oid <= 0) return;
+        CommentsPanelView panel = new CommentsPanelView(this, api, extras, oid, 17);
+        FrameLayout holder = new FrameLayout(this);
+        holder.setBackgroundColor(NativeTheme.surface(this));
+        holder.addView(panel, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ImageButton close = new ImageButton(this);
+        close.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
+        close.setColorFilter(NativeTheme.foreground(this));
+        close.setBackground(NativeTheme.rounded(NativeTheme.glass(this),
+            NativeTheme.dp(this, 22)));
+        close.setPadding(NativeTheme.dp(this, 10), NativeTheme.dp(this, 10),
+            NativeTheme.dp(this, 10), NativeTheme.dp(this, 10));
+        FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
+            NativeTheme.dp(this, 44), NativeTheme.dp(this, 44));
+        closeParams.gravity = Gravity.BOTTOM | Gravity.END;
+        closeParams.rightMargin = NativeTheme.dp(this, 18);
+        closeParams.bottomMargin = NativeTheme.dp(this, 28) + bottomInset();
+        holder.addView(close, closeParams);
+        android.app.Dialog dialog = new SideLyingDialog(this,
+            android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        dialog.setContentView(holder);
+        dialog.setOnDismissListener(d -> panel.destroy());
+        close.setOnClickListener(v -> dialog.dismiss());
+        dialog.show();
     }
 
     @Override public void onSearchVisibility(boolean visible) {

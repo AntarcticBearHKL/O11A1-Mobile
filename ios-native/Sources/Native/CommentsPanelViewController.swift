@@ -12,6 +12,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   var onPullDownEnded: ((Bool) -> Void)?
   var onScroll: ((CGFloat, CGFloat) -> Void)?
   private let aid: Int64
+  private let commentType: Int
   private let card = UIView()
   private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
   private let tint = UIView()
@@ -77,8 +78,9 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     let id: Int64
   }
 
-  init(aid: Int64) {
+  init(aid: Int64, commentType: Int = 1) {
     self.aid = aid
+    self.commentType = commentType
     super.init(nibName: nil, bundle: nil)
     modalPresentationStyle = .overFullScreen
   }
@@ -437,7 +439,8 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     }
     loading = true
     let pageValue = page
-    BiliAPI.shared.comments(aid: aid, page: pageValue, sort: sort) { [weak self] result in
+    BiliAPI.shared.comments(aid: aid, page: pageValue, sort: sort,
+                            commentType: commentType) { [weak self] result in
       guard let self = self else { return }
       self.loading = false
       switch result {
@@ -504,7 +507,8 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
         expanded: false,
         loading: loadingReplies.contains(item.rpid),
         hasMoreReplies: false,
-        replyExhausted: false)
+        replyExhausted: false,
+        showsTopSeparator: indexPath.row != 0)
       cell.onToggleReplies = { [weak self] in
         guard let self = self else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -637,7 +641,8 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   private func fetchReplyPage(root: Int64, page: Int,
                               expandWhenLoaded: Bool = false) {
     reloadMoreRow(root)
-    BiliAPI.shared.commentReplies(aid: aid, root: root, page: page) { [weak self] result in
+    BiliAPI.shared.commentReplies(aid: aid, root: root, page: page,
+                                  commentType: commentType) { [weak self] result in
       guard let self = self else { return }
       self.loadingReplies.remove(root)
       self.setReplyLoading(false, root: root)
@@ -1070,9 +1075,11 @@ private final class PanelCommentCell: UITableViewCell {
       bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 6),
       bodyStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -20),
 
+      // The divider belongs to the top edge of each new comment, not its
+      // bottom edge. The first comment hides it in `configure`.
       separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       separator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      separator.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      separator.topAnchor.constraint(equalTo: contentView.topAnchor),
       separator.heightAnchor.constraint(equalToConstant: 0.75),
     ])
   }
@@ -1113,7 +1120,7 @@ private final class PanelCommentCell: UITableViewCell {
 
   func configure(_ item: CommentItem, replies items: [CommentItem],
                  expanded: Bool, loading: Bool, hasMoreReplies: Bool,
-                 replyExhausted: Bool) {
+                 replyExhausted: Bool, showsTopSeparator: Bool = true) {
     let displayName = item.name.isEmpty ? "用户" : item.name
     name.attributedText = NSAttributedString(
       string: displayName,
@@ -1144,6 +1151,7 @@ private final class PanelCommentCell: UITableViewCell {
       setReplyLoading(loading && !expanded)
     }
     separator.backgroundColor = NativeTheme.commentSeparator
+    separator.isHidden = !showsTopSeparator
     if !measureOnly {
       ImageLoader.shared.load(item.face, into: avatar)
     }

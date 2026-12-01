@@ -301,10 +301,15 @@ final class BiliExtras {
     }
 
     JSONObject comments(long aid, int page, int sort) {
+        return comments(aid, page, sort, 1);
+    }
+
+    JSONObject comments(long aid, int page, int sort, int commentType) {
         JSONObject out = new JSONObject();
         try {
             int order = sort == 0 ? 0 : 1;
-            String raw = cookies.request("https://api.bilibili.com/x/v2/reply?type=1&oid=" + aid
+            String raw = cookies.request("https://api.bilibili.com/x/v2/reply?type=" + commentType
+                + "&oid=" + aid
                 + "&pn=" + Math.max(1, page) + "&sort=" + order, null, null);
             JSONObject data = new JSONObject(raw).optJSONObject("data");
             JSONArray replies = data == null ? null : data.optJSONArray("replies");
@@ -328,9 +333,14 @@ final class BiliExtras {
     }
 
     JSONObject commentsReplies(long aid, long root, int page) {
+        return commentsReplies(aid, root, page, 1);
+    }
+
+    JSONObject commentsReplies(long aid, long root, int page, int commentType) {
         JSONObject out = new JSONObject();
         try {
-            JSONObject json = fetch("https://api.bilibili.com/x/v2/reply/reply?type=1&oid=" + aid
+            JSONObject json = fetch("https://api.bilibili.com/x/v2/reply/reply?type="
+                + commentType + "&oid=" + aid
                 + "&root=" + root + "&pn=" + Math.max(1, page) + "&ps=20");
             int code = json.optInt("code", -1);
             if (code != 0) return apiFailure(code, json.optString("message", "回复加载失败"));

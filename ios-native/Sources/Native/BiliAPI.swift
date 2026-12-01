@@ -621,14 +621,15 @@ final class BiliAPI {
     }
   }
 
-  func comments(aid: Int64, page: Int, sort: Int = 1,
+  func comments(aid: Int64, page: Int, sort: Int = 1, commentType: Int = 1,
                 completion: @escaping (Result<[CommentItem], Error>) -> Void) {
-    let key = "comments:\(aid):\(page):\(sort)"
+    let key = "comments:\(commentType):\(aid):\(page):\(sort)"
     if let cached = commentsCache.get(key) {
       DispatchQueue.main.async { completion(.success(cached)) }
       return
     }
-    run({ self.client.comments(aid: aid, page: page, sort: sort) }) { result in
+    run({ self.client.comments(aid: aid, page: page, sort: sort,
+                               commentType: commentType) }) { result in
       switch result {
       case .failure(let error): completion(.failure(error))
       case .success(let json):
@@ -642,9 +643,10 @@ final class BiliAPI {
     }
   }
 
-  func commentReplies(aid: Int64, root: Int64, page: Int,
+  func commentReplies(aid: Int64, root: Int64, page: Int, commentType: Int = 1,
                       completion: @escaping (Result<[CommentItem], Error>) -> Void) {
-    run({ self.client.commentsReplies(aid: aid, root: root, page: page) }) { result in
+    run({ self.client.commentsReplies(aid: aid, root: root, page: page,
+                                      commentType: commentType) }) { result in
       switch result {
       case .failure(let error): completion(.failure(error))
       case .success(let json): completion(.success(self.commentItems(json)))

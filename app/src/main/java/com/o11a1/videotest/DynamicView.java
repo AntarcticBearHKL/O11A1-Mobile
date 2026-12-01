@@ -3,7 +3,6 @@ package com.o11a1.videotest;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -27,10 +26,14 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Followed creators' latest videos and posts, matching the iOS dynamic tab. */
+/** Flat followed-creator timeline with no top chrome, matching iOS. */
 final class DynamicView extends FrameLayout {
     interface OnVideo {
         void open(VideoItem item, View source);
+    }
+
+    interface OnComments {
+        void open(DynamicItem item);
     }
 
     private static final int ACTION_NONE = 0;
@@ -40,10 +43,10 @@ final class DynamicView extends FrameLayout {
 
     private final BiliExtras extras;
     private final Runnable onLogin;
+    private final OnVideo onVideo;
+    private final OnComments onComments;
     private final DynamicPostAdapter adapter;
     private final RecyclerView list;
-    private final ImageView refresh;
-    private final TextView[] tabs = new TextView[3];
     private final LinearLayout loadingView;
     private final LinearLayout stateView;
     private ImageView stateIcon;
@@ -53,82 +56,62 @@ final class DynamicView extends FrameLayout {
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    private final String[] filterLabels = {"全部", "视频", "图文"};
-    private final String[] filterValues = {"all", "video", "image"};
-
-    private String filter = "all";
     private int page = 1;
     private boolean loading = false;
     private boolean hasMore = true;
     private boolean failed = false;
     private boolean needsLogin = false;
     private int token = 0;
-    private int fillPasses = 0;
     private int stateAction = ACTION_NONE;
 
-    DynamicView(Context context, BiliExtras extras, OnVideo onVideo, Runnable onLogin) {
+    private int lastScrollY = 0;
+    private boolean toolbarHidden = false;
+    private long lastToolbarChange = 0;
+
+    DynamicView(Context context, BiliExtras extras, OnVideo onVideo,
+                OnComments onComments, Runnable onLogin) {
         super(context);
         this.extras = extras;
+        this.onVideo = onVideo;
+        this.onComments = onComments;
         this.onLogin = onLogin;
         setBackgroundColor(NativeTheme.background(context));
-
-        LinearLayout filterRow = new LinearLayout(context);
-        filterRow.setOrientation(LinearLayout.HORIZONTAL);
-        filterRow.setGravity(Gravity.CENTER_VERTICAL);
-        LayoutParams filterParams = new LayoutParams(
-            LayoutParams.WRAP_CONTENT, dp(30));
-        filterParams.leftMargin = dp(18);
-        filterParams.topMargin = statusBar(context) + dp(12);
-        addView(filterRow, filterParams);
-        for (int i = 0; i < tabs.length; i += 1) {
-            TextView tab = new TextView(context);
-            tab.setText(filterLabels[i]);
-            tab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            tab.setTypeface(NativeTheme.titleTypeface());
-            tab.setGravity(Gravity.CENTER);
-            tab.setPadding(dp(14), 0, dp(14), 0);
-            final int index = i;
-            tab.setOnClickListener(v -> selectFilter(index));
-            LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(30));
-            if (i > 0) tabParams.leftMargin = dp(6);
-            filterRow.addView(tab, tabParams);
-            tabs[i] = tab;
-        }
-
-        refresh = new ImageView(context);
-        refresh.setImageResource(R.drawable.ic_refresh);
-        refresh.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        refresh.setPadding(dp(7), dp(7), dp(7), dp(7));
-        refresh.setColorFilter(NativeTheme.tertiary(context));
-        refresh.setOnClickListener(v -> refreshNow());
-        LayoutParams refreshParams = new LayoutParams(dp(30), dp(30));
-        refreshParams.gravity = Gravity.TOP | Gravity.END;
-        refreshParams.rightMargin = dp(18);
-        refreshParams.topMargin = statusBar(context) + dp(12);
-        addView(refresh, refreshParams);
 
         list = new RecyclerView(context);
         list.setLayoutManager(new LinearLayoutManager(context));
         list.setClipToPadding(false);
         list.setBackgroundColor(Color.TRANSPARENT);
-        adapter = new DynamicPostAdapter((item, source) -> {
-            if (onVideo != null) onVideo.open(item, source);
-        });
+        adapter = new DynamicPostAdapter(this::openPost);
         list.setAdapter(adapter);
-        list.setPadding(0, 0, 0, dp(112) + navigationBar(context));
+        list.setPadding(0, statusBar(context) + dp(12), 0,
+            dp(112) + navigationBar(context));
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView view, int dx, int dy) {
+                updateToolbar(dy);
                 if (!loading && hasMore && adapter.size() > 0
                     && !view.canScrollVertically(1)) {
                     load(false);
                 }
             }
         });
-        LayoutParams listParams = new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
-        listParams.topMargin = statusBar(context) + dp(50);
-        addView(list, listParams);
+        addView(list, new LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        // Soft gradient blur behind the status bar, same material as the feed.
+        FrostedBackdropView topBlur = new FrostedBackdropView(context);
+        LayoutParams blurParams = new LayoutParams(
+            LayoutParams.MATCH_PARENT, statusBar(context) + dp(18));
+        addView(topBlur, blurParams);
+        topBlur.setSource(list);
+        View fade = new View(context);
+        GradientDrawable fadeDrawable = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0x00FFFFFF & NativeTheme.background(context),
+                NativeTheme.background(context)});
+        fade.setBackground(fadeDrawable);
+        fade.setClickable(false);
+        addView(fade, new LayoutParams(
+            LayoutParams.MATCH_PARENT, statusBar(context) + dp(18)));
 
         loadingView = buildLoading(context);
         addView(loadingView, centeredParams());
@@ -137,9 +120,34 @@ final class DynamicView extends FrameLayout {
         stateView.setVisibility(GONE);
         addView(stateView, centeredParams());
 
-        applyTabStyles();
         showLoading();
         load(true);
+    }
+
+    private void openPost(DynamicItem item, View source) {
+        if (item == null) return;
+        if (item.video != null && onVideo != null) {
+            onVideo.open(item.video, source);
+        } else if (onComments != null) {
+            onComments.open(item);
+        }
+    }
+
+    private void updateToolbar(int dy) {
+        if (Math.abs(dy) < 3) return;
+        if (getContext() instanceof MainActivity) {
+            MainActivity host = (MainActivity) getContext();
+            long now = System.currentTimeMillis();
+            if (dy > 0 && !toolbarHidden && now - lastToolbarChange > 220) {
+                toolbarHidden = true;
+                lastToolbarChange = now;
+                host.setBottomBarHidden(true);
+            } else if (dy < 0 && toolbarHidden && now - lastToolbarChange > 220) {
+                toolbarHidden = false;
+                lastToolbarChange = now;
+                host.setBottomBarHidden(false);
+            }
+        }
     }
 
     private LinearLayout buildLoading(Context context) {
@@ -169,8 +177,8 @@ final class DynamicView extends FrameLayout {
         view.setPadding(dp(40), 0, dp(40), 0);
 
         FrameLayout iconWrap = new FrameLayout(context);
-        GradientDrawable iconBg = NativeTheme.rounded(NativeTheme.navSoft(context), dp(28));
-        iconWrap.setBackground(iconBg);
+        iconWrap.setBackground(NativeTheme.rounded(
+            NativeTheme.navSoft(context), dp(28)));
         view.addView(iconWrap, new LinearLayout.LayoutParams(dp(56), dp(56)));
 
         stateIcon = new ImageView(context);
@@ -208,7 +216,8 @@ final class DynamicView extends FrameLayout {
         stateButton.setTypeface(NativeTheme.titleTypeface());
         stateButton.setGravity(Gravity.CENTER);
         stateButton.setPadding(dp(18), 0, dp(18), 0);
-        stateButton.setBackground(NativeTheme.rounded(NativeTheme.navSoft(context), dp(10)));
+        stateButton.setBackground(NativeTheme.rounded(
+            NativeTheme.navSoft(context), dp(10)));
         stateButton.setOnClickListener(v -> handleStateAction());
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, dp(36));
@@ -224,54 +233,6 @@ final class DynamicView extends FrameLayout {
         return params;
     }
 
-    private void applyTabStyles() {
-        for (int i = 0; i < tabs.length; i += 1) {
-            boolean active = filterValues[i].equals(filter);
-            tabs[i].setTextColor(active
-                ? NativeTheme.navBlue(getContext())
-                : NativeTheme.secondary(getContext()));
-            if (active) {
-                tabs[i].setBackground(NativeTheme.rounded(
-                    NativeTheme.navSoft(getContext()), dp(10)));
-            } else {
-                tabs[i].setBackground(null);
-            }
-        }
-    }
-
-    private void selectFilter(int index) {
-        if (index < 0 || index >= filterValues.length) return;
-        if (filterValues[index].equals(filter)) return;
-        filter = filterValues[index];
-        applyTabStyles();
-        token += 1;
-        loading = false;
-        page = 1;
-        hasMore = true;
-        fillPasses = 0;
-        failed = false;
-        needsLogin = false;
-        adapter.setItems(new ArrayList<>());
-        list.scrollToPosition(0);
-        showLoading();
-        updateRefresh();
-        load(true);
-    }
-
-    private void refreshNow() {
-        if (loading) return;
-        token += 1;
-        loading = false;
-        page = 1;
-        hasMore = true;
-        fillPasses = 0;
-        failed = false;
-        needsLogin = false;
-        if (adapter.size() == 0) showLoading();
-        updateRefresh();
-        load(true);
-    }
-
     void destroy() {
         token += 1;
         pool.shutdownNow();
@@ -283,12 +244,10 @@ final class DynamicView extends FrameLayout {
         loading = false;
         page = 1;
         hasMore = true;
-        fillPasses = 0;
         failed = false;
         needsLogin = false;
         adapter.setItems(new ArrayList<>());
         showLoading();
-        updateRefresh();
         load(true);
     }
 
@@ -301,11 +260,9 @@ final class DynamicView extends FrameLayout {
             hasMore = true;
         }
         loading = true;
-        updateRefresh();
         final int requestPage = page;
-        final String requestFilter = filter;
         pool.execute(() -> {
-            JSONObject value = extras.dynamicFeed(requestPage, requestFilter);
+            JSONObject value = extras.dynamicFeed(requestPage, "all");
             main.post(() -> apply(value, reset, requestToken, requestPage));
         });
     }
@@ -313,7 +270,6 @@ final class DynamicView extends FrameLayout {
     private void apply(JSONObject value, boolean reset, int requestToken, int requestPage) {
         if (requestToken != token) return;
         loading = false;
-        updateRefresh();
 
         if (value == null || !value.optBoolean("ok", false)) {
             failed = true;
@@ -352,29 +308,12 @@ final class DynamicView extends FrameLayout {
         page = requestPage + 1;
 
         if (adapter.size() == 0) {
-            if (fillNextPage()) {
-                showLoading();
-            } else {
-                showState("还没有新动态",
-                    "关注 UP 主更新后，新视频和动态会按时间出现在这里。",
-                    "刷新", R.drawable.ic_nav_dynamic, ACTION_REFRESH);
-            }
+            showState("还没有新动态",
+                "关注 UP 主更新后，新视频和动态会按时间出现在这里。",
+                "刷新", R.drawable.ic_nav_dynamic, ACTION_REFRESH);
         } else {
             hideTransient();
-            fillNextPage();
         }
-    }
-
-    private boolean fillNextPage() {
-        if ("all".equals(filter) || adapter.size() >= 8 || !hasMore || fillPasses >= 6) {
-            return false;
-        }
-        fillPasses += 1;
-        final int scheduledToken = token;
-        list.postDelayed(() -> {
-            if (scheduledToken == token && !loading && hasMore) load(false);
-        }, 120);
-        return true;
     }
 
     private void showLoading() {
@@ -409,13 +348,8 @@ final class DynamicView extends FrameLayout {
         } else if (stateAction == ACTION_RETRY) {
             reload();
         } else if (stateAction == ACTION_REFRESH) {
-            refreshNow();
+            reload();
         }
-    }
-
-    private void updateRefresh() {
-        refresh.setEnabled(!loading);
-        refresh.setAlpha(loading ? 0.35f : 1f);
     }
 
     private int dp(float value) {

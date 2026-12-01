@@ -832,13 +832,13 @@ final class O11A1BiliClient {
     return comments(aid: aid, page: page, sort: 1)
   }
 
-  func comments(aid: Int64, page: Int, sort: Int) -> Data {
+  func comments(aid: Int64, page: Int, sort: Int, commentType: Int = 1) -> Data {
     guard aid > 0 else { return o11a1Error("aid missing") }
     ensureBuvid()
     guard let payload = json(
       base: Self.apiBase,
       path: "/x/v2/reply",
-      query: ["type": "1", "oid": "\(aid)", "pn": "\(max(1, page))",
+      query: ["type": "\(commentType)", "oid": "\(aid)", "pn": "\(max(1, page))",
               "ps": "20", "sort": "\(sort == 0 ? 0 : 1)"]
     ),
       o11a1Int(payload["code"]) == 0,
@@ -855,13 +855,14 @@ final class O11A1BiliClient {
     ])
   }
 
-  func commentsReplies(aid: Int64, root: Int64, page: Int) -> Data {
+  func commentsReplies(aid: Int64, root: Int64, page: Int,
+                       commentType: Int = 1) -> Data {
     guard aid > 0, root > 0 else { return o11a1Error("reply root missing") }
     ensureBuvid()
     guard let payload = json(
       base: Self.apiBase,
       path: "/x/v2/reply/reply",
-      query: ["type": "1", "oid": "\(aid)", "root": "\(root)", "pn": "\(max(1, page))", "ps": "20"]
+      query: ["type": "\(commentType)", "oid": "\(aid)", "root": "\(root)", "pn": "\(max(1, page))", "ps": "20"]
     ), o11a1Int(payload["code"]) == 0,
       let data = payload["data"] as? [String: Any] else {
       return o11a1Error("replies unavailable")

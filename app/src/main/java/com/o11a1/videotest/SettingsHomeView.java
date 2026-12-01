@@ -67,6 +67,19 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         scroll.setVerticalScrollBarEnabled(false);
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT,
             LayoutParams.MATCH_PARENT));
+        final boolean[] barHidden = {false};
+        scroll.setOnScrollChangeListener((v, sx, sy, oldX, oldY) -> {
+            int dy = sy - oldY;
+            if (Math.abs(dy) < 3) return;
+            boolean hide = dy > 0 && sy > dp(20);
+            if (sy <= 8) hide = false;
+            if (hide != barHidden[0]) {
+                barHidden[0] = hide;
+                if (context instanceof MainActivity) {
+                    ((MainActivity) context).setBottomBarHidden(hide);
+                }
+            }
+        });
 
         list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
