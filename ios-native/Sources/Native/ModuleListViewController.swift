@@ -163,6 +163,8 @@ final class ModuleListViewController: UIViewController, UITableViewDataSource, U
     tableTopConstraint?.isActive = false
     table.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor).isActive = true
     table.contentInsetAdjustmentBehavior = .never
+    table.showsVerticalScrollIndicator = false
+    table.showsHorizontalScrollIndicator = false
     table.contentInset = UIEdgeInsets(top: 0, left: 0,
                                       bottom: embedded ? 120 : 12, right: 0)
   }
@@ -386,6 +388,7 @@ final class ModuleListViewController: UIViewController, UITableViewDataSource, U
       return cell
     }
     let cell = tableView.dequeueReusableCell(withIdentifier: ModuleMediaCell.reuseID, for: indexPath) as! ModuleMediaCell
+    cell.setHorizontalInset(mode == .history ? 10 : 16)
     cell.configure(item)
     return cell
   }
@@ -429,6 +432,8 @@ final class ModuleMediaCell: UITableViewCell {
   private let meta = UILabel()
   private let duration = UILabel()
   private let badge = UILabel()
+  private var coverLeading: NSLayoutConstraint!
+  private var titleTrailing: NSLayoutConstraint!
 
   override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
     super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -469,15 +474,17 @@ final class ModuleMediaCell: UITableViewCell {
     contentView.addSubview(badge)
 
     [cover, title, meta, duration, badge].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
+    coverLeading = cover.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16)
+    titleTrailing = title.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16)
     NSLayoutConstraint.activate([
-      cover.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+      coverLeading,
       cover.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
       cover.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
       cover.widthAnchor.constraint(equalToConstant: 142),
       cover.heightAnchor.constraint(equalToConstant: 86),
 
       title.leadingAnchor.constraint(equalTo: cover.trailingAnchor, constant: 12),
-      title.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+      titleTrailing,
       title.topAnchor.constraint(equalTo: cover.topAnchor, constant: 2),
 
       meta.leadingAnchor.constraint(equalTo: title.leadingAnchor),
@@ -508,6 +515,11 @@ final class ModuleMediaCell: UITableViewCell {
     badge.text = item.badge
     badge.isHidden = item.badge.isEmpty
     ImageLoader.shared.load(item.pic, into: cover)
+  }
+
+  func setHorizontalInset(_ inset: CGFloat) {
+    coverLeading.constant = inset
+    titleTrailing.constant = -inset
   }
 }
 

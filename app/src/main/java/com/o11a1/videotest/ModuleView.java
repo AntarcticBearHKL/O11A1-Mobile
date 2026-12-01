@@ -148,7 +148,12 @@ final class ModuleView extends FrameLayout {
         list = new RecyclerView(context);
         list.setLayoutManager(new LinearLayoutManager(context));
         list.setClipToPadding(false);
-        adapter = new ModuleAdapter(context, (item, source) -> {
+        if (type == Type.HISTORY) {
+            list.setVerticalScrollBarEnabled(false);
+            list.setHorizontalScrollBarEnabled(false);
+        }
+        int rowPadding = NativeTheme.dp(context, type == Type.HISTORY ? 10 : 16);
+        adapter = new ModuleAdapter(context, rowPadding, (item, source) -> {
             if (listener != null) listener.onItem(item);
         });
         list.setAdapter(adapter);

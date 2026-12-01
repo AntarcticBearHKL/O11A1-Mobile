@@ -34,10 +34,12 @@ final class ModuleAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
 
     private final Context context;
     private final List<ModuleItem> items = new ArrayList<>();
+    private final int horizontalPadding;
     private final OnClick onClick;
 
-    ModuleAdapter(Context context, OnClick onClick) {
+    ModuleAdapter(Context context, int horizontalPadding, OnClick onClick) {
         this.context = context;
+        this.horizontalPadding = horizontalPadding;
         this.onClick = onClick;
     }
 
@@ -70,7 +72,7 @@ final class ModuleAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             return new MessageHolder(row);
         }
-        MediaRow row = new MediaRow(context);
+        MediaRow row = new MediaRow(context, horizontalPadding);
         row.setLayoutParams(new RecyclerView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return new MediaHolder(row);
@@ -119,12 +121,12 @@ final class ModuleAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         private final TextView duration = new TextView(getContext());
         private final TextView badge = new TextView(getContext());
 
-        MediaRow(Context context) {
+        MediaRow(Context context, int horizontalPadding) {
             super(context);
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(NativeTheme.dp(context, 16), NativeTheme.dp(context, 8),
-                NativeTheme.dp(context, 16), NativeTheme.dp(context, 8));
+            setPadding(horizontalPadding, NativeTheme.dp(context, 8),
+                horizontalPadding, NativeTheme.dp(context, 8));
 
             FrameLayout thumb = new FrameLayout(context);
             thumb.setBackground(NativeTheme.rounded(
