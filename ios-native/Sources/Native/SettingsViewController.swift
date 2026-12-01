@@ -428,7 +428,7 @@ private final class SettingsRowCell: UITableViewCell {
     body.alignment = .fill
     body.spacing = 6
     body.isLayoutMarginsRelativeArrangement = true
-    body.layoutMargins = UIEdgeInsets(top: 8, left: 6, bottom: 8, right: 6)
+    body.layoutMargins = UIEdgeInsets(top: 2, left: 6, bottom: 2, right: 6)
     body.translatesAutoresizingMaskIntoConstraints = false
     pill.addSubview(body)
 
@@ -476,7 +476,7 @@ private final class SettingsRowCell: UITableViewCell {
     logoutButton.addTarget(self, action: #selector(logoutTapped), for: .touchUpInside)
     contentView.addSubview(logoutButton)
 
-    let sliderHeight = slider.heightAnchor.constraint(equalToConstant: 34)
+    let sliderHeight = slider.heightAnchor.constraint(equalToConstant: 48)
     sliderHeight.priority = UILayoutPriority(999)
     sliderHeight.isActive = true
 
@@ -547,13 +547,12 @@ private final class SettingsRowCell: UITableViewCell {
                        format: @escaping (Float) -> String,
                        action: @escaping (Float) -> Void) {
     reset()
-    titleLabel.text = title
-    valueLabel.isHidden = false
+    titleRow.isHidden = true
     slider.isHidden = false
-    slider.value = max(0, min(1, fraction))
+    slider.configure(title: title, valueText: format(fraction),
+                     value: max(0, min(1, fraction)))
     sliderFormat = format
     sliderHandler = action
-    valueLabel.text = format(fraction)
   }
 
   func configureLogout(title: String, action: @escaping () -> Void) {
@@ -570,7 +569,7 @@ private final class SettingsRowCell: UITableViewCell {
   }
 
   @objc private func sliderChanged() {
-    valueLabel.text = sliderFormat?(slider.value) ?? ""
+    slider.valueText = sliderFormat?(slider.value) ?? ""
     sliderHandler?(slider.value)
   }
 
@@ -582,39 +581,80 @@ private final class SettingsRowCell: UITableViewCell {
 private final class SettingsBarSlider: UIControl {
   private let track = UIView()
   private let fill = UIView()
-  private let barHeight: CGFloat = 12
+  private let titleLabel = UILabel()
+  private let valueLabel = UILabel()
 
   var value: Float = 0 {
     didSet { setNeedsLayout() }
+  }
+  var valueText = "" {
+    didSet {
+      valueLabel.text = valueText
+      setNeedsLayout()
+    }
   }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = true
+    clipsToBounds = true
+    layer.cornerRadius = 6
+    layer.cornerCurve = .continuous
     track.isUserInteractionEnabled = false
     fill.isUserInteractionEnabled = false
     track.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.10)
     fill.backgroundColor = NativeTheme.navBlue
     addSubview(track)
     addSubview(fill)
+
+    titleLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
+    titleLabel.numberOfLines = 1
+    titleLabel.lineBreakMode = .byTruncatingTail
+    titleLabel.isUserInteractionEnabled = false
+    valueLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    valueLabel.textAlignment = .right
+    valueLabel.isUserInteractionEnabled = false
+    addSubview(titleLabel)
+    addSubview(valueLabel)
   }
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
   }
 
+  func configure(title: String, valueText: String, value: Float) {
+    titleLabel.text = title
+    self.valueText = valueText
+    self.value = value
+  }
+
   override var intrinsicContentSize: CGSize {
-    CGSize(width: UIView.noIntrinsicMetric, height: 34)
+    CGSize(width: UIView.noIntrinsicMetric, height: 48)
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    let y = (bounds.height - barHeight) / 2
-    track.frame = CGRect(x: 0, y: y, width: bounds.width, height: barHeight)
+    track.frame = bounds
     let width = bounds.width * CGFloat(max(0, min(1, value)))
-    fill.frame = CGRect(x: 0, y: y, width: width, height: barHeight)
-    track.layer.cornerRadius = barHeight / 2
-    fill.layer.cornerRadius = barHeight / 2
+    fill.frame = CGRect(x: 0, y: 0, width: width, height: bounds.height)
+    track.layer.cornerRadius = 6
+    fill.layer.cornerRadius = 6
+    track.layer.cornerCurve = .continuous
+    fill.layer.cornerCurve = .continuous
+
+    let inset: CGFloat = 12
+    let valueWidth = min(bounds.width * 0.45,
+                         max(1, valueLabel.intrinsicContentSize.width))
+    valueLabel.frame = CGRect(x: bounds.width - inset - valueWidth,
+                              y: 0, width: valueWidth, height: bounds.height)
+    titleLabel.frame = CGRect(x: inset, y: 0,
+                              width: max(1, valueLabel.frame.minX - inset - 8),
+                              height: bounds.height)
+
+    let covered = width >= titleLabel.frame.maxX
+    let valueCovered = width >= valueLabel.frame.minX
+    titleLabel.textColor = covered ? .white : NativeTheme.foreground
+    valueLabel.textColor = valueCovered ? .white : NativeTheme.secondary
   }
 
   override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {

@@ -2,12 +2,13 @@ package com.o11a1.videotest;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** Flat settings progress bar: small rounded track filled by dragging. */
+/** Settings progress row: title and value sit inside a small-radius bar. */
 final class SettingsBarSlider extends View {
     interface OnValueChanged {
         void onChanged(float value);
@@ -15,26 +16,48 @@ final class SettingsBarSlider extends View {
 
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint valuePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
-    private final float barHeight;
     private final float radius;
+    private final float inset;
     private float value = 0f;
+    private String title = "";
+    private String valueText = "";
     private OnValueChanged listener;
     private boolean dragging = false;
 
     SettingsBarSlider(Context context) {
         super(context);
-        barHeight = NativeTheme.dp(context, 12);
         radius = NativeTheme.dp(context, 6);
+        inset = NativeTheme.dp(context, 12);
         int foreground = NativeTheme.foreground(context);
         trackPaint.setColor((foreground & 0x00FFFFFF) | 0x1A000000);
         fillPaint.setColor(NativeTheme.navBlue(context));
+        titlePaint.setColor(foreground);
+        titlePaint.setTextSize(NativeTheme.dp(context, 13.5f));
+        titlePaint.setTypeface(NativeTheme.titleTypeface());
+        valuePaint.setColor(NativeTheme.secondary(context));
+        valuePaint.setTextSize(NativeTheme.dp(context, 12));
+        valuePaint.setTypeface(NativeTheme.numberTypeface());
+        valuePaint.setTextAlign(Paint.Align.RIGHT);
         setClickable(true);
         setFocusable(true);
     }
 
+    void configure(String title, String valueText, float value) {
+        this.title = title == null ? "" : title;
+        this.valueText = valueText == null ? "" : valueText;
+        setValue(value);
+    }
+
     void setValue(float newValue) {
         value = Math.max(0f, Math.min(1f, newValue));
+        invalidate();
+    }
+
+    void setValueText(String text) {
+        valueText = text == null ? "" : text;
         invalidate();
     }
 
@@ -49,14 +72,28 @@ final class SettingsBarSlider extends View {
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (getWidth() <= 0 || getHeight() <= 0) return;
-        float top = (getHeight() - barHeight) / 2f;
-        rect.set(0f, top, getWidth(), top + barHeight);
+        rect.set(0f, 0f, getWidth(), getHeight());
         canvas.drawRoundRect(rect, radius, radius, trackPaint);
         float filled = getWidth() * value;
         if (filled > 0.5f) {
-            rect.set(0f, top, filled, top + barHeight);
+            rect.set(0f, 0f, filled, getHeight());
             canvas.drawRoundRect(rect, radius, radius, fillPaint);
         }
+
+        float centerY = getHeight() / 2f;
+        float titleBaseline = centerY -
+            (titlePaint.ascent() + titlePaint.descent()) / 2f;
+        float valueBaseline = centerY -
+            (valuePaint.ascent() + valuePaint.descent()) / 2f;
+        float titleWidth = titlePaint.measureText(title);
+        float valueWidth = valuePaint.measureText(valueText);
+        float valueX = getWidth() - inset;
+        titlePaint.setColor(filled >= inset + titleWidth
+            ? Color.WHITE : NativeTheme.foreground(getContext()));
+        valuePaint.setColor(filled >= valueX - valueWidth
+            ? Color.WHITE : NativeTheme.secondary(getContext()));
+        canvas.drawText(title, inset, titleBaseline, titlePaint);
+        canvas.drawText(valueText, valueX, valueBaseline, valuePaint);
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {

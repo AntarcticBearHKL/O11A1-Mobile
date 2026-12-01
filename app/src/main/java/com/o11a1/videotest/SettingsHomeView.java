@@ -203,38 +203,18 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     }
 
     private void addSpeedSlider() {
-        LinearLayout holder = new LinearLayout(context);
-        holder.setOrientation(LinearLayout.VERTICAL);
-        holder.setPadding(dp(8), dp(8), dp(8), dp(8));
-
-        LinearLayout titleRow = new LinearLayout(context);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView titleView = titleView("滚动速度");
-        titleRow.addView(titleView, new LinearLayout.LayoutParams(0,
-            LayoutParams.WRAP_CONTENT, 1f));
-        TextView valueView = valueView(
-            speedLabel(FrictionlessSettings.multiplier(context)));
-        titleRow.addView(valueView, new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        holder.addView(titleRow, new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
         SettingsBarSlider bar = new SettingsBarSlider(context);
-        bar.setValue(speedFraction(FrictionlessSettings.multiplier(context)));
-        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, dp(34));
-        barParams.topMargin = dp(2);
-        holder.addView(bar, barParams);
+        bar.configure("滚动速度",
+            speedLabel(FrictionlessSettings.multiplier(context)),
+            speedFraction(FrictionlessSettings.multiplier(context)));
         bar.setOnValueChangedListener(value -> {
-            valueView.setText(speedLabel(speedValue(value)));
+            bar.setValueText(speedLabel(speedValue(value)));
             FrictionlessSettings.setMultiplier(context, speedValue(value));
         });
-
-        LinearLayout.LayoutParams holderParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        holderParams.bottomMargin = dp(4);
-        list.addView(holder, holderParams);
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, dp(52));
+        barParams.bottomMargin = dp(4);
+        list.addView(bar, barParams);
     }
 
     private void addLogout() {
