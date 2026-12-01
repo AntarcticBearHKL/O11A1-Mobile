@@ -495,7 +495,7 @@ final class DynamicPostCell: UITableViewCell {
     top.spacing = 12
     top.isLayoutMarginsRelativeArrangement = true
     top.directionalLayoutMargins = NSDirectionalEdgeInsets(
-      top: 18, leading: 18, bottom: 0, trailing: 18)
+      top: 10, leading: 18, bottom: 0, trailing: 18)
 
     let bottom = UIStackView(arrangedSubviews: [videoCard, footer])
     bottom.axis = .vertical

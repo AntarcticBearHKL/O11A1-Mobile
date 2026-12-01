@@ -50,7 +50,7 @@ final class DynamicPostRow extends FrameLayout {
 
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(0, dp(18), 0, dp(22));
+        content.setPadding(0, dp(10), 0, dp(22));
         addView(content, new LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
