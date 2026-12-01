@@ -105,7 +105,7 @@ final class GlassTabBarView extends FrameLayout {
 
         contentClip = new View(context);
         contentClip.setBackgroundColor(NativeTheme.isDark(context)
-            ? 0x16000000 : 0x8CFFFFFF);
+            ? 0x94000000 : 0x99FFFFFF);
         addView(contentClip, new LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 

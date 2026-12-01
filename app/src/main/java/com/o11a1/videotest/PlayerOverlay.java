@@ -362,7 +362,12 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         tabDock.setGravity(Gravity.CENTER);
         tabDock.setPadding(NativeTheme.dp(context, 5), 0,
             NativeTheme.dp(context, 5), 0);
-        tabDock.setBackground(NativeTheme.glassPanel(context, NativeTheme.dp(context, 18)));
+        GradientDrawable dockBg = NativeTheme.rounded(
+            NativeTheme.isDark(context) ? 0x94000000 : 0x99FFFFFF,
+            NativeTheme.dp(context, 18));
+        dockBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)),
+            NativeTheme.hairline(context));
+        tabDock.setBackground(dockBg);
         tabDock.setElevation(NativeTheme.dp(context, 10));
         int dockWidth = Math.min(NativeTheme.dp(context, 304),
             context.getResources().getDisplayMetrics().widthPixels - NativeTheme.dp(context, 24));
