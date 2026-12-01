@@ -795,6 +795,10 @@ public final class MainActivity extends Activity
             overlay.close();
             return;
         }
+        if (tabBar != null && tabBar.isExpanded()) {
+            tabBar.collapse();
+            return;
+        }
         super.onBackPressed();
     }
 

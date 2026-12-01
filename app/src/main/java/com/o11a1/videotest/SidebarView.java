@@ -4,8 +4,11 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -27,11 +30,17 @@ final class SidebarView extends FrameLayout {
     private final View panel;
     private final View backdrop;
     private final int panelWidth;
+    private float downX = 0;
+    private float downY = 0;
+    private boolean dragging = false;
+    private VelocityTracker velocity;
+    private final int touchSlop;
 
     SidebarView(Context context, Host host) {
         super(context);
         this.context = context;
         this.host = host;
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         setVisibility(GONE);
 
         backdrop = new View(context);
@@ -130,6 +139,72 @@ final class SidebarView extends FrameLayout {
 
         parent.addView(row, new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56)));
+    }
+
+    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = event.getX();
+                downY = event.getY();
+                dragging = false;
+                if (velocity != null) velocity.recycle();
+                velocity = VelocityTracker.obtain();
+                velocity.addMovement(event);
+                return false;
+            case MotionEvent.ACTION_MOVE:
+                if (velocity != null) velocity.addMovement(event);
+                float dx = event.getX() - downX;
+                float dy = event.getY() - downY;
+                if (!dragging && event.getX() < panelWidth
+                    && dx < -touchSlop && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                    dragging = true;
+                    panel.animate().cancel();
+                    backdrop.animate().cancel();
+                    return true;
+                }
+                return false;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (!dragging && velocity != null) {
+                    velocity.recycle();
+                    velocity = null;
+                }
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (!dragging) return super.onTouchEvent(event);
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_MOVE:
+                float dx = Math.min(0, event.getX() - downX);
+                panel.setTranslationX(dx);
+                backdrop.setAlpha(Math.max(0f, 1f + dx / Math.max(1, panelWidth)));
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                float velocityX = 0;
+                if (velocity != null) {
+                    velocity.addMovement(event);
+                    velocity.computeCurrentVelocity(1000);
+                    velocityX = velocity.getXVelocity();
+                    velocity.recycle();
+                    velocity = null;
+                }
+                float finalDx = Math.min(0, event.getX() - downX);
+                dragging = false;
+                if (finalDx < -panelWidth * 0.25f || velocityX < -350f) {
+                    close();
+                } else {
+                    panel.animate().translationX(0).setDuration(200).start();
+                    backdrop.animate().alpha(1f).setDuration(180).start();
+                }
+                return true;
+            default:
+                return true;
+        }
     }
 
     void open() {

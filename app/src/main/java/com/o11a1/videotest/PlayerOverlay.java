@@ -91,6 +91,10 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private final int navInset;
     private int selectedTab = TAB_COMMENTS;
     private long tabLockUntil = 0;
+    private boolean dockHidden = false;
+    private int dockAccumulator = 0;
+    private long dockLastChange = 0;
+    private int contentScrollPosition = 0;
     private int qualityQn;
     private int loadToken = 0;
     private long initialStartMs = 0;
@@ -1159,11 +1163,55 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             minutes, seconds, millis);
     }
 
+    private void contentScrolled(int delta, int position) {
+        contentScrollPosition = position;
+        if (Math.abs(delta) < 8) return;
+        long now = System.currentTimeMillis();
+        if ((delta > 0) != (dockAccumulator > 0)) {
+            dockAccumulator = 0;
+        }
+        dockAccumulator += delta;
+        if (delta > 0 && !dockHidden && position > NativeTheme.dp(getContext(), 24)
+            && dockAccumulator > NativeTheme.dp(getContext(), 44)
+            && now - dockLastChange > 240) {
+            dockAccumulator = 0;
+            dockLastChange = now;
+            setDockHidden(true, true);
+        } else if (delta < 0 && dockHidden
+            && dockAccumulator < -NativeTheme.dp(getContext(), 16)
+            && now - dockLastChange > 180) {
+            dockAccumulator = 0;
+            dockLastChange = now;
+            setDockHidden(false, true);
+        }
+    }
+
+    private void setDockHidden(boolean hidden, boolean animate) {
+        if (dockHidden == hidden) return;
+        dockHidden = hidden;
+        dockAccumulator = 0;
+        tabDock.setEnabled(!hidden);
+        float distance = tabDock.getHeight() + NativeTheme.dp(getContext(), 28);
+        if (animate) {
+            tabDock.animate().cancel();
+            tabDock.animate()
+                .translationY(hidden ? distance : 0)
+                .setDuration(500)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+        } else {
+            tabDock.animate().cancel();
+            tabDock.setTranslationY(hidden ? distance : 0);
+        }
+    }
+
     private void selectTab(int index) {
         if (index < 0 || index > 2) return;
         if (index != TAB_COMMENTS && System.currentTimeMillis() < tabLockUntil) {
             return;
         }
+        contentScrollPosition = 0;
+        if (dockHidden) setDockHidden(false, false);
         selectedTab = index;
         if (detailView != null) detailView.setVisibility(index == TAB_DETAIL
             ? View.VISIBLE : View.GONE);
@@ -1233,6 +1281,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             }
         });
         detailView.setOnSwipeListener(this::selectAdjacentTab);
+        detailView.setOnContentScrollListener(this::contentScrolled);
         detailView.setPlaybackState(qualityQn, danmakuOn, loopOn);
         contentHost.addView(detailView, 0, new FrameLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -1244,6 +1293,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         if (commentsView != null) return commentsView;
         commentsView = new CommentsPanelView(getContext(), api, extras, item.aid);
         commentsView.setOnSwipeListener(direction -> selectAdjacentTab(direction));
+        commentsView.setOnContentScrollListener(this::contentScrolled);
         contentHost.addView(commentsView, 0, new FrameLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         commentsView.setVisibility(selectedTab == TAB_COMMENTS ? View.VISIBLE : View.GONE);
@@ -1255,6 +1305,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         relatedView = new RelatedView(getContext(), extras, item.bvid);
         relatedView.setListener(this::openRelated);
         relatedView.setOnSwipeListener(this::selectAdjacentTab);
+        relatedView.setOnContentScrollListener(this::contentScrolled);
         contentHost.addView(relatedView, 0, new FrameLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         relatedView.setVisibility(selectedTab == TAB_RELATED ? View.VISIBLE : View.GONE);

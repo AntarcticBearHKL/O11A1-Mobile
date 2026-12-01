@@ -258,6 +258,14 @@ final class GlassTabBarView extends FrameLayout {
         requestLayout();
     }
 
+    boolean isExpanded() {
+        return expansion > 0.01f;
+    }
+
+    void collapse() {
+        setExpanded(false, true);
+    }
+
     void setExpanded(boolean expanded, boolean animate) {
         if (expansionAnimator != null) expansionAnimator.cancel();
         float target = expanded ? 1f : 0f;

@@ -104,6 +104,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     private boolean danmakuOn = true;
     private boolean loopOn = false;
     private Listener listener;
+    private ContentScrollListener scrollListener;
     private java.util.function.IntConsumer swipeListener;
     private float swipeDownX = 0;
     private float swipeDownY = 0;
@@ -127,6 +128,12 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         scroll.setClipToPadding(false);
         scroll.setFocusable(false);
         scroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        scroll.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+            int dy = scrollY - oldScrollY;
+            if (dy != 0 && scrollListener != null) {
+                scrollListener.onContentScroll(dy, scrollY);
+            }
+        });
         scroll.setPadding(0, NativeTheme.dp(context, 56), 0,
             NativeTheme.dp(context, 150));
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -433,6 +440,10 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
 
     void setOnSwipeListener(java.util.function.IntConsumer value) {
         swipeListener = value;
+    }
+
+    void setOnContentScrollListener(ContentScrollListener value) {
+        scrollListener = value;
     }
 
     @Override public boolean onInterceptTouchEvent(android.view.MotionEvent event) {

@@ -36,6 +36,7 @@ final class RelatedView extends FrameLayout {
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private Listener listener;
+    private ContentScrollListener scrollListener;
     private java.util.function.IntConsumer swipeListener;
     private float swipeDownX = 0;
     private float swipeDownY = 0;
@@ -51,6 +52,12 @@ final class RelatedView extends FrameLayout {
 
         ScrollView scroll = new ScrollView(context);
         scroll.setClipToPadding(false);
+        scroll.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+            int dy = scrollY - oldScrollY;
+            if (dy != 0 && scrollListener != null) {
+                scrollListener.onContentScroll(dy, scrollY);
+            }
+        });
         scroll.setPadding(0, NativeTheme.dp(context, 56), 0,
             NativeTheme.dp(context, 140));
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -111,6 +118,10 @@ final class RelatedView extends FrameLayout {
 
     void setOnSwipeListener(java.util.function.IntConsumer value) {
         swipeListener = value;
+    }
+
+    void setOnContentScrollListener(ContentScrollListener value) {
+        scrollListener = value;
     }
 
     @Override public boolean onInterceptTouchEvent(android.view.MotionEvent event) {

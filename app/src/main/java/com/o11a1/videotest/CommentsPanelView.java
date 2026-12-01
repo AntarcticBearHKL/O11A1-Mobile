@@ -76,6 +76,7 @@ final class CommentsPanelView extends FrameLayout {
     private boolean hasMore = true;
     private boolean destroyed = false;
     private IntConsumer swipeListener;
+    private ContentScrollListener scrollListener;
     private float swipeStartX = 0;
     private float swipeStartY = 0;
     private boolean swiping = false;
@@ -178,6 +179,10 @@ final class CommentsPanelView extends FrameLayout {
         list.setAdapter(adapter);
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView view, int dx, int dy) {
+                if (scrollListener != null && dy != 0) {
+                    scrollListener.onContentScroll(dy,
+                        view.computeVerticalScrollOffset());
+                }
                 if (!view.canScrollVertically(1)) load(false);
             }
         });
@@ -200,6 +205,10 @@ final class CommentsPanelView extends FrameLayout {
 
     void setOnSwipeListener(IntConsumer value) {
         swipeListener = value;
+    }
+
+    void setOnContentScrollListener(ContentScrollListener value) {
+        scrollListener = value;
     }
 
     private void switchSort(int next) {
