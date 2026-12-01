@@ -342,11 +342,14 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
         ThemeManager.shared.theme = theme
       }
     })
-    let layouts = ["单列大卡", "双列瀑布"]
+    let layouts = ["单列大卡", "双列瀑布", "沉浸式"]
     rows.append(.gridChoices(label: "布局", options: layouts,
-                             selected: HomeFeedLayout.isGrid ? layouts[1] : layouts[0],
-                             columns: 2) { value in
-      HomeFeedLayout.isGrid = (value == layouts[1])
+                             selected: layouts[HomeFeedLayout.mode.rawValue],
+                             columns: 3) { value in
+      if let index = layouts.firstIndex(of: value),
+         let mode = HomeFeedLayout.Mode(rawValue: index) {
+        HomeFeedLayout.mode = mode
+      }
       NotificationCenter.default.post(name: HomeFeedLayout.changed, object: nil)
     })
     rows.append(.toggle(

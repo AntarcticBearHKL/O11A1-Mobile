@@ -41,6 +41,8 @@ struct VideoItem: Equatable {
   var durationSec = 0
   var play: Int64 = 0
   var like: Int64 = 0
+  var coin: Int64 = 0
+  var favorite: Int64 = 0
   var playText = "0"
   var pubdate: Int64 = 0
   var desc = ""
@@ -77,9 +79,13 @@ struct VideoItem: Equatable {
     durationSec = o11a1Int(json["durationSec"])
     play = o11a1Int64(json["play"])
     like = o11a1Int64(json["like"])
-    if like == 0, let stat = json["stat"] as? [String: Any] {
-      like = o11a1Int64(stat["like"])
+    if let stat = json["stat"] as? [String: Any] {
+      if like == 0 { like = o11a1Int64(stat["like"]) }
+      coin = o11a1Int64(stat["coin"])
+      favorite = o11a1Int64(stat["favorite"])
     }
+    if coin == 0 { coin = o11a1Int64(json["coin"]) }
+    if favorite == 0 { favorite = o11a1Int64(json["favorite"]) }
     playText = o11a1String(json["playText"])
     pubdate = o11a1Int64(json["pubdate"])
     desc = o11a1String(json["desc"])

@@ -25,7 +25,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     ("4K", 120), ("1080P60", 116), ("1080P+", 112), ("1080P", 80),
     ("720P60", 74), ("720P", 64), ("480P", 32), ("360P", 16),
   ]
-  private let feedLayouts = ["单列大卡", "双列瀑布"]
+  private let feedLayouts = ["单列大卡", "双列瀑布", "沉浸式"]
   private var sections: [Section] = []
   private var sideLyingObserver: NSObjectProtocol?
 
@@ -138,7 +138,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     ]
     let playlist: [Row] = [
       .navigation(title: "首页布局",
-                  value: HomeFeedLayout.isGrid ? feedLayouts[1] : feedLayouts[0]) {
+                  value: feedLayouts[HomeFeedLayout.mode.rawValue]) {
         [weak self] in self?.showLayoutDrawer()
       },
       .toggle(title: "过滤看过的", isOn: FeedFilterSettings.filterWatched) { value in
@@ -332,9 +332,12 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   private func showLayoutDrawer() {
     presentDrawer([
       .list(options: feedLayouts,
-            selected: HomeFeedLayout.isGrid ? feedLayouts[1] : feedLayouts[0]) {
+            selected: feedLayouts[HomeFeedLayout.mode.rawValue]) {
         [weak self] value in
-        HomeFeedLayout.isGrid = value == "双列瀑布"
+        if let index = feedLayouts.firstIndex(of: value),
+           let mode = HomeFeedLayout.Mode(rawValue: index) {
+          HomeFeedLayout.mode = mode
+        }
         NotificationCenter.default.post(name: HomeFeedLayout.changed, object: nil)
         self?.rebuildSections()
       },

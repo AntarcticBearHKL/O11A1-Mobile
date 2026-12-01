@@ -1,11 +1,36 @@
 import Foundation
 
 enum HomeFeedLayout {
+  enum Mode: Int, CaseIterable {
+    case list = 0
+    case grid = 1
+    case immersive = 2
+  }
+
   static let changed = Notification.Name("O11A1HomeFeedLayoutChanged")
-  private static let key = "home_feed_grid"
+  private static let modeKey = "home_feed_mode"
+  private static let legacyGridKey = "home_feed_grid"
+
+  static var mode: Mode {
+    get {
+      if let raw = UserDefaults.standard.object(forKey: modeKey) as? NSNumber,
+         let value = Mode(rawValue: raw.intValue) {
+        return value
+      }
+      return UserDefaults.standard.bool(forKey: legacyGridKey) ? .grid : .list
+    }
+    set {
+      UserDefaults.standard.set(newValue.rawValue, forKey: modeKey)
+      UserDefaults.standard.set(newValue == .grid, forKey: legacyGridKey)
+    }
+  }
 
   static var isGrid: Bool {
-    get { UserDefaults.standard.bool(forKey: key) }
-    set { UserDefaults.standard.set(newValue, forKey: key) }
+    get { mode == .grid }
+    set { mode = newValue ? .grid : .list }
+  }
+
+  static var isImmersive: Bool {
+    return mode == .immersive
   }
 }

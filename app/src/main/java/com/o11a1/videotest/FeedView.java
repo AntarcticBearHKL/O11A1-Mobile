@@ -46,12 +46,17 @@ final class FeedView extends FrameLayout {
     private final CookieStore cookies;
     private final Host host;
     private final RecyclerView list;
+    private FrostedBackdropView topBlur;
+    private View topFade;
     private LinearLayoutManager layoutManager;
     private final CardAdapter adapter;
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final Handler main = new Handler(Looper.getMainLooper());
     private VideoEngine previewEngine;
     private final List<VideoItem> deferredRows = new ArrayList<>();
+    private final List<VideoItem> items = new ArrayList<>();
+    private ImmersiveFeedView immersive;
+    private boolean immersiveMode = false;
     private String previewKey = "";
     private int previewToken = 0;
     private boolean previewEnabled;
@@ -102,7 +107,9 @@ final class FeedView extends FrameLayout {
         this.host = host;
         fresh = storedFresh();
         frictionlessSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-        grid = NativeTheme.prefs(context).getBoolean("home_grid", false);
+        int initialLayout = HomeFeedLayout.mode(context);
+        grid = initialLayout == HomeFeedLayout.GRID;
+        immersiveMode = initialLayout == HomeFeedLayout.IMMERSIVE;
         previewEnabled = NativeTheme.prefs(context).getBoolean("feed_preview", true);
         setBackgroundColor(NativeTheme.background(context));
         setClipChildren(true);
@@ -177,22 +184,48 @@ final class FeedView extends FrameLayout {
         adapter = new CardAdapter();
         list.setAdapter(adapter);
         addView(list, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        list.setVisibility(immersiveMode ? GONE : VISIBLE);
+
+        immersive = new ImmersiveFeedView(context, api, cookies, new ImmersiveFeedView.Listener() {
+            @Override public void onOpen(VideoItem item, View source) {
+                if (host != null) host.onOpenPlayer(item, source);
+            }
+
+            @Override public void onProfile(long mid) {
+                if (host != null) host.onOpenProfile(mid);
+            }
+
+            @Override public void onNeedMore() {
+                load(false);
+            }
+
+            @Override public void onToolbarHidden(boolean hidden) {
+                toolbarHidden = hidden;
+                if (host != null) host.onToolbarHidden(hidden);
+            }
+        });
+        immersive.setVisibility(immersiveMode ? VISIBLE : GONE);
+        addView(immersive, new LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if (immersiveMode) immersive.start();
 
         // iOS uses a real material blur behind the status bar; the old opaque
         // gradient looked like a flat white/black strip.
         int topHeight = statusBar() + NativeTheme.dp(context, 18);
-        FrostedBackdropView topBlur = new FrostedBackdropView(context);
+        topBlur = new FrostedBackdropView(context);
         topBlur.setClickable(false);
         addView(topBlur, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
-        View fade = new View(context);
+        topFade = new View(context);
         android.graphics.drawable.GradientDrawable fadeDrawable =
             new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0x00FFFFFF & NativeTheme.background(context),
                     NativeTheme.background(context)});
-        fade.setBackground(fadeDrawable);
-        fade.setClickable(false);
-        addView(fade, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
+        topFade.setBackground(fadeDrawable);
+        topFade.setClickable(false);
+        addView(topFade, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
+        topBlur.setVisibility(immersiveMode ? GONE : VISIBLE);
+        topFade.setVisibility(immersiveMode ? GONE : VISIBLE);
 
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             private int lastDy = 0;
@@ -313,8 +346,11 @@ final class FeedView extends FrameLayout {
                 storeFresh(fresh);
                 if (reset) {
                     deferredRows.clear();
+                    items.clear();
+                    items.addAll(rows);
                     adapter.setItems(rows);
                     list.scrollToPosition(0);
+                    syncImmersive();
                     if (!FeedFilterSettings.isActive(context) || !rows.isEmpty()) {
                         reportInitialReady();
                     }
@@ -326,10 +362,12 @@ final class FeedView extends FrameLayout {
                     }
                     int appendStart = adapter.getItemCount();
                     adapter.append(rows);
+                    items.addAll(rows);
+                    syncImmersive();
                     if (allowCruise) frictionlessLoadAttempts = 0;
                     fillFilteredFeed(appendStart);
                 }
-                schedulePreview();
+                if (!immersiveMode) schedulePreview();
             });
         });
     }
@@ -378,7 +416,7 @@ final class FeedView extends FrameLayout {
     }
 
     private void schedulePreview() {
-        if (!previewEnabled) return;
+        if (!previewEnabled || immersiveMode) return;
         main.removeCallbacks(previewRunnable);
         main.postDelayed(previewRunnable, 180);
     }
@@ -401,7 +439,7 @@ final class FeedView extends FrameLayout {
     private final Runnable previewRunnable = this::startPreview;
 
     private void startPreview() {
-        if (!previewEnabled) return;
+        if (!previewEnabled || immersiveMode) return;
         if (searchOpen || grid || touching || isFeedMoving()
             || adapter.getItemCount() == 0) return;
         int first = layoutManager.findFirstVisibleItemPosition();
@@ -769,6 +807,7 @@ final class FeedView extends FrameLayout {
     }
 
     private void maybeLoadMore() {
+        if (immersiveMode) return;
         if (adapter == null || layoutManager == null) return;
         if (touching || isFeedMoving() || !deferredRows.isEmpty()) return;
         if (layoutManager.findLastVisibleItemPosition() >= adapter.getItemCount() - 3) {
@@ -785,8 +824,14 @@ final class FeedView extends FrameLayout {
         List<VideoItem> rows = new ArrayList<>(deferredRows);
         deferredRows.clear();
         adapter.append(rows);
-        schedulePreview();
+        items.addAll(rows);
+        syncImmersive();
+        if (!immersiveMode) schedulePreview();
         maybeLoadMore();
+    }
+
+    private void syncImmersive() {
+        if (immersive != null) immersive.setItems(new ArrayList<>(items));
     }
 
     private boolean isFeedMoving() {
@@ -800,10 +845,18 @@ final class FeedView extends FrameLayout {
     }
 
     void onResumeFeed() {
+        if (immersiveMode) {
+            if (immersive != null) immersive.resume();
+            return;
+        }
         schedulePreview();
     }
 
     void onPauseFeed() {
+        if (immersiveMode && immersive != null) {
+            immersive.pause();
+            return;
+        }
         if (previewEngine != null) previewEngine.pause();
     }
 
@@ -820,6 +873,10 @@ final class FeedView extends FrameLayout {
         if (searchView != null) {
             searchView.destroy();
         }
+        if (immersive != null) {
+            immersive.destroy();
+            immersive = null;
+        }
     }
 
     boolean isSearchOpen() {
@@ -830,16 +887,40 @@ final class FeedView extends FrameLayout {
         return grid;
     }
 
-    void setGrid(boolean value) {
-        if (grid == value) return;
-        grid = value;
-        NativeTheme.prefs(context).edit().putBoolean("home_grid", value).apply();
+    void setLayoutMode(int mode) {
+        int safe = Math.max(HomeFeedLayout.LIST,
+            Math.min(HomeFeedLayout.IMMERSIVE, mode));
+        boolean nextGrid = safe == HomeFeedLayout.GRID;
+        boolean nextImmersive = safe == HomeFeedLayout.IMMERSIVE;
+        HomeFeedLayout.setMode(context, safe);
+        if (grid == nextGrid && immersiveMode == nextImmersive) return;
+        grid = nextGrid;
+        immersiveMode = nextImmersive;
+
         stopFrictionless(false);
         previewHidden(true);
         if (previewEngine != null) previewEngine.pause();
         if (previewEngine != null && previewEngine.view().getParent() instanceof ViewGroup) {
             ((ViewGroup) previewEngine.view().getParent()).removeView(previewEngine.view());
         }
+
+        if (immersiveMode) {
+            list.setVisibility(GONE);
+            topBlur.setVisibility(GONE);
+            topFade.setVisibility(GONE);
+            immersive.setVisibility(VISIBLE);
+            immersive.setItems(new ArrayList<>(items));
+            immersive.start();
+            return;
+        }
+
+        if (immersive != null) {
+            immersive.stop();
+            immersive.setVisibility(GONE);
+        }
+        list.setVisibility(VISIBLE);
+        topBlur.setVisibility(VISIBLE);
+        topFade.setVisibility(VISIBLE);
         layoutManager = grid ? new GridLayoutManager(context, 2)
             : new LinearLayoutManager(context);
         list.setLayoutManager(layoutManager);
@@ -849,6 +930,10 @@ final class FeedView extends FrameLayout {
         adapter.notifyDataSetChanged();
         list.scrollToPosition(0);
         schedulePreview();
+    }
+
+    void setGrid(boolean value) {
+        setLayoutMode(value ? HomeFeedLayout.GRID : HomeFeedLayout.LIST);
     }
 
     void closeSearchFromHost() {

@@ -39,6 +39,7 @@ final class FeedViewController: UIViewController,
   private var previewSource: PlaySource?
   private var previewItemKey = ""
   private var previewPendingKey = ""
+  private let immersiveView = ImmersiveFeedView()
   private var nextPage = 1
   private var fresh = RecommendSeedStore.next
   private var loading = false
@@ -139,6 +140,29 @@ final class FeedViewController: UIViewController,
     stopTouch.delegate = self
     table.addGestureRecognizer(stopTouch)
 
+    immersiveView.isHidden = true
+    view.insertSubview(immersiveView, aboveSubview: table)
+    immersiveView.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      immersiveView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      immersiveView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      immersiveView.topAnchor.constraint(equalTo: view.topAnchor),
+      immersiveView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+    ])
+    immersiveView.onOpen = { [weak self] item, source in
+      self?.open(item, source: source)
+    }
+    immersiveView.onProfile = { [weak self] mid in
+      self?.onProfile?(mid)
+    }
+    immersiveView.onNeedMore = { [weak self] in
+      self?.load(reset: false)
+    }
+    immersiveView.onToolbarHidden = { [weak self] hidden in
+      self?.toolbarHidden = hidden
+      self?.onToolbar?(hidden)
+    }
+
     topFade.isUserInteractionEnabled = false
     view.addSubview(topFade)
     topFade.translatesAutoresizingMaskIntoConstraints = false
@@ -214,6 +238,7 @@ final class FeedViewController: UIViewController,
     NotificationCenter.default.addObserver(
       self, selector: #selector(feedLayoutChanged),
       name: HomeFeedLayout.changed, object: nil)
+    applyFeedMode()
     NotificationCenter.default.addObserver(
       self, selector: #selector(feedPreviewSettingChanged),
       name: FeedPreviewSettings.changed, object: nil)
@@ -263,13 +288,18 @@ final class FeedViewController: UIViewController,
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     if !searchOpen {
-      startPreviewIfNeeded()
+      if HomeFeedLayout.isImmersive {
+        immersiveView.resume()
+      } else {
+        startPreviewIfNeeded()
+      }
     }
   }
 
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     stopFrictionlessScroll(restartPreview: false)
+    immersiveView.pause()
     previewSuspended = true
     unloadPreviewMedia()
   }
@@ -447,6 +477,9 @@ final class FeedViewController: UIViewController,
                               appendStart: Int) {
     hasMore = !rawValues.isEmpty
     nextPage += 1
+    if HomeFeedLayout.isImmersive {
+      immersiveView.setItems(items)
+    }
     statusLabel.isHidden = !items.isEmpty
     if items.isEmpty {
       if FeedFilterSettings.isActive && hasMore
@@ -588,6 +621,7 @@ final class FeedViewController: UIViewController,
   /// Twenty items above the anchor are kept so a small upward flick still has
   /// content; the anchor item is restored to the same screen y after reload.
   private func trimIfNeeded() {
+    if HomeFeedLayout.isImmersive { return }
     guard items.count > maxFeedItems, !loading,
           !table.isDragging, !table.isDecelerating, !table.isTracking,
           !isFrictionlessScrolling,
@@ -699,6 +733,7 @@ final class FeedViewController: UIViewController,
   }
 
   private func loadMoreIfNeeded() {
+    if HomeFeedLayout.isImmersive { return }
     guard !loading, hasMore, !searchOpen, !items.isEmpty else { return }
     let threshold = table.contentSize.height - table.bounds.height * 2.2
     guard table.contentOffset.y > threshold else { return }
@@ -873,6 +908,10 @@ final class FeedViewController: UIViewController,
 
   @objc private func feedLayoutChanged() {
     stopFrictionlessScroll(restartPreview: false)
+    if HomeFeedLayout.isImmersive || !immersiveView.isHidden {
+      applyFeedMode()
+      return
+    }
     let anchor = captureFeedAnchor()
     O11A1Trace.mark(
       "feed",
@@ -892,9 +931,35 @@ final class FeedViewController: UIViewController,
   }
 
   private func applyFeedBackground() {
+    if HomeFeedLayout.isImmersive {
+      view.backgroundColor = .black
+      return
+    }
     view.backgroundColor = HomeFeedLayout.isGrid
       ? NativeTheme.feedBackground
       : NativeTheme.background
+  }
+
+  private func applyFeedMode() {
+    let immersive = HomeFeedLayout.isImmersive
+    immersiveView.isHidden = !immersive
+    table.isHidden = immersive
+    topFade.isHidden = immersive
+    applyFeedBackground()
+    if immersive {
+      previewSuspended = true
+      unloadPreviewMedia()
+      statusLabel.textColor = .white
+      immersiveView.setItems(items)
+      immersiveView.start()
+    } else {
+      immersiveView.stop()
+      previewSuspended = false
+      statusLabel.textColor = NativeTheme.secondary
+      table.rowHeight = feedRowHeight()
+      table.reloadData()
+      startPreviewIfNeeded()
+    }
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -1291,6 +1356,7 @@ final class FeedViewController: UIViewController,
   }
 
   private func startPreviewIfNeeded() {
+    if HomeFeedLayout.isImmersive { return }
     guard FeedPreviewSettings.enabled else {
       unloadPreviewMedia()
       return
@@ -1483,6 +1549,7 @@ final class FeedViewController: UIViewController,
 
   func suspendPreview() {
     stopFrictionlessScroll(restartPreview: false)
+    immersiveView.pause()
     previewSuspended = true
     previewScrubbing = false
     previewToken += 1
@@ -1514,6 +1581,10 @@ final class FeedViewController: UIViewController,
 
   func resumePreview() {
     guard !searchOpen else { return }
+    if HomeFeedLayout.isImmersive {
+      immersiveView.resume()
+      return
+    }
     profilePausedPreview = false
     previewSuspended = false
     startPreviewIfNeeded()
@@ -1531,7 +1602,8 @@ final class FeedViewController: UIViewController,
   }
 
   func isFeedScrolling() -> Bool {
-    return table.isDragging || table.isDecelerating || isFrictionlessScrolling
+    return immersiveView.isScrolling || table.isDragging || table.isDecelerating
+      || isFrictionlessScrolling
   }
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,

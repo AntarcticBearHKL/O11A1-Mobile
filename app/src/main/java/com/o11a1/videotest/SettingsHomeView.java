@@ -28,7 +28,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         boolean settingsLoggedIn();
         void settingsLogin();
         void settingsLogout();
-        void settingsGridChanged(boolean grid);
+        void settingsLayoutChanged(int mode);
         void settingsPreviewChanged(boolean enabled);
         void settingsThemeChanged();
         void settingsFeedFilterChanged();
@@ -47,7 +47,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     private final String[] qualityLabels = {"4K", "1080P60", "1080P+", "1080P",
         "720P60", "720P", "480P", "360P"};
     private final int[] qualityValues = {120, 116, 112, 80, 74, 64, 32, 16};
-    private final String[] layoutLabels = {"单列大卡", "双列瀑布"};
+    private final String[] layoutLabels = HomeFeedLayout.labels;
     private TextView themeValue;
     private TextView qualityValue;
     private TextView layoutValue;
@@ -118,9 +118,9 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             this::showQualityDrawer);
 
         addSection("播放列表");
-        layoutValue = addNavigation("首页布局",
-            NativeTheme.prefs(context).getBoolean("home_grid", false)
-                ? layoutLabels[1] : layoutLabels[0], this::showLayoutDrawer);
+        layoutValue = addNavigation("首页布局", layoutLabels[HomeFeedLayout.mode(context)], this::showLayoutDrawer);
+
+
         addToggle("过滤看过的", FeedFilterSettings.filterWatched(context),
             (button, checked) -> {
                 FeedFilterSettings.setFilterWatched(context, checked);
@@ -335,12 +335,10 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     }
 
     private void showLayoutDrawer() {
-        boolean grid = NativeTheme.prefs(context).getBoolean("home_grid", false);
-        showDrawer(layoutLabels, grid ? 1 : 0, index -> {
-            boolean next = index == 1;
-            NativeTheme.prefs(context).edit().putBoolean("home_grid", next).apply();
+        showDrawer(layoutLabels, HomeFeedLayout.mode(context), index -> {
+            HomeFeedLayout.setMode(context, index);
             if (layoutValue != null) layoutValue.setText(layoutLabels[index]);
-            host.settingsGridChanged(next);
+            host.settingsLayoutChanged(index);
         });
     }
 

@@ -1,0 +1,502 @@
+import UIKit
+
+/// Full-page home feed: one video per screen, autoplay and a right-side rail.
+final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
+  var onOpen: ((VideoItem, UIView) -> Void)?
+  var onProfile: ((Int64) -> Void)?
+  var onNeedMore: (() -> Void)?
+  var onToolbarHidden: ((Bool) -> Void)?
+
+  private let scroll = UIScrollView()
+  private let stack = UIStackView()
+  private var items: [VideoItem] = []
+  private var pages: [ImmersivePageView] = []
+  private var currentIndex = -1
+  private let engine = VideoEngine(name: "immersive")
+  private lazy var playerView = PlayerLayerView(playerLayer: engine.playerLayer)
+  private var token = 0
+  private var active = false
+  private var suspended = false
+  private var moreRequested = false
+  private var lastOffset: CGFloat = 0
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .black
+    clipsToBounds = true
+
+    scroll.backgroundColor = .black
+    scroll.isPagingEnabled = true
+    scroll.showsVerticalScrollIndicator = false
+    scroll.contentInsetAdjustmentBehavior = .never
+    scroll.alwaysBounceVertical = false
+    scroll.delegate = self
+    addSubview(scroll)
+    scroll.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+      scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+      scroll.topAnchor.constraint(equalTo: topAnchor),
+      scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+
+    stack.axis = .vertical
+    stack.spacing = 0
+    stack.alignment = .fill
+    scroll.addSubview(stack)
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+      stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+      stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+      stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+    ])
+
+    engine.playerLayer.videoGravity = .resizeAspectFill
+    playerView.isUserInteractionEnabled = false
+    playerView.alpha = 0
+    configureEngine()
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  func setItems(_ values: [VideoItem]) {
+    let next = values
+    let oldCount = items.count
+    let reset = oldCount == 0 || next.count < oldCount ||
+      (!next.isEmpty && !items.isEmpty && next[0].bvid != items[0].bvid)
+    items = next
+    moreRequested = false
+
+    if reset {
+      pages.forEach { $0.removeFromSuperview() }
+      pages.removeAll()
+      currentIndex = -1
+      for item in items {
+        pages.append(makePage(item))
+      }
+      scroll.setContentOffset(.zero, animated: false)
+    } else if items.count > oldCount {
+      for item in items[oldCount...] {
+        pages.append(makePage(item))
+      }
+    } else {
+      for index in 0..<min(oldCount, items.count) {
+        pages[index].configure(items[index])
+      }
+    }
+
+    if reset && active && !items.isEmpty {
+      DispatchQueue.main.async { [weak self] in
+        self?.activate(0)
+      }
+    }
+    updateMoreIfNeeded()
+  }
+
+  func start() {
+    active = true
+    suspended = false
+    if !items.isEmpty {
+      activate(currentIndex >= 0 ? currentIndex : 0)
+    }
+  }
+
+  func pause() {
+    suspended = true
+    engine.pause()
+  }
+
+  func resume() {
+    guard active else { return }
+    suspended = false
+    if currentIndex >= 0, engine.player.currentItem != nil,
+       playerView.superview != nil {
+      engine.play()
+    } else if !items.isEmpty {
+      activate(currentIndex >= 0 ? currentIndex : 0)
+    }
+  }
+
+  func stop() {
+    suspended = true
+    active = false
+    currentIndex = -1
+    token += 1
+    engine.pause()
+    playerView.removeFromSuperview()
+  }
+
+  func destroy() {
+    token += 1
+    engine.stop()
+    playerView.removeFromSuperview()
+  }
+
+  var isScrolling: Bool {
+    return scroll.isDragging || scroll.isDecelerating
+  }
+
+  private func makePage(_ item: VideoItem) -> ImmersivePageView {
+    let page = ImmersivePageView()
+    page.configure(item)
+    page.onOpen = { [weak self, weak page] in
+      guard let self = self, let page = page else { return }
+      self.onOpen?(item, page)
+    }
+    page.onProfile = { [weak self] mid in
+      self?.onProfile?(mid)
+    }
+    stack.addArrangedSubview(page)
+    page.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor).isActive = true
+    return page
+  }
+
+  private func configureEngine() {
+    engine.onReady = { [weak self] in
+      guard let self = self, self.active, !self.suspended else { return }
+      self.playerView.alpha = 1
+      self.page(at: self.currentIndex)?.hideLoading()
+      self.engine.play()
+    }
+    engine.onError = { [weak self] _ in
+      guard let self = self else { return }
+      self.playerView.alpha = 0
+      self.page(at: self.currentIndex)?.hideLoading()
+    }
+  }
+
+  private func page(at index: Int) -> ImmersivePageView? {
+    return pages.indices.contains(index) ? pages[index] : nil
+  }
+
+  private func indexForOffset() -> Int {
+    guard !pages.isEmpty, scroll.bounds.height > 1 else { return 0 }
+    let raw = Int((scroll.contentOffset.y / scroll.bounds.height).rounded())
+    return max(0, min(pages.count - 1, raw))
+  }
+
+  private func activate(_ index: Int) {
+    guard active, !suspended, pages.indices.contains(index) else { return }
+    if index == currentIndex, engine.player.currentItem != nil,
+       engine.isPlaying {
+      return
+    }
+    let previous = currentIndex
+    currentIndex = index
+    token += 1
+    let requestToken = token
+    engine.pause()
+    playerView.removeFromSuperview()
+    prefetch(after: index, count: 3)
+
+    let item = items[index]
+    let page = pages[index]
+    page.showLoading()
+    BiliAPI.shared.playLow(item) { [weak self] result in
+      guard let self = self, requestToken == self.token,
+            self.active, !self.suspended else { return }
+      guard case .success(let source) = result, !source.url.isEmpty else {
+        page.hideLoading()
+        return
+      }
+      self.playerView.removeFromSuperview()
+      self.playerView.frame = page.mediaHost.bounds
+      self.playerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      self.playerView.alpha = 0
+      page.mediaHost.addSubview(self.playerView)
+      self.engine.load(
+        url: source.url, backup: source.backup, backups: source.backups,
+        headers: BiliAPI.shared.mediaHeaders,
+        autoplay: true, muted: false, loop: true, startAt: 0)
+    }
+    if previous != index {
+      onToolbarHidden?(scroll.contentOffset.y > 0)
+    }
+  }
+
+  private func prefetch(after index: Int, count: Int) {
+    guard !items.isEmpty else { return }
+    let start = index + 1
+    guard start < items.count else { return }
+    let end = min(items.count, start + count)
+    let pixel = max(900, UIScreen.main.bounds.width * UIScreen.main.scale * 1.25)
+    for item in items[start..<end] {
+      if !item.pic.isEmpty {
+        ImageLoader.shared.prefetch(item.pic, maxPixelSize: pixel)
+      }
+      BiliAPI.shared.prefetchPlayQuality(item, qn: 16)
+    }
+  }
+
+  private func updateMoreIfNeeded() {
+    guard !moreRequested, !items.isEmpty else { return }
+    if currentIndex >= items.count - 3 {
+      moreRequested = true
+      onNeedMore?()
+    }
+  }
+
+  func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    guard scrollView === scroll else { return }
+    let index = indexForOffset()
+    if index != currentIndex, !scrollView.isDragging, !scrollView.isDecelerating {
+      activate(index)
+    }
+    if scrollView.contentOffset.y - lastOffset > 8 {
+      onToolbarHidden?(true)
+    } else if scrollView.contentOffset.y - lastOffset < -8 {
+      onToolbarHidden?(false)
+    }
+    lastOffset = scrollView.contentOffset.y
+    updateMoreIfNeeded()
+  }
+
+  func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+    activate(indexForOffset())
+  }
+
+  func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+    activate(indexForOffset())
+  }
+
+  func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+    if !decelerate { activate(indexForOffset()) }
+  }
+}
+
+private final class ImmersivePageView: UIView {
+  var onOpen: (() -> Void)?
+  var onProfile: ((Int64) -> Void)?
+
+  let mediaHost = UIView()
+  private let cover = UIImageView()
+  private let loading = UIActivityIndicatorView(style: .medium)
+  private let title = UILabel()
+  private let playLabel = UILabel()
+  private let rail = UIStackView()
+  private let avatar = UIImageView()
+  private let owner = UILabel()
+  private let likeLabel = UILabel()
+  private let coinLabel = UILabel()
+  private let favoriteLabel = UILabel()
+  private var mid: Int64 = 0
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .black
+    clipsToBounds = true
+
+    cover.contentMode = .scaleAspectFill
+    cover.clipsToBounds = true
+    cover.backgroundColor = .black
+    addSubview(cover)
+    cover.translatesAutoresizingMaskIntoConstraints = false
+
+    mediaHost.backgroundColor = .clear
+    addSubview(mediaHost)
+    mediaHost.translatesAutoresizingMaskIntoConstraints = false
+
+    let topShade = ImmersiveGradientView(
+      colors: [UIColor.black.withAlphaComponent(0.42).cgColor,
+               UIColor.clear.cgColor])
+    addSubview(topShade)
+    topShade.translatesAutoresizingMaskIntoConstraints = false
+
+    let bottomShade = ImmersiveGradientView(
+      colors: [UIColor.clear.cgColor,
+               UIColor.black.withAlphaComponent(0.88).cgColor])
+    addSubview(bottomShade)
+    bottomShade.translatesAutoresizingMaskIntoConstraints = false
+
+    loading.color = .white
+    loading.startAnimating()
+    addSubview(loading)
+    loading.translatesAutoresizingMaskIntoConstraints = false
+
+    title.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+    title.textColor = .white
+    title.numberOfLines = 2
+    title.lineBreakMode = .byTruncatingTail
+    title.layer.shadowColor = UIColor.black.cgColor
+    title.layer.shadowOpacity = 0.45
+    title.layer.shadowRadius = 4
+    title.layer.shadowOffset = CGSize(width: 0, height: 1)
+    addSubview(title)
+    title.translatesAutoresizingMaskIntoConstraints = false
+
+    playLabel.font = NativeTheme.numberFont(11.5)
+    playLabel.textColor = UIColor.white.withAlphaComponent(0.9)
+    playLabel.layer.shadowColor = UIColor.black.cgColor
+    playLabel.layer.shadowOpacity = 0.45
+    playLabel.layer.shadowRadius = 4
+    playLabel.layer.shadowOffset = CGSize(width: 0, height: 1)
+    addSubview(playLabel)
+    playLabel.translatesAutoresizingMaskIntoConstraints = false
+
+    rail.axis = .vertical
+    rail.alignment = .center
+    rail.spacing = 6
+    addSubview(rail)
+    rail.translatesAutoresizingMaskIntoConstraints = false
+
+    avatar.contentMode = .scaleAspectFill
+    avatar.clipsToBounds = true
+    avatar.layer.cornerRadius = 23
+    avatar.layer.cornerCurve = .continuous
+    avatar.backgroundColor = UIColor.white.withAlphaComponent(0.18)
+    avatar.isUserInteractionEnabled = true
+    avatar.widthAnchor.constraint(equalToConstant: 46).isActive = true
+    avatar.heightAnchor.constraint(equalToConstant: 46).isActive = true
+    avatar.addGestureRecognizer(
+      UITapGestureRecognizer(target: self, action: #selector(avatarTapped)))
+    rail.addArrangedSubview(avatar)
+
+    owner.font = UIFont.systemFont(ofSize: 11.5, weight: .semibold)
+    owner.textColor = .white
+    owner.textAlignment = .center
+    owner.numberOfLines = 1
+    owner.lineBreakMode = .byTruncatingTail
+    owner.layer.shadowColor = UIColor.black.cgColor
+    owner.layer.shadowOpacity = 0.5
+    owner.layer.shadowRadius = 3
+    owner.layer.shadowOffset = CGSize(width: 0, height: 1)
+    rail.addArrangedSubview(owner)
+
+    rail.addArrangedSubview(makeStat(symbol: "hand.thumbsup.fill", label: likeLabel))
+    rail.addArrangedSubview(makeStat(symbol: "bitcoinsign.circle.fill", label: coinLabel))
+    rail.addArrangedSubview(makeStat(symbol: "star.fill", label: favoriteLabel))
+
+    NSLayoutConstraint.activate([
+      cover.leadingAnchor.constraint(equalTo: leadingAnchor),
+      cover.trailingAnchor.constraint(equalTo: trailingAnchor),
+      cover.topAnchor.constraint(equalTo: topAnchor),
+      cover.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+      mediaHost.leadingAnchor.constraint(equalTo: leadingAnchor),
+      mediaHost.trailingAnchor.constraint(equalTo: trailingAnchor),
+      mediaHost.topAnchor.constraint(equalTo: topAnchor),
+      mediaHost.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+      topShade.leadingAnchor.constraint(equalTo: leadingAnchor),
+      topShade.trailingAnchor.constraint(equalTo: trailingAnchor),
+      topShade.topAnchor.constraint(equalTo: topAnchor),
+      topShade.heightAnchor.constraint(equalToConstant: 160),
+
+      bottomShade.leadingAnchor.constraint(equalTo: leadingAnchor),
+      bottomShade.trailingAnchor.constraint(equalTo: trailingAnchor),
+      bottomShade.bottomAnchor.constraint(equalTo: bottomAnchor),
+      bottomShade.heightAnchor.constraint(equalToConstant: 360),
+
+      loading.centerXAnchor.constraint(equalTo: centerXAnchor),
+      loading.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+      title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+      title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -94),
+      title.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -132),
+
+      playLabel.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+      playLabel.trailingAnchor.constraint(lessThanOrEqualTo: title.trailingAnchor),
+      playLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -108),
+
+      rail.widthAnchor.constraint(equalToConstant: 74),
+      rail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+      rail.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -104),
+    ])
+
+    let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+    tap.cancelsTouchesInView = false
+    mediaHost.addGestureRecognizer(tap)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  func configure(_ item: VideoItem) {
+    mid = item.mid
+    title.text = item.title
+    playLabel.text = "\(item.playText) 播放"
+    owner.text = item.owner
+    likeLabel.text = o11a1Count(item.like)
+    coinLabel.text = o11a1Count(item.coin)
+    favoriteLabel.text = o11a1Count(item.favorite)
+    cover.image = nil
+    if !item.pic.isEmpty {
+      ImageLoader.shared.load(item.pic, into: cover, placeholder: nil,
+                              maxPixelSize: 1200)
+    }
+    avatar.image = nil
+    if !item.ownerFace.isEmpty {
+      ImageLoader.shared.load(item.ownerFace, into: avatar, placeholder: nil,
+                              maxPixelSize: 120)
+    }
+  }
+
+  func showLoading() {
+    loading.isHidden = false
+    loading.startAnimating()
+  }
+
+  func hideLoading() {
+    loading.stopAnimating()
+    loading.isHidden = true
+  }
+
+  private func makeStat(symbol: String, label: UILabel) -> UIView {
+    let icon = UIImageView(image: UIImage(
+      systemName: symbol,
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)))
+    icon.tintColor = .white
+    icon.contentMode = .scaleAspectFit
+    icon.layer.shadowColor = UIColor.black.cgColor
+    icon.layer.shadowOpacity = 0.45
+    icon.layer.shadowRadius = 3
+    icon.layer.shadowOffset = CGSize(width: 0, height: 1)
+    icon.widthAnchor.constraint(equalToConstant: 28).isActive = true
+    icon.heightAnchor.constraint(equalToConstant: 28).isActive = true
+
+    label.font = NativeTheme.numberFont(11)
+    label.textColor = .white
+    label.textAlignment = .center
+    label.layer.shadowColor = UIColor.black.cgColor
+    label.layer.shadowOpacity = 0.45
+    label.layer.shadowRadius = 3
+    label.layer.shadowOffset = CGSize(width: 0, height: 1)
+
+    let group = UIStackView(arrangedSubviews: [icon, label])
+    group.axis = .vertical
+    group.alignment = .center
+    group.spacing = 1
+    return group
+  }
+
+  @objc private func tapped() {
+    onOpen?()
+  }
+
+  @objc private func avatarTapped() {
+    guard mid > 0 else { return }
+    onProfile?(mid)
+  }
+}
+
+private final class ImmersiveGradientView: UIView {
+  override class var layerClass: AnyClass { CAGradientLayer.self }
+
+  init(colors: [CGColor]) {
+    super.init(frame: .zero)
+    isUserInteractionEnabled = false
+    guard let gradient = layer as? CAGradientLayer else { return }
+    gradient.colors = colors
+    gradient.startPoint = CGPoint(x: 0.5, y: 0)
+    gradient.endPoint = CGPoint(x: 0.5, y: 1)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+}

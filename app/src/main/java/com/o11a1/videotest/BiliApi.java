@@ -691,12 +691,20 @@ final class BiliApi {
         if (search) duration = item.optString("duration", "00:00");
         else duration = duration(item.optInt("duration", 0));
         long play = 0;
+        long like = 0;
+        long coin = 0;
+        long favorite = 0;
         if (search) {
             String playRaw = item.optString("play", "0");
             try { play = Long.parseLong(playRaw); } catch (Throwable ignored) {}
         } else {
             JSONObject stat = item.optJSONObject("stat");
-            if (stat != null) play = stat.optLong("view", 0);
+            if (stat != null) {
+                play = stat.optLong("view", 0);
+                like = stat.optLong("like", 0);
+                coin = stat.optLong("coin", 0);
+                favorite = stat.optLong("favorite", 0);
+            }
         }
         try {
             out.put("bvid", item.optString("bvid", ""));
@@ -715,6 +723,9 @@ final class BiliApi {
             out.put("duration", duration);
             out.put("play", play);
             out.put("playText", count(play));
+            out.put("like", like);
+            out.put("coin", coin);
+            out.put("favorite", favorite);
             out.put("pubdate", item.optLong("pubdate", item.optLong("ctime", 0)));
             out.put("desc", strip(item.optString("desc", item.optString("description", ""))));
             out.put("meta", owner + " · " + count(play) + " 播放");

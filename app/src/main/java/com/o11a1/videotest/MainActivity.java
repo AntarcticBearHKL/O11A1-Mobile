@@ -644,8 +644,8 @@ public final class MainActivity extends Activity
         showLogin(true);
     }
 
-    @Override public void settingsGridChanged(boolean grid) {
-        if (feed != null) feed.setGrid(grid);
+    @Override public void settingsLayoutChanged(int mode) {
+        if (feed != null) feed.setLayoutMode(mode);
     }
 
     @Override public void settingsPreviewChanged(boolean enabled) {

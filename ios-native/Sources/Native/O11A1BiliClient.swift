@@ -408,12 +408,16 @@ final class O11A1BiliClient {
     if duration.isEmpty { duration = "00:00" }
     var plays: Int64 = 0
     var likes: Int64 = 0
+    var coins: Int64 = 0
+    var favorites: Int64 = 0
     if search {
       plays = Int64(o11a1String(item["play"])) ?? 0
       likes = o11a1Int64(item["like"])
     } else if let stat = item["stat"] as? [String: Any] {
       plays = o11a1Int64(stat["view"])
       likes = o11a1Int64(stat["like"])
+      coins = o11a1Int64(stat["coin"])
+      favorites = o11a1Int64(stat["favorite"])
     }
     let playText = o11a1Count(plays)
     let aid = o11a1Int64(item["aid"]) != 0 ? o11a1Int64(item["aid"]) : o11a1Int64(item["id"])
@@ -437,6 +441,8 @@ final class O11A1BiliClient {
       "play": plays,
       "playText": playText,
       "like": likes,
+      "coin": coins,
+      "favorite": favorites,
       "desc": description,
       "meta": "\(owner) · \(playText) 播放"
     ]
