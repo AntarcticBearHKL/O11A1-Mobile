@@ -19,17 +19,18 @@ final class MultiFingerLongPress {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final float[] startX = new float[10];
     private final float[] startY = new float[10];
-    private final Runnable longPressRunnable = () -> {
-        if (!active || triggered) return;
-        triggered = true;
-        if (listener != null) listener.onTwoFingerLongPress();
-    };
 
     private boolean tracking;
     private boolean active;
     private boolean triggered;
     private boolean swallowing;
     private boolean cancelChildPending;
+
+    private final Runnable longPressRunnable = () -> {
+        if (!active || triggered) return;
+        triggered = true;
+        if (listener != null) listener.onTwoFingerLongPress();
+    };
 
     MultiFingerLongPress(Context context, Listener listener) {
         this.listener = listener;
