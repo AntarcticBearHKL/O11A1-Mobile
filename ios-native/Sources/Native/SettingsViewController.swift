@@ -723,7 +723,7 @@ private final class SettingsToggleControl: UIControl {
     accessibilityLabel = "开关"
 
     label.font = UIFont.systemFont(ofSize: 12.5, weight: .semibold)
-    label.textAlignment = .center
+    label.textAlignment = .right
     label.isUserInteractionEnabled = false
     addSubview(label)
 
