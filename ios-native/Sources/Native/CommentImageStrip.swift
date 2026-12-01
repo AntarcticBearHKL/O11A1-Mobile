@@ -127,7 +127,7 @@ final class CommentImageStrip: UIView {
       }
       y += tileHeight + gap
     }
-    let total = rows.isEmpty ? 0 : CGFloat(rows.count) * tileHeight
+    let total: CGFloat = rows.isEmpty ? 0 : CGFloat(rows.count) * tileHeight
       + CGFloat(rows.count - 1) * gap
     if let heightConstraint = heightConstraint,
        abs(heightConstraint.constant - total) > 0.5 {
