@@ -26,7 +26,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private var allowsHomeSearchSwipe: Bool {
     if messages != nil { return false }
     if currentChild is MessagesViewController { return false }
-    return !["settings", "fish", "live", "messages", "history"]
+    return !["settings", "fish", "live", "messages", "history", "dynamic"]
       .contains(currentEntryID)
   }
   private var homeSearch: SearchViewController?
