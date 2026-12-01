@@ -446,7 +446,7 @@ private final class SettingsRowCell: UITableViewCell {
     logoutButton.addTarget(self, action: #selector(logoutTapped), for: .touchUpInside)
     contentView.addSubview(logoutButton)
 
-    let sliderHeight = slider.heightAnchor.constraint(equalToConstant: 30)
+    let sliderHeight = slider.heightAnchor.constraint(equalToConstant: 34)
     sliderHeight.priority = UILayoutPriority(999)
     sliderHeight.isActive = true
 
@@ -552,7 +552,7 @@ private final class SettingsRowCell: UITableViewCell {
 private final class SettingsBarSlider: UIControl {
   private let track = UIView()
   private let fill = UIView()
-  private let barHeight: CGFloat = 8
+  private let barHeight: CGFloat = 12
 
   var value: Float = 0 {
     didSet { setNeedsLayout() }
@@ -574,7 +574,7 @@ private final class SettingsBarSlider: UIControl {
   }
 
   override var intrinsicContentSize: CGSize {
-    CGSize(width: UIView.noIntrinsicMetric, height: 30)
+    CGSize(width: UIView.noIntrinsicMetric, height: 34)
   }
 
   override func layoutSubviews() {
@@ -583,8 +583,8 @@ private final class SettingsBarSlider: UIControl {
     track.frame = CGRect(x: 0, y: y, width: bounds.width, height: barHeight)
     let width = bounds.width * CGFloat(max(0, min(1, value)))
     fill.frame = CGRect(x: 0, y: y, width: width, height: barHeight)
-    track.layer.cornerRadius = 3
-    fill.layer.cornerRadius = 3
+    track.layer.cornerRadius = barHeight / 2
+    fill.layer.cornerRadius = barHeight / 2
   }
 
   override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {

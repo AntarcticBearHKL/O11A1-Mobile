@@ -148,7 +148,6 @@ enum FrictionlessSettings {
 
 enum FeedTimeFilter: String, CaseIterable {
   case off
-  case today
   case threeDays
   case week
   case month
@@ -157,7 +156,6 @@ enum FeedTimeFilter: String, CaseIterable {
   var title: String {
     switch self {
     case .off: return "关闭"
-    case .today: return "当天"
     case .threeDays: return "三天内"
     case .week: return "本周"
     case .month: return "本月"
@@ -170,8 +168,6 @@ enum FeedTimeFilter: String, CaseIterable {
     switch self {
     case .off:
       return nil
-    case .today:
-      return calendar.startOfDay(for: now)
     case .threeDays:
       return now.addingTimeInterval(-3 * 24 * 60 * 60)
     case .week:

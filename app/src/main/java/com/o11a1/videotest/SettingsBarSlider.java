@@ -24,8 +24,8 @@ final class SettingsBarSlider extends View {
 
     SettingsBarSlider(Context context) {
         super(context);
-        barHeight = NativeTheme.dp(context, 8);
-        radius = NativeTheme.dp(context, 3);
+        barHeight = NativeTheme.dp(context, 12);
+        radius = NativeTheme.dp(context, 6);
         int foreground = NativeTheme.foreground(context);
         trackPaint.setColor((foreground & 0x00FFFFFF) | 0x1A000000);
         fillPaint.setColor(NativeTheme.navBlue(context));

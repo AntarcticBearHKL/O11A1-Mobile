@@ -453,6 +453,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private func openPlayer(_ item: VideoItem, from source: UIView?,
                           startAt: Double = 0,
                           preview: PreviewHandoff? = nil) {
+    guard !SideLyingShortcut.shared.suppressSingleTap else { return }
     O11A1Trace.mark(
       "open", "player bvid=\(item.bvid) cid=\(item.cid) room=\(item.roomId) start=\(String(format: "%.1f", startAt)) existing=\(player != nil) preview=\(preview != nil)")
     // The player owns its edge gestures. While it is open (or opening) the
@@ -731,6 +732,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   }
 
   private func openProfile(_ mid: Int64, pausePlayer: Bool = false) {
+    guard !SideLyingShortcut.shared.suppressSingleTap else { return }
     guard mid > 0, upProfile == nil else { return }
     if pausePlayer, let player = player,
        !player.isMiniWindow, !player.isSystemPip {
@@ -1353,6 +1355,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   }
 
   private func openModuleItem(_ item: VideoItem, from host: UIViewController) {
+    guard !SideLyingShortcut.shared.suppressSingleTap else { return }
     if item.kind == "season", item.seasonId > 0 {
       presentModule(from: host, mode: .season, target: item.seasonId, title: item.title)
       return

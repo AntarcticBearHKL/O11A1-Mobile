@@ -9,10 +9,10 @@ import java.util.List;
 /** Home feed filters mirrored from the iOS feed filter settings. */
 final class FeedFilterSettings {
     static final String[] timeLabels = {
-        "关闭", "当天", "三天内", "本周", "本月", "本年"
+        "关闭", "三天内", "本周", "本月", "本年"
     };
     static final String[] timeValues = {
-        "off", "today", "three", "week", "month", "year"
+        "off", "three", "week", "month", "year"
     };
 
     private static final String WATCHED_KEY = "feed_filter_watched";
@@ -75,12 +75,6 @@ final class FeedFilterSettings {
         Calendar calendar = Calendar.getInstance();
         calendar.setTimeInMillis(now);
         switch (timeValues[index]) {
-            case "today":
-                calendar.set(Calendar.HOUR_OF_DAY, 0);
-                calendar.set(Calendar.MINUTE, 0);
-                calendar.set(Calendar.SECOND, 0);
-                calendar.set(Calendar.MILLISECOND, 0);
-                return calendar.getTimeInMillis();
             case "three":
                 return now - 3L * 24L * 60L * 60L * 1000L;
             case "week": {

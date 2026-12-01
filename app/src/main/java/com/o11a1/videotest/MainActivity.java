@@ -319,6 +319,7 @@ public final class MainActivity extends Activity
 
     private void openPlayer(VideoItem item, View source) {
         if (item == null) return;
+        if (sideLyingGesture != null && sideLyingGesture.isSuppressingTap()) return;
         root.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
         if (profileDialog != null && profileDialog.isShowing()) {
             profileDialog.dismiss();
@@ -363,6 +364,7 @@ public final class MainActivity extends Activity
 
     private void openProfile(long mid) {
         if (mid <= 0) return;
+        if (sideLyingGesture != null && sideLyingGesture.isSuppressingTap()) return;
         if (overlay != null) overlay.pauseForProfile();
         VideoListView view = new VideoListView(this, extras, VideoListView.Mode.SPACE, mid,
             (item, source) -> openPlayer(item, source), this::showLogin);

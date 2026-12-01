@@ -106,6 +106,11 @@ final class MultiFingerDoubleTap {
         return false;
     }
 
+    /** True while a two-finger gesture should suppress the single-tap action. */
+    boolean isSuppressingTap() {
+        return swallowing;
+    }
+
     /** True once, on the event that first establishes the two-finger gesture. */
     boolean takeCancelRequest() {
         boolean value = cancelChildPending;

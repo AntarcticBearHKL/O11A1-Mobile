@@ -8,6 +8,8 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
   private var gate: UILongPressGestureRecognizer?
   private var lastTapAt: CFTimeInterval = 0
   private var pressStartedAt: CFTimeInterval = 0
+  private var suppressToken = 0
+  private(set) var suppressSingleTap = false
   private let doubleTapWindow: CFTimeInterval = 0.45
   private let pressWindow: CFTimeInterval = 0.36
 
@@ -38,20 +40,36 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
     switch gesture.state {
     case .began:
       pressStartedAt = CACurrentMediaTime()
+      suppressToken += 1
+      suppressSingleTap = true
     case .ended:
       guard pressStartedAt > 0 else { return }
       let duration = CACurrentMediaTime() - pressStartedAt
       pressStartedAt = 0
-      guard duration <= pressWindow else { return }
-      let now = CACurrentMediaTime()
-      if now - lastTapAt <= doubleTapWindow {
-        lastTapAt = 0
-        toggle()
-      } else {
-        lastTapAt = now
+      if duration <= pressWindow {
+        let now = CACurrentMediaTime()
+        if now - lastTapAt <= doubleTapWindow {
+          lastTapAt = 0
+          toggle()
+        } else {
+          lastTapAt = now
+        }
       }
-    default:
+      scheduleSuppressReset(after: 0.55)
+    case .cancelled, .failed:
       pressStartedAt = 0
+      scheduleSuppressReset(after: 0.25)
+    default:
+      break
+    }
+  }
+
+  private func scheduleSuppressReset(after delay: TimeInterval) {
+    suppressToken += 1
+    let token = suppressToken
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+      guard let self = self, token == self.suppressToken else { return }
+      self.suppressSingleTap = false
     }
   }
 

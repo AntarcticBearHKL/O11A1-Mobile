@@ -210,7 +210,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         SettingsBarSlider bar = new SettingsBarSlider(context);
         bar.setValue(speedFraction(FrictionlessSettings.multiplier(context)));
         LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, dp(30));
+            LayoutParams.MATCH_PARENT, dp(34));
         barParams.topMargin = dp(2);
         holder.addView(bar, barParams);
         bar.setOnValueChangedListener(value -> {
