@@ -132,6 +132,14 @@ struct DynamicItem {
   var likes = 0
   var comments = 0
   var video: VideoItem?
+  var articleId: Int64 = 0
+  var articleTitle = ""
+  var articleCover = ""
+  var articleSummary = ""
+  var linkTitle = ""
+  var linkCover = ""
+  var linkLabel = ""
+  var linkURL = ""
 
   init() {}
 
@@ -156,6 +164,18 @@ struct DynamicItem {
     }
     if let payload = json["video"] as? [String: Any] {
       video = VideoItem(json: payload)
+    }
+    if let article = json["article"] as? [String: Any] {
+      articleId = o11a1Int64(article["id"])
+      articleTitle = o11a1String(article["title"])
+      articleCover = o11a1HTTPS(o11a1String(article["cover"]))
+      articleSummary = o11a1String(article["summary"])
+    }
+    if let link = json["link"] as? [String: Any] {
+      linkTitle = o11a1String(link["title"])
+      linkCover = o11a1HTTPS(o11a1String(link["cover"]))
+      linkLabel = o11a1String(link["label"])
+      linkURL = o11a1String(link["url"])
     }
     if author.isEmpty { author = "用户" }
   }

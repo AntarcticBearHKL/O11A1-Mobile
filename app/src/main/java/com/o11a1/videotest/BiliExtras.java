@@ -1774,6 +1774,94 @@ final class BiliExtras {
         return out;
     }
 
+    private JSONObject dynamicUGCVideo(JSONObject item, JSONObject ugc) {
+        JSONObject out = new JSONObject();
+        try {
+            JSONObject modules = item.optJSONObject("modules");
+            JSONObject author = modules == null ? null
+                : modules.optJSONObject("module_author");
+            String name = author == null ? "UP 主"
+                : strip(author.optString("name", "UP 主"));
+            String jump = ugc.optString("jump_url", "");
+            String bvid = "";
+            int index = jump.indexOf("BV");
+            if (index >= 0) {
+                StringBuilder value = new StringBuilder();
+                for (int i = index; i < jump.length(); i += 1) {
+                    char ch = jump.charAt(i);
+                    if (!Character.isLetterOrDigit(ch)) break;
+                    value.append(ch);
+                }
+                bvid = value.toString();
+            }
+            String duration = ugc.optString("duration", "");
+            out.put("bvid", bvid);
+            out.put("aid", ugc.optLong("id_str", 0));
+            out.put("cid", 0);
+            out.put("mid", author == null ? 0 : author.optLong("mid", 0));
+            out.put("title", strip(ugc.optString("title", "")));
+            out.put("pic", https(ugc.optString("cover", "")));
+            out.put("owner", name);
+            out.put("duration", duration.isEmpty() ? "00:00" : duration);
+            out.put("durationSec", parseDuration(duration));
+            out.put("play", 0);
+            out.put("playText", "");
+            out.put("pubdate", author == null ? 0 : author.optLong("pub_ts", 0));
+            out.put("meta", name);
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private JSONObject dynamicCommon(JSONObject common) {
+        JSONObject out = new JSONObject();
+        try {
+            String head = strip(common.optString("head_text", ""));
+            String desc = strip(common.optString("desc1", ""));
+            String title = strip(common.optString("title", ""));
+            out.put("title", title.isEmpty() ? desc : title);
+            out.put("cover", https(common.optString("cover", "")));
+            out.put("label", head.isEmpty() ? "相关动态" : head);
+            out.put("url", https(common.optString("jump_url", "")));
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private JSONObject dynamicArticle(JSONObject article) {
+        JSONObject out = new JSONObject();
+        try {
+            long cvid = article.optLong("id", 0);
+            String jump = article.optString("jump_url", "");
+            if (cvid <= 0) {
+                int index = jump.lastIndexOf("cv");
+                if (index >= 0) {
+                    StringBuilder digits = new StringBuilder();
+                    for (int i = index + 2; i < jump.length(); i += 1) {
+                        char ch = jump.charAt(i);
+                        if (!Character.isDigit(ch)) break;
+                        digits.append(ch);
+                    }
+                    try {
+                        cvid = Long.parseLong(digits.toString());
+                    } catch (Throwable ignored) {
+                        cvid = 0;
+                    }
+                }
+            }
+            String cover = "";
+            JSONArray covers = article.optJSONArray("covers");
+            if (covers != null && covers.length() > 0) {
+                cover = covers.optString(0, "");
+            }
+            if (cover.isEmpty()) cover = article.optString("cover", "");
+            out.put("id", cvid);
+            out.put("title", strip(article.optString("title", "")));
+            out.put("summary", strip(article.optString("desc", "")));
+            out.put("cover", https(cover));
+            out.put("jumpUrl", https(jump));
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
     private JSONObject dynamicRow(JSONObject item) {
         try {
             JSONObject modules = item.optJSONObject("modules");
@@ -1794,10 +1882,21 @@ final class BiliExtras {
             row.put("time", author == null ? 0 : author.optLong("pub_ts", 0));
             String text = desc == null ? "" : strip(desc.optString("text", ""));
             JSONArray images = new JSONArray();
+            JSONObject additional = dynamic == null ? null : dynamic.optJSONObject("additional");
             JSONObject archive = major == null ? null : major.optJSONObject("archive");
+            JSONObject article = major == null ? null : major.optJSONObject("article");
+            JSONObject ugc = additional == null ? null : additional.optJSONObject("ugc");
+            JSONObject common = additional == null ? null : additional.optJSONObject("common");
+            if (common != null) row.put("link", dynamicCommon(common));
             if (archive != null) {
                 row.put("kind", "video");
                 row.put("video", dynamicVideo(item, archive));
+            } else if (article != null) {
+                row.put("kind", "article");
+                row.put("article", dynamicArticle(article));
+            } else if (ugc != null) {
+                row.put("kind", "video");
+                row.put("video", dynamicUGCVideo(item, ugc));
             } else {
                 JSONObject draw = major == null ? null : major.optJSONObject("draw");
                 if (draw != null) {

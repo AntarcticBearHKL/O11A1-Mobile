@@ -349,6 +349,12 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         list.onProfile = { [weak self] mid in
           self?.openProfile(mid)
         }
+        list.onOpenArticle = { [weak self] cvid, title in
+          self?.openArticle(cvid: cvid, title: title)
+        }
+        list.onOpenLink = { [weak self] url, title in
+          self?.openLink(url: url, title: title)
+        }
         list.onToolbar = { [weak self] hidden in
           self?.setTopChromeHidden(hidden, animated: true)
         }
@@ -753,6 +759,18 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   @objc private func sideLyingModeChanged() {
     guard playerCoversHome else { return }
     requestPlayerOrientation(for: UIDevice.current.orientation)
+  }
+
+  private func openArticle(cvid: Int64, title: String) {
+    guard cvid > 0 else { return }
+    let page = ArticleViewController(cvid: cvid, title: title)
+    present(page, animated: true)
+  }
+
+  private func openLink(url: String, title: String) {
+    guard let pageURL = URL(string: url) else { return }
+    let page = ArticleViewController(url: pageURL, title: title)
+    present(page, animated: true)
   }
 
   private func openProfile(_ mid: Int64, pausePlayer: Bool = false) {

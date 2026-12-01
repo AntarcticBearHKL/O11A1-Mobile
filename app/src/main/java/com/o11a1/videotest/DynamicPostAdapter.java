@@ -21,10 +21,15 @@ final class DynamicPostAdapter extends RecyclerView.Adapter<DynamicPostAdapter.H
     private final List<DynamicItem> items = new ArrayList<>();
     private final DynamicPostRow.OnOpen onOpen;
     private final DynamicPostRow.OnProfile onProfile;
+    private final DynamicPostRow.OnArticle onArticle;
+    private final DynamicPostRow.OnLink onLink;
 
-    DynamicPostAdapter(DynamicPostRow.OnOpen onOpen, DynamicPostRow.OnProfile onProfile) {
+    DynamicPostAdapter(DynamicPostRow.OnOpen onOpen, DynamicPostRow.OnProfile onProfile,
+                       DynamicPostRow.OnArticle onArticle, DynamicPostRow.OnLink onLink) {
         this.onOpen = onOpen;
         this.onProfile = onProfile;
+        this.onArticle = onArticle;
+        this.onLink = onLink;
     }
 
     List<DynamicItem> items() {
@@ -49,7 +54,8 @@ final class DynamicPostAdapter extends RecyclerView.Adapter<DynamicPostAdapter.H
     }
 
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        DynamicPostRow row = new DynamicPostRow(parent.getContext(), onOpen, onProfile);
+        DynamicPostRow row = new DynamicPostRow(
+            parent.getContext(), onOpen, onProfile, onArticle, onLink);
         row.setLayoutParams(new RecyclerView.LayoutParams(
             RecyclerView.LayoutParams.MATCH_PARENT,
             RecyclerView.LayoutParams.WRAP_CONTENT));

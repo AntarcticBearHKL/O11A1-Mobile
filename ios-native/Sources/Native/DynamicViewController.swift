@@ -8,6 +8,8 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   var onOpenVideo: ((VideoItem) -> Void)?
   var onOpenComments: ((DynamicItem) -> Void)?
   var onProfile: ((Int64) -> Void)?
+  var onOpenArticle: ((Int64, String) -> Void)?
+  var onOpenLink: ((String, String) -> Void)?
   var onLogin: (() -> Void)?
   var onToolbar: ((Bool) -> Void)?
 
@@ -348,6 +350,12 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     cell.onProfile = { [weak self] mid in
       self?.onProfile?(mid)
     }
+    cell.onArticle = { [weak self] cvid, title in
+      self?.onOpenArticle?(cvid, title)
+    }
+    cell.onLink = { [weak self] url, title in
+      self?.onOpenLink?(url, title)
+    }
     cell.onOpen = { [weak self] in
       guard let self = self else { return }
       if let video = item.video {
@@ -392,6 +400,8 @@ final class DynamicPostCell: UITableViewCell {
 
   var onVideo: ((VideoItem) -> Void)?
   var onProfile: ((Int64) -> Void)?
+  var onArticle: ((Int64, String) -> Void)?
+  var onLink: ((String, String) -> Void)?
   var onOpen: (() -> Void)?
 
   private let avatar = UIImageView()
@@ -404,6 +414,10 @@ final class DynamicPostCell: UITableViewCell {
   private let videoCover = UIImageView()
   private let videoDuration = UILabel()
   private let videoOwner = UILabel()
+  private let articleCard = UIView()
+  private let articleCover = UIImageView()
+  private let articleTitle = UILabel()
+  private let articleTag = UILabel()
   private let likeIcon = UIImageView()
   private let likeLabel = UILabel()
   private let commentIcon = UIImageView()
@@ -411,6 +425,10 @@ final class DynamicPostCell: UITableViewCell {
   private let separator = UIView()
   private var video: VideoItem?
   private var profileMid: Int64 = 0
+  private var articleId: Int64 = 0
+  private var articleTitleText = ""
+  private var linkURL = ""
+  private var linkTitleText = ""
 
   override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
     super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -486,6 +504,8 @@ final class DynamicPostCell: UITableViewCell {
 
     buildVideoCard()
     videoCard.isHidden = true
+    buildArticleCard()
+    articleCard.isHidden = true
     let footer = buildFooter()
 
     let top = UIStackView(arrangedSubviews: [header, text])
@@ -495,7 +515,7 @@ final class DynamicPostCell: UITableViewCell {
     top.directionalLayoutMargins = NSDirectionalEdgeInsets(
       top: 10, leading: 6, bottom: 0, trailing: 6)
 
-    let bottom = UIStackView(arrangedSubviews: [videoCard, footer])
+    let bottom = UIStackView(arrangedSubviews: [videoCard, articleCard, footer])
     bottom.axis = .vertical
     bottom.spacing = 12
     bottom.isLayoutMarginsRelativeArrangement = true
@@ -590,6 +610,50 @@ final class DynamicPostCell: UITableViewCell {
     ])
   }
 
+  private func buildArticleCard() {
+    articleCard.backgroundColor = NativeTheme.surface
+    articleCard.layer.cornerRadius = NativeTheme.videoCornerRadius
+    articleCard.layer.cornerCurve = .continuous
+    articleCard.clipsToBounds = true
+    articleCard.heightAnchor.constraint(equalToConstant: 84).isActive = true
+    articleCard.addGestureRecognizer(
+      UITapGestureRecognizer(target: self, action: #selector(articleTapped)))
+
+    articleCover.contentMode = .scaleAspectFill
+    articleCover.clipsToBounds = true
+    articleCover.layer.cornerRadius = NativeTheme.videoCornerRadius
+    articleCover.layer.cornerCurve = .continuous
+    articleCover.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.12)
+    articleCover.isUserInteractionEnabled = false
+    articleCard.addSubview(articleCover)
+
+    articleTag.text = "专栏"
+    articleTag.font = UIFont.systemFont(ofSize: 10.5, weight: .semibold)
+    articleTag.textColor = NativeTheme.navBlue
+    articleTitle.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+    articleTitle.textColor = NativeTheme.foreground
+    articleTitle.numberOfLines = 2
+    articleTitle.lineBreakMode = .byTruncatingTail
+    let copy = UIStackView(arrangedSubviews: [articleTag, articleTitle])
+    copy.axis = .vertical
+    copy.alignment = .leading
+    copy.spacing = 3
+    copy.isUserInteractionEnabled = false
+    articleCard.addSubview(copy)
+
+    [articleCover, copy].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
+    NSLayoutConstraint.activate([
+      articleCover.leadingAnchor.constraint(equalTo: articleCard.leadingAnchor, constant: 8),
+      articleCover.centerYAnchor.constraint(equalTo: articleCard.centerYAnchor),
+      articleCover.widthAnchor.constraint(equalToConstant: 116),
+      articleCover.heightAnchor.constraint(equalToConstant: 68),
+
+      copy.leadingAnchor.constraint(equalTo: articleCover.trailingAnchor, constant: 10),
+      copy.trailingAnchor.constraint(equalTo: articleCard.trailingAnchor, constant: -10),
+      copy.centerYAnchor.constraint(equalTo: articleCard.centerYAnchor),
+    ])
+  }
+
   private func buildFooter() -> UIStackView {
     let footer = UIStackView()
     footer.axis = .horizontal
@@ -629,7 +693,15 @@ final class DynamicPostCell: UITableViewCell {
     onVideo = nil
     onOpen = nil
     onProfile = nil
+    onArticle = nil
+    onLink = nil
     profileMid = 0
+    articleId = 0
+    articleTitleText = ""
+    linkURL = ""
+    linkTitleText = ""
+    articleCard.isHidden = true
+    articleCover.image = nil
     avatar.image = nil
     videoCover.image = nil
     mediaScroll.contentOffset = CGPoint(x: -6, y: 0)
@@ -673,6 +745,27 @@ final class DynamicPostCell: UITableViewCell {
       videoDuration.text = hasDuration ? " \(video.duration) " : ""
     } else {
       videoCard.isHidden = true
+    }
+
+    articleId = item.articleId
+    articleTitleText = item.articleTitle
+    linkURL = item.linkURL
+    linkTitleText = item.linkTitle
+    if item.kind == "article" {
+      linkURL = ""
+      articleCard.isHidden = false
+      articleTag.text = "专栏"
+      articleTitle.text = item.articleTitle
+      articleCover.image = nil
+      ImageLoader.shared.load(item.articleCover, into: articleCover, placeholder: nil)
+    } else if !item.linkTitle.isEmpty {
+      articleCard.isHidden = false
+      articleTag.text = item.linkLabel.isEmpty ? "相关动态" : item.linkLabel
+      articleTitle.text = item.linkTitle
+      articleCover.image = nil
+      ImageLoader.shared.load(item.linkCover, into: articleCover, placeholder: nil)
+    } else {
+      articleCard.isHidden = true
     }
 
     likeLabel.text = o11a1Count(Int64(item.likes))
@@ -722,6 +815,15 @@ final class DynamicPostCell: UITableViewCell {
     onProfile?(profileMid)
   }
 
+  @objc private func articleTapped() {
+    if !linkURL.isEmpty {
+      onLink?(linkURL, linkTitleText)
+      return
+    }
+    guard articleId > 0 else { return }
+    onArticle?(articleId, articleTitleText)
+  }
+
   @objc private func videoTapped() {
     guard let video = video else { return }
     onVideo?(video)
@@ -730,6 +832,7 @@ final class DynamicPostCell: UITableViewCell {
   override func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                   shouldReceive touch: UITouch) -> Bool {
     if touch.view?.isDescendant(of: videoCard) == true { return false }
+    if touch.view?.isDescendant(of: articleCard) == true { return false }
     if touch.view?.isDescendant(of: avatar) == true { return false }
     var view = touch.view
     while let current = view {

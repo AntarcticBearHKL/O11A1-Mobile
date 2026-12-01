@@ -193,7 +193,7 @@ public final class MainActivity extends Activity
                     dynamic = new DynamicView(this, extras,
                         (item, source) -> openPlayer(item, source),
                         this::openDynamicComments, this::openProfile,
-                        this::showLogin);
+                        this::openArticle, this::openLink, this::showLogin);
                 }
                 currentView = dynamic;
                 entryId = "dynamic";
@@ -462,6 +462,26 @@ public final class MainActivity extends Activity
             tabBar.setHidden(toolbarHidden, false);
         }
         if (feed != null) feed.onResumeFeed();
+    }
+
+    private void openArticle(long cvid, String title) {
+        if (cvid <= 0) return;
+        android.app.Dialog dialog = new SideLyingDialog(this,
+            android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        ArticleView view = new ArticleView(this, cvid, title, dialog::dismiss);
+        dialog.setContentView(view);
+        dialog.setOnDismissListener(d -> view.destroy());
+        dialog.show();
+    }
+
+    private void openLink(String url, String title) {
+        if (url == null || url.isEmpty()) return;
+        android.app.Dialog dialog = new SideLyingDialog(this,
+            android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        ArticleView view = new ArticleView(this, url, title, dialog::dismiss);
+        dialog.setContentView(view);
+        dialog.setOnDismissListener(d -> view.destroy());
+        dialog.show();
     }
 
     private void openProfile(long mid) {

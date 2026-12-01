@@ -21,6 +21,14 @@ final class DynamicItem {
     int likes = 0;
     int comments = 0;
     VideoItem video;
+    long articleId = 0;
+    String articleTitle = "";
+    String articleCover = "";
+    String articleSummary = "";
+    String linkTitle = "";
+    String linkCover = "";
+    String linkLabel = "";
+    String linkURL = "";
 
     static DynamicItem from(JSONObject json) {
         DynamicItem item = new DynamicItem();
@@ -47,6 +55,20 @@ final class DynamicItem {
         }
         JSONObject video = json.optJSONObject("video");
         if (video != null) item.video = VideoItem.from(video);
+        JSONObject article = json.optJSONObject("article");
+        if (article != null) {
+            item.articleId = article.optLong("id", 0);
+            item.articleTitle = article.optString("title", "");
+            item.articleCover = VideoItem.https(article.optString("cover", ""));
+            item.articleSummary = article.optString("summary", "");
+        }
+        JSONObject link = json.optJSONObject("link");
+        if (link != null) {
+            item.linkTitle = link.optString("title", "");
+            item.linkCover = VideoItem.https(link.optString("cover", ""));
+            item.linkLabel = link.optString("label", "");
+            item.linkURL = link.optString("url", "");
+        }
         if (item.author.isEmpty()) item.author = "用户";
         return item;
     }

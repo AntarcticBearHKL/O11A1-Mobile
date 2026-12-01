@@ -2431,6 +2431,65 @@ final class O11A1BiliClient {
     ]
   }
 
+  private func dynamicUGCVideo(_ item: [String: Any],
+                               ugc: [String: Any]) -> [String: Any] {
+    let modules = item["modules"] as? [String: Any]
+    let author = modules?["module_author"] as? [String: Any]
+    let name = author == nil ? "UP 主" : o11a1StripHTML(o11a1String(author?["name"]))
+    let jump = o11a1String(ugc["jump_url"])
+    var bvid = ""
+    if let range = jump.range(of: "BV") {
+      bvid = String(jump[range.lowerBound...].prefix {
+        $0.isLetter || $0.isNumber
+      })
+    }
+    let duration = o11a1String(ugc["duration"])
+    return [
+      "bvid": bvid,
+      "aid": o11a1Int64(ugc["id_str"]),
+      "cid": 0,
+      "mid": author == nil ? 0 : o11a1Int64(author?["mid"]),
+      "title": o11a1StripHTML(o11a1String(ugc["title"])),
+      "pic": o11a1HTTPS(o11a1String(ugc["cover"])),
+      "owner": name.isEmpty ? "UP 主" : name,
+      "duration": duration.isEmpty ? "00:00" : duration,
+      "durationSec": o11a1DurationSeconds(duration),
+      "play": 0,
+      "playText": "",
+      "pubdate": author == nil ? 0 : o11a1Int64(author?["pub_ts"]),
+      "meta": name
+    ]
+  }
+
+  private func dynamicCommon(_ common: [String: Any]) -> [String: Any] {
+    let head = o11a1StripHTML(o11a1String(common["head_text"]))
+    let desc = o11a1StripHTML(o11a1String(common["desc1"]))
+    let title = o11a1StripHTML(o11a1String(common["title"]))
+    return [
+      "title": title.isEmpty ? desc : title,
+      "cover": o11a1HTTPS(o11a1String(common["cover"])),
+      "label": head.isEmpty ? "相关动态" : head,
+      "url": o11a1HTTPS(o11a1String(common["jump_url"]))
+    ]
+  }
+
+  private func dynamicArticle(_ article: [String: Any]) -> [String: Any] {
+    var cvid = o11a1Int64(article["id"])
+    let jump = o11a1String(article["jump_url"])
+    if cvid <= 0, let cv = jump.range(of: "cv", options: .backwards) {
+      cvid = Int64(jump[cv.upperBound...].prefix(while: { $0.isNumber })) ?? 0
+    }
+    let covers = article["covers"] as? [String] ?? []
+    let cover = covers.first ?? o11a1String(article["cover"])
+    return [
+      "id": cvid,
+      "title": o11a1StripHTML(o11a1String(article["title"])),
+      "summary": o11a1StripHTML(o11a1String(article["desc"])),
+      "cover": o11a1HTTPS(cover),
+      "jumpUrl": o11a1HTTPS(jump)
+    ]
+  }
+
   private func dynamicRow(_ item: [String: Any]) -> [String: Any]? {
     let modules = item["modules"] as? [String: Any]
     guard let modules = modules else { return nil }
@@ -2439,6 +2498,7 @@ final class O11A1BiliClient {
     let dynamic = modules["module_dynamic"] as? [String: Any]
     let desc = dynamic?["desc"] as? [String: Any]
     let major = dynamic?["major"] as? [String: Any]
+    let additional = dynamic?["additional"] as? [String: Any]
     var text = o11a1StripHTML(o11a1String(desc?["text"]))
     var images: [String] = []
     var output: [String: Any] = [
@@ -2455,9 +2515,18 @@ final class O11A1BiliClient {
       "likes": 0,
       "comments": 0
     ]
+    if let common = additional?["common"] as? [String: Any] {
+      output["link"] = dynamicCommon(common)
+    }
     if let archive = major?["archive"] as? [String: Any] {
       output["kind"] = "video"
       output["video"] = dynamicVideo(item, archive: archive)
+    } else if let article = major?["article"] as? [String: Any] {
+      output["kind"] = "article"
+      output["article"] = dynamicArticle(article)
+    } else if let ugc = additional?["ugc"] as? [String: Any] {
+      output["kind"] = "video"
+      output["video"] = dynamicUGCVideo(item, ugc: ugc)
     } else {
       if let draw = major?["draw"] as? [String: Any], let pictures = draw["items"] as? [[String: Any]] {
         for picture in pictures.prefix(9) { images.append(o11a1HTTPS(o11a1String(picture["src"]))) }

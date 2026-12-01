@@ -71,6 +71,7 @@ final class DynamicView extends FrameLayout {
 
     DynamicView(Context context, BiliExtras extras, OnVideo onVideo,
                 OnComments onComments, DynamicPostRow.OnProfile onProfile,
+                DynamicPostRow.OnArticle onArticle, DynamicPostRow.OnLink onLink,
                 Runnable onLogin) {
         super(context);
         this.extras = extras;
@@ -83,7 +84,8 @@ final class DynamicView extends FrameLayout {
         list.setLayoutManager(new LinearLayoutManager(context));
         list.setClipToPadding(false);
         list.setBackgroundColor(Color.TRANSPARENT);
-        adapter = new DynamicPostAdapter(this::openPost, onProfile);
+        adapter = new DynamicPostAdapter(
+            this::openPost, onProfile, onArticle, onLink);
         list.setAdapter(adapter);
         list.setPadding(0, statusBar(context) + dp(12), 0,
             dp(112) + navigationBar(context));

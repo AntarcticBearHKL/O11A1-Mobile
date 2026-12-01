@@ -30,6 +30,14 @@ final class DynamicPostRow extends FrameLayout {
         void open(long mid);
     }
 
+    interface OnArticle {
+        void open(long cvid, String title);
+    }
+
+    interface OnLink {
+        void open(String url, String title);
+    }
+
     private final ImageView avatar;
     private final TextView author;
     private final TextView time;
@@ -40,17 +48,30 @@ final class DynamicPostRow extends FrameLayout {
     private final ImageView videoCover;
     private final TextView videoDuration;
     private final TextView videoOwner;
+    private final LinearLayout articleCard;
+    private final ImageView articleCover;
+    private final TextView articleTitle;
+    private final TextView articleTag;
     private final TextView likeCount;
     private final TextView commentCount;
     private final View separator;
     private final OnOpen onOpen;
     private final OnProfile onProfile;
+    private final OnArticle onArticle;
+    private final OnLink onLink;
     private DynamicItem item;
+    private long articleId;
+    private String articleTitleText = "";
+    private String linkURL = "";
+    private String linkTitleText = "";
 
-    DynamicPostRow(Context context, OnOpen onOpen, OnProfile onProfile) {
+    DynamicPostRow(Context context, OnOpen onOpen, OnProfile onProfile,
+                   OnArticle onArticle, OnLink onLink) {
         super(context);
         this.onOpen = onOpen;
         this.onProfile = onProfile;
+        this.onArticle = onArticle;
+        this.onLink = onLink;
         setBackgroundColor(Color.TRANSPARENT);
         setClickable(true);
 
@@ -201,6 +222,59 @@ final class DynamicPostRow extends FrameLayout {
         ownerParams.bottomMargin = dp(8);
         videoCard.addView(videoOwner, ownerParams);
 
+        articleCard = new LinearLayout(context);
+        articleCard.setOrientation(LinearLayout.HORIZONTAL);
+        articleCard.setGravity(Gravity.CENTER_VERTICAL);
+        articleCard.setPadding(dp(8), dp(8), dp(8), dp(8));
+        articleCard.setBackground(NativeTheme.rounded(
+            NativeTheme.surface(context), NativeTheme.videoCornerRadius(context)));
+        articleCard.setVisibility(GONE);
+        LinearLayout.LayoutParams articleParams = new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, dp(84));
+        articleParams.topMargin = dp(12);
+        articleParams.leftMargin = dp(6);
+        articleParams.rightMargin = dp(6);
+        content.addView(articleCard, articleParams);
+        articleCard.setOnClickListener(v -> {
+            if (!linkURL.isEmpty() && onLink != null) {
+                onLink.open(linkURL, linkTitleText);
+            } else if (articleId > 0 && onArticle != null) {
+                onArticle.open(articleId, articleTitleText);
+            }
+        });
+
+        articleCover = new ImageView(context);
+        articleCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        articleCover.setBackground(NativeTheme.rounded(
+            NativeTheme.tertiary(context), NativeTheme.videoCornerRadius(context)));
+        articleCover.setClipToOutline(true);
+        articleCard.addView(articleCover, new LinearLayout.LayoutParams(dp(116), dp(68)));
+
+        LinearLayout articleText = new LinearLayout(context);
+        articleText.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams articleTextParams = new LinearLayout.LayoutParams(
+            0, LayoutParams.WRAP_CONTENT, 1f);
+        articleTextParams.leftMargin = dp(10);
+        articleCard.addView(articleText, articleTextParams);
+
+        articleTag = new TextView(context);
+        articleTag.setText("专栏");
+        articleTag.setTextColor(NativeTheme.navBlue(context));
+        articleTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        articleTag.setTypeface(NativeTheme.titleTypeface());
+        articleText.addView(articleTag);
+
+        articleTitle = new TextView(context);
+        articleTitle.setTextColor(NativeTheme.foreground(context));
+        articleTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        articleTitle.setTypeface(NativeTheme.titleTypeface());
+        articleTitle.setMaxLines(2);
+        articleTitle.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams articleTitleParams = new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        articleTitleParams.topMargin = dp(3);
+        articleText.addView(articleTitle, articleTitleParams);
+
         LinearLayout footer = new LinearLayout(context);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.CENTER_VERTICAL);
@@ -294,6 +368,39 @@ final class DynamicPostRow extends FrameLayout {
             videoCard.setVisibility(GONE);
             Glide.with(this).clear(videoCover);
             videoCover.setImageDrawable(null);
+        }
+
+        articleId = value.articleId;
+        articleTitleText = value.articleTitle;
+        linkURL = value.linkURL;
+        linkTitleText = value.linkTitle;
+        if ("article".equals(value.kind)) {
+            linkURL = "";
+            articleCard.setVisibility(VISIBLE);
+            articleTag.setText("专栏");
+            articleTitle.setText(value.articleTitle);
+            if (!value.articleCover.isEmpty()) {
+                Glide.with(this).load(value.articleCover)
+                    .centerCrop().into(articleCover);
+            } else {
+                Glide.with(this).clear(articleCover);
+                articleCover.setImageDrawable(null);
+            }
+        } else if (!value.linkTitle.isEmpty()) {
+            articleCard.setVisibility(VISIBLE);
+            articleTag.setText(value.linkLabel.isEmpty() ? "相关动态" : value.linkLabel);
+            articleTitle.setText(value.linkTitle);
+            if (!value.linkCover.isEmpty()) {
+                Glide.with(this).load(value.linkCover)
+                    .centerCrop().into(articleCover);
+            } else {
+                Glide.with(this).clear(articleCover);
+                articleCover.setImageDrawable(null);
+            }
+        } else {
+            articleCard.setVisibility(GONE);
+            Glide.with(this).clear(articleCover);
+            articleCover.setImageDrawable(null);
         }
 
         likeCount.setText(NativeTheme.count(value.likes));
