@@ -251,8 +251,8 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     guard let title = title else { return holder }
     let label = UILabel()
     label.text = title
-    label.font = UIFont.systemFont(ofSize: 15, weight: .bold)
-    label.textColor = settingsThemes[section % settingsThemes.count].accent
+    label.font = UIFont.systemFont(ofSize: 17, weight: .bold)
+    label.textColor = NativeTheme.foreground
     holder.addSubview(label)
     label.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([

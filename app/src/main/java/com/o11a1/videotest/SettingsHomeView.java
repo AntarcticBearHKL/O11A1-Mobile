@@ -169,9 +169,9 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         sectionIndex += 1;
         TextView header = new TextView(context);
         header.setText(title);
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         header.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        header.setTextColor(sectionAccent);
+        header.setTextColor(NativeTheme.foreground(context));
         header.setPadding(dp(8), dp(16), dp(8), dp(8));
         list.addView(header, new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
