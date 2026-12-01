@@ -85,7 +85,7 @@ final class SettingsBarSlider extends View {
 
         titlePaint.setColor(accentColor);
         valuePaint.setColor(NativeTheme.secondary(getContext()));
-        canvas.drawText(title, inset, titleBaseline, titlePaint);
+        canvas.drawText(title, 0f, titleBaseline, titlePaint);
         canvas.drawText(valueText, valueX, valueBaseline, valuePaint);
     }
 

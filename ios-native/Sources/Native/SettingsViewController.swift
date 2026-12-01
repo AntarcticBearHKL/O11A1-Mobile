@@ -592,8 +592,7 @@ private final class SettingsRowCell: UITableViewCell {
 
   func toggleFromRow() {
     guard !toggle.isHidden else { return }
-    toggle.isOn.toggle()
-    toggleHandler?(toggle.isOn)
+    toggle.flip()
   }
 
   @objc private func toggleChanged() {
@@ -681,8 +680,8 @@ private final class SettingsBarSlider: UIControl {
                          max(1, valueLabel.intrinsicContentSize.width))
     valueLabel.frame = CGRect(x: bounds.width - inset - valueWidth,
                               y: 0, width: valueWidth, height: bounds.height)
-    titleLabel.frame = CGRect(x: inset, y: 0,
-                              width: max(1, valueLabel.frame.minX - inset - 8),
+    titleLabel.frame = CGRect(x: 0, y: 0,
+                              width: max(1, valueLabel.frame.minX - 8),
                               height: bounds.height)
   }
 
@@ -710,7 +709,6 @@ private final class SettingsBarSlider: UIControl {
 private final class SettingsToggleControl: UIControl {
   private let label = UILabel()
   private let accentColor = NativeTheme.navBlue
-  private let softColor = NativeTheme.navSoft
 
   var isOn = false {
     didSet { updateAppearance() }
@@ -753,7 +751,7 @@ private final class SettingsToggleControl: UIControl {
   private func updateAppearance() {
     label.text = isOn ? "ON" : "OFF"
     label.textColor = isOn ? accentColor : NativeTheme.secondary
-    backgroundColor = isOn ? softColor : .clear
+    backgroundColor = .clear
     accessibilityValue = isOn ? "开" : "关"
     accessibilityTraits = isOn ? [.button, .selected] : [.button]
   }
@@ -763,8 +761,13 @@ private final class SettingsToggleControl: UIControl {
     updateAppearance()
   }
 
-  @objc private func tapped() {
+  func flip() {
     isOn.toggle()
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
     sendActions(for: .valueChanged)
+  }
+
+  @objc private func tapped() {
+    flip()
   }
 }
