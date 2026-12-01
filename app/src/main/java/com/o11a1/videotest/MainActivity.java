@@ -83,6 +83,7 @@ public final class MainActivity extends Activity
 
         tabBar = new GlassTabBarView(this);
         tabBar.setOnSelect(this::selectEntry);
+        tabBar.setOnReselect(this::reselectEntry);
         FrameLayout.LayoutParams tabParams = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, NativeTheme.dp(this, 76));
         tabParams.gravity = Gravity.BOTTOM;
@@ -182,6 +183,7 @@ public final class MainActivity extends Activity
             tabBar.setHidden(false, false);
         }
         String entryId;
+        boolean createdDynamic = false;
         switch (index) {
             case 0:
                 if (feed == null) feed = new FeedView(this, api, extras, cookies, this);
@@ -194,6 +196,7 @@ public final class MainActivity extends Activity
                         (item, source) -> openPlayer(item, source),
                         this::openDynamicComments, this::openProfile,
                         this::openArticle, this::openLink, this::showLogin);
+                    createdDynamic = true;
                 }
                 currentView = dynamic;
                 entryId = "dynamic";
@@ -210,12 +213,21 @@ public final class MainActivity extends Activity
         }
         content.addView(currentView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if ("dynamic".equals(entryId) && !createdDynamic && dynamic != null) {
+            dynamic.refreshFromTop();
+        }
         currentEntryId = entryId;
         tabBar.selectId(entryId, false);
         root.bringChildToFront(tabBar);
         if (myView != null) root.bringChildToFront(myView);
         if (moduleView != null) root.bringChildToFront(moduleView);
         if (overlay != null) root.bringChildToFront(overlay);
+    }
+
+    private void reselectEntry(String id) {
+        if ("dynamic".equals(id) && dynamic != null) {
+            dynamic.refreshFromTop();
+        }
     }
 
     private void selectEntry(String id) {

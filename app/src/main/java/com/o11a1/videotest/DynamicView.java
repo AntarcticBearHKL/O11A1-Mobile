@@ -243,6 +243,11 @@ final class DynamicView extends FrameLayout {
         load(true);
     }
 
+    void refreshFromTop() {
+        scroll.scrollTo(0, 0);
+        reload();
+    }
+
     private void load(final boolean reset) {
         if (loading) return;
         if (!hasMore && !reset) return;

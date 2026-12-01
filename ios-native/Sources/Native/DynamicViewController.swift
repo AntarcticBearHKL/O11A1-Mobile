@@ -14,7 +14,6 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
 
   private let scroll = UIScrollView()
   private let list = UIStackView()
-  private let refreshControl = UIRefreshControl()
   private let topFade = TopBlurView()
 
   private let loadingStack = UIStackView()
@@ -38,7 +37,6 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
   private var failed = false
   private var needsLogin = false
   private var requestToken = 0
-  private var pendingRefresh = false
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -81,9 +79,6 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
     scroll.showsVerticalScrollIndicator = false
     scroll.contentInsetAdjustmentBehavior = .never
     scroll.delegate = self
-    refreshControl.tintColor = NativeTheme.navBlue
-    refreshControl.addTarget(self, action: #selector(refreshPulled), for: .valueChanged)
-    scroll.refreshControl = refreshControl
     view.addSubview(scroll)
     scroll.translatesAutoresizingMaskIntoConstraints = false
 
@@ -204,15 +199,6 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
     ])
   }
 
-  @objc private func refreshPulled() {
-    guard !loading else {
-      refreshControl.endRefreshing()
-      return
-    }
-    pendingRefresh = true
-    resetAndLoad()
-  }
-
   private func resetAndLoad() {
     requestToken += 1
     offset = ""
@@ -227,8 +213,6 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
   func reload() {
     requestToken += 1
     loading = false
-    pendingRefresh = false
-    refreshControl.endRefreshing()
     items = []
     offset = ""
     hasMore = true
@@ -236,6 +220,12 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
     needsLogin = false
     rebuildRows()
     load(reset: true)
+  }
+
+  func refreshFromTop() {
+    scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top),
+                            animated: false)
+    reload()
   }
 
   private func load(reset: Bool) {
@@ -282,10 +272,6 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
         self.hasMore = value.1 && !value.2.isEmpty && value.2 != requestOffset
         self.rebuildRows()
         self.updateState()
-      }
-      if self.pendingRefresh {
-        self.pendingRefresh = false
-        self.refreshControl.endRefreshing()
       }
       self.updateFooter()
     }

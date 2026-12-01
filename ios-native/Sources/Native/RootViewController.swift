@@ -310,6 +310,10 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
 
   private func reselectEntry(_ id: String) {
     guard id == currentEntryID else { return }
+    if id == "dynamic" {
+      dynamic?.refreshFromTop()
+      return
+    }
     if let scroll = currentChild?.view as? UIScrollView {
       scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top),
                               animated: true)
@@ -328,7 +332,11 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       feed?.resumePreview()
     }
     currentEntryID = id
+    let existingDynamic = dynamic
     let controller = controller(for: id)
+    if id == "dynamic", existingDynamic != nil {
+      dynamic?.refreshFromTop()
+    }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
       guard let self = self, self.currentEntryID == id else { return }
       self.showChild(controller)
