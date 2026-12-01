@@ -1722,12 +1722,8 @@ private final class PanelMoreCell: UITableViewCell {
     button.addTarget(self, action: #selector(tapped), for: .touchUpInside)
     contentView.addSubview(button)
     button.translatesAutoresizingMaskIntoConstraints = false
-    let indent = UILayoutGuide()
-    contentView.addLayoutGuide(indent)
     NSLayoutConstraint.activate([
-      indent.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-      indent.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.1),
-      button.leadingAnchor.constraint(equalTo: indent.trailingAnchor, constant: 14),
+      button.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       button.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
       button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 31),
       button.heightAnchor.constraint(equalToConstant: 48),

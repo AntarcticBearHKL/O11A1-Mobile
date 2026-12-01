@@ -1118,8 +1118,7 @@ final class CommentsPanelView extends FrameLayout {
         MoreRow(Context context) {
             super(context);
             setOrientation(VERTICAL);
-            int indent = getResources().getDisplayMetrics().widthPixels / 10;
-            setPadding(indent + NativeTheme.dp(context, 14),
+            setPadding(NativeTheme.dp(context, 14),
                 NativeTheme.dp(context, 31), NativeTheme.dp(context, 14), 0);
             button = new TextView(context);
             button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
