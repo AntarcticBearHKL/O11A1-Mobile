@@ -1523,7 +1523,7 @@ private final class PanelReplyCell: UITableViewCell {
       indent.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.1),
       stack.leadingAnchor.constraint(equalTo: indent.trailingAnchor, constant: 14),
       stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 31),
+      stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 26),
       stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
     ])
   }

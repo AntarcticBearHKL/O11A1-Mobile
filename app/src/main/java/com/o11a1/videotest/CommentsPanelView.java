@@ -975,7 +975,7 @@ final class CommentsPanelView extends FrameLayout {
             setOrientation(VERTICAL);
             int indent = getResources().getDisplayMetrics().widthPixels / 10;
             setPadding(indent + NativeTheme.dp(context, 14),
-                NativeTheme.dp(context, 31), NativeTheme.dp(context, 14), 0);
+                NativeTheme.dp(context, 26), NativeTheme.dp(context, 14), 0);
 
             LinearLayout header = new LinearLayout(context);
             header.setOrientation(HORIZONTAL);
