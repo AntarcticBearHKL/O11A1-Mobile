@@ -240,7 +240,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       guard let self = self else { return }
       self.loginGate = nil
       self.dynamic?.reload()
-      self.tabBar.setHidden(self.toolbarHidden, animated: true)
+      let chromeHidden = self.playerCoversHome || self.homeSearchOpen
+      self.tabBar.setHidden(chromeHidden, animated: true)
     }
     loginGate = login
     tabBar.setHidden(true, animated: false)

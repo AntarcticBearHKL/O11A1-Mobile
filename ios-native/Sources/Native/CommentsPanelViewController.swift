@@ -835,7 +835,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   }
 }
 
-private final class PanelCommentCell: UITableViewCell, UIGestureRecognizerDelegate {
+private final class PanelCommentCell: UITableViewCell {
   static let reuseID = "PanelCommentCell"
 
   private let avatar = UIImageView()
@@ -850,6 +850,7 @@ private final class PanelCommentCell: UITableViewCell, UIGestureRecognizerDelega
   private let repliesStack = UIStackView()
   private let bodyStack = UIStackView()
   private let separator = UIView()
+  private let tapDelegate = PanelCellTapDelegate()
   var onToggleReplies: (() -> Void)?
   var onLoadMoreReplies: (() -> Void)?
   var measureOnly = false
@@ -863,7 +864,7 @@ private final class PanelCommentCell: UITableViewCell, UIGestureRecognizerDelega
     selectionStyle = .none
 
     let tap = UITapGestureRecognizer(target: self, action: #selector(cellTapped))
-    tap.delegate = self
+    tap.delegate = tapDelegate
     tap.cancelsTouchesInView = false
     contentView.addGestureRecognizer(tap)
 
@@ -1009,18 +1010,6 @@ private final class PanelCommentCell: UITableViewCell, UIGestureRecognizerDelega
   @objc private func cellTapped() {
     guard !measureOnly else { return }
     onToggleReplies?()
-  }
-
-  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                         shouldReceive touch: UITouch) -> Bool {
-    var view = touch.view
-    while let current = view {
-      if current is UIControl || current is CommentImageStrip {
-        return false
-      }
-      view = current.superview
-    }
-    return true
   }
 
   func setReplyLoading(_ loading: Bool) {
@@ -1332,5 +1321,19 @@ private final class OutlineBorderButton: UIButton {
     let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
     borderLayer.path = UIBezierPath(
       roundedRect: rect, cornerRadius: 3.25).cgPath
+  }
+}
+
+private final class PanelCellTapDelegate: NSObject, UIGestureRecognizerDelegate {
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                         shouldReceive touch: UITouch) -> Bool {
+    var view = touch.view
+    while let current = view {
+      if current is UIControl || current is CommentImageStrip {
+        return false
+      }
+      view = current.superview
+    }
+    return true
   }
 }
