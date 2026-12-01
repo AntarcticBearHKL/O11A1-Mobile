@@ -788,7 +788,7 @@ final class CommentsPanelView extends FrameLayout {
             super(context);
             setOrientation(VERTICAL);
             setBackgroundColor(Color.TRANSPARENT);
-            setPadding(NativeTheme.dp(context, 14), 0,
+            setPadding(NativeTheme.dp(context, 14), NativeTheme.dp(context, 6),
                 NativeTheme.dp(context, 14), 0);
 
             LinearLayout titleRow = new LinearLayout(context);
@@ -797,13 +797,19 @@ final class CommentsPanelView extends FrameLayout {
             titleRow.setMinimumHeight(NativeTheme.dp(context, 38));
             LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            titleParams.topMargin = NativeTheme.dp(context, 20);
+            titleParams.topMargin = NativeTheme.dp(context, 3);
             addView(titleRow, titleParams);
+
+            LinearLayout leftHeader = new LinearLayout(context);
+            leftHeader.setOrientation(HORIZONTAL);
+            leftHeader.setGravity(Gravity.CENTER_VERTICAL);
+            titleRow.addView(leftHeader, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 5f));
 
             avatar = new ImageView(context);
             avatar.setBackgroundColor(NativeTheme.tertiary(context));
             avatar.setClipToOutline(true);
-            titleRow.addView(avatar, new LinearLayout.LayoutParams(
+            leftHeader.addView(avatar, new LinearLayout.LayoutParams(
                 NativeTheme.dp(context, 38), NativeTheme.dp(context, 38)));
 
             name = new TextView(context);
@@ -816,8 +822,14 @@ final class CommentsPanelView extends FrameLayout {
             name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
                 0, LayoutParams.WRAP_CONTENT, 1f);
-            nameParams.leftMargin = NativeTheme.dp(context, 14);
-            titleRow.addView(name, nameParams);
+            nameParams.leftMargin = NativeTheme.dp(context, 10);
+            leftHeader.addView(name, nameParams);
+
+            LinearLayout metricRow = new LinearLayout(context);
+            metricRow.setOrientation(HORIZONTAL);
+            metricRow.setGravity(Gravity.CENTER_VERTICAL);
+            titleRow.addView(metricRow, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 5f));
 
             location = new TextView(context);
             location.setTextColor(NativeTheme.tertiary(context));
@@ -829,30 +841,21 @@ final class CommentsPanelView extends FrameLayout {
             location.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 tinted(context, R.drawable.ic_location, NativeTheme.tertiary(context)),
                 null, null, null);
-            int metricWidth = NativeTheme.dp(context, 54);
-            LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
-                metricWidth, LayoutParams.WRAP_CONTENT);
-            locationParams.leftMargin = NativeTheme.dp(context, 2);
-            titleRow.addView(location, locationParams);
+            metricRow.addView(location, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
 
             likes = metric(context);
-            LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
-                metricWidth, LayoutParams.WRAP_CONTENT);
-            likeParams.leftMargin = NativeTheme.dp(context, 2);
-            titleRow.addView(likes, likeParams);
+            metricRow.addView(likes, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
 
             replyCount = metric(context);
-            LinearLayout.LayoutParams replyParams = new LinearLayout.LayoutParams(
-                metricWidth, LayoutParams.WRAP_CONTENT);
-            replyParams.leftMargin = NativeTheme.dp(context, 2);
-            titleRow.addView(replyCount, replyParams);
+            metricRow.addView(replyCount, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
 
             time = metric(context);
             time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-                metricWidth, LayoutParams.WRAP_CONTENT);
-            timeParams.leftMargin = NativeTheme.dp(context, 2);
-            titleRow.addView(time, timeParams);
+            metricRow.addView(time, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
 
             LinearLayout body = new LinearLayout(context);
             body.setOrientation(VERTICAL);
@@ -873,7 +876,7 @@ final class CommentsPanelView extends FrameLayout {
             imageStrip = new ImageStrip(context);
             LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            stripParams.topMargin = NativeTheme.dp(context, 14);
+            stripParams.topMargin = NativeTheme.dp(context, 6);
             body.addView(imageStrip, stripParams);
 
             // Replies are separate RecyclerView rows now. Keeping this view
@@ -967,8 +970,8 @@ final class CommentsPanelView extends FrameLayout {
         ReplyRow(Context context) {
             super(context);
             setOrientation(VERTICAL);
-            setPadding(NativeTheme.dp(context, 54), NativeTheme.dp(context, 14),
-                NativeTheme.dp(context, 14), 0);
+            int indent = getResources().getDisplayMetrics().widthPixels / 10;
+            setPadding(indent, NativeTheme.dp(context, 6), 0, 0);
 
             LinearLayout header = new LinearLayout(context);
             header.setOrientation(HORIZONTAL);
@@ -976,10 +979,16 @@ final class CommentsPanelView extends FrameLayout {
             addView(header, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
+            LinearLayout leftHeader = new LinearLayout(context);
+            leftHeader.setOrientation(HORIZONTAL);
+            leftHeader.setGravity(Gravity.CENTER_VERTICAL);
+            header.addView(leftHeader, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 4f));
+
             avatar = new ImageView(context);
             avatar.setBackgroundColor(NativeTheme.tertiary(context));
             avatar.setClipToOutline(true);
-            header.addView(avatar, new LinearLayout.LayoutParams(
+            leftHeader.addView(avatar, new LinearLayout.LayoutParams(
                 NativeTheme.dp(context, 28), NativeTheme.dp(context, 28)));
 
             name = new TextView(context);
@@ -990,8 +999,14 @@ final class CommentsPanelView extends FrameLayout {
             name.setMinWidth(0);
             LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
                 0, LayoutParams.WRAP_CONTENT, 1f);
-            nameParams.leftMargin = NativeTheme.dp(context, 14);
-            header.addView(name, nameParams);
+            nameParams.leftMargin = NativeTheme.dp(context, 10);
+            leftHeader.addView(name, nameParams);
+
+            LinearLayout metricRow = new LinearLayout(context);
+            metricRow.setOrientation(HORIZONTAL);
+            metricRow.setGravity(Gravity.CENTER_VERTICAL);
+            header.addView(metricRow, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 5f));
 
             location = new TextView(context);
             location.setTextColor(NativeTheme.tertiary(context));
@@ -1000,26 +1015,19 @@ final class CommentsPanelView extends FrameLayout {
             location.setEllipsize(TextUtils.TruncateAt.END);
             location.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             location.setCompoundDrawablePadding(NativeTheme.dp(context, 3));
-            int metricWidth = NativeTheme.dp(context, 54);
-            LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
-                metricWidth, LayoutParams.WRAP_CONTENT);
-            locationParams.leftMargin = NativeTheme.dp(context, 2);
-            header.addView(location, locationParams);
+            metricRow.addView(location, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
 
             likes = CommentRow.metric(context);
             likes.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
-                metricWidth, LayoutParams.WRAP_CONTENT);
-            likeParams.leftMargin = NativeTheme.dp(context, 2);
-            header.addView(likes, likeParams);
+            metricRow.addView(likes, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
 
             time = CommentRow.metric(context);
             time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-                metricWidth, LayoutParams.WRAP_CONTENT);
-            timeParams.leftMargin = NativeTheme.dp(context, 2);
-            header.addView(time, timeParams);
+            metricRow.addView(time, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f));
 
             message = new TextView(context);
             message.setTextColor((NativeTheme.foreground(context) & 0x00FFFFFF) | 0xDB000000);
@@ -1027,13 +1035,13 @@ final class CommentsPanelView extends FrameLayout {
             message.setLineSpacing(0, 1.22f);
             LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            messageParams.topMargin = NativeTheme.dp(context, 8);
+            messageParams.topMargin = NativeTheme.dp(context, 6);
             addView(message, messageParams);
 
             imageStrip = new ImageStrip(context);
             LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            stripParams.topMargin = NativeTheme.dp(context, 8);
+            stripParams.topMargin = NativeTheme.dp(context, 6);
             addView(imageStrip, stripParams);
         }
 
@@ -1068,8 +1076,8 @@ final class CommentsPanelView extends FrameLayout {
         MoreRow(Context context) {
             super(context);
             setOrientation(VERTICAL);
-            setPadding(NativeTheme.dp(context, 54), NativeTheme.dp(context, 18),
-                NativeTheme.dp(context, 14), 0);
+            int indent = getResources().getDisplayMetrics().widthPixels / 10;
+            setPadding(indent, NativeTheme.dp(context, 6), 0, 0);
             button = new TextView(context);
             button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             button.setTypeface(NativeTheme.titleTypeface());
@@ -1084,10 +1092,9 @@ final class CommentsPanelView extends FrameLayout {
             button.setText(showMore
                 ? (loading ? "加载中…" : "加载更多回复")
                 : "没有更多回复");
-            int base = showMore ? NativeTheme.navBlue(getContext())
-                : NativeTheme.tertiary(getContext());
+            int base = NativeTheme.foreground(getContext());
             button.setTextColor(base);
-            int border = (base & 0x00FFFFFF) | 0x8C000000;
+            int border = base;
             GradientDrawable outline = new GradientDrawable();
             outline.setColor(Color.TRANSPARENT);
             outline.setCornerRadius(NativeTheme.dp(getContext(), 3.5f));

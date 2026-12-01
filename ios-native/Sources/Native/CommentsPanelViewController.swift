@@ -488,7 +488,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     case .reply(let item):
       height = measuredReplyHeight(item: item, width: width)
     case .more:
-      height = 66
+      height = 54
     }
     rowHeightOverrides[key] = height
     return height
@@ -717,7 +717,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     case .reply(let item):
       return measuredReplyHeight(item: item, width: width)
     case .more:
-      return 66
+      return 54
     }
   }
 
@@ -1001,24 +1001,27 @@ private final class PanelCommentCell: UITableViewCell {
     time.setContentHuggingPriority(.required, for: .horizontal)
     time.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-    // All trailing metrics share one width. The previous run only shrank the
-    // time column, so IP/likes/replies gained nothing.
-    for metric in [locationLabel, likes, repliesCount, time] {
-      metric.widthAnchor.constraint(equalToConstant: 54).isActive = true
-    }
     let nameFloor = name.widthAnchor.constraint(greaterThanOrEqualToConstant: 28)
     nameFloor.priority = .defaultHigh
     nameFloor.isActive = true
 
-    // One line: avatar, name, IP, likes, replies, publish time. Every item is
-    // vertically centred; IP and the two counters keep fixed left-aligned
-    // columns so rows line up across the panel.
-    let titleRow = UIStackView(
-      arrangedSubviews: [avatar, name, locationLabel, likes, repliesCount, time])
+    let leftHeader = UIStackView(arrangedSubviews: [avatar, name])
+    leftHeader.axis = .horizontal
+    leftHeader.alignment = .center
+    leftHeader.spacing = 8
+    let metrics = UIStackView(
+      arrangedSubviews: [locationLabel, likes, repliesCount, time])
+    metrics.axis = .horizontal
+    metrics.alignment = .center
+    metrics.distribution = .fillEqually
+    metrics.spacing = 4
+    // Five tenths for avatar + name, five tenths shared equally by the four
+    // trailing metrics.
+    let titleRow = UIStackView(arrangedSubviews: [leftHeader, metrics])
     titleRow.axis = .horizontal
     titleRow.alignment = .center
-    titleRow.spacing = 8
-    titleRow.distribution = .fill
+    titleRow.distribution = .fillEqually
+    titleRow.spacing = 6
     contentView.addSubview(titleRow)
     titleRow.translatesAutoresizingMaskIntoConstraints = false
 
@@ -1045,7 +1048,7 @@ private final class PanelCommentCell: UITableViewCell {
 
     bodyStack.axis = .vertical
     bodyStack.alignment = .fill
-    bodyStack.spacing = 14
+    bodyStack.spacing = 6
 
     let messageWrap = UIView()
     messageWrap.addSubview(message)
@@ -1069,18 +1072,17 @@ private final class PanelCommentCell: UITableViewCell {
     NSLayoutConstraint.activate([
       titleRow.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       titleRow.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      titleRow.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 20),
+      titleRow.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 9),
 
       bodyStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       bodyStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
       bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 6),
-      bodyStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -20),
+      bodyStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
 
-      // The divider belongs to the top edge of each new comment, not its
-      // bottom edge. The first comment hides it in `configure`.
+      // Gap above the divider is one unit (6); divider to title is half (3).
       separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       separator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      separator.topAnchor.constraint(equalTo: contentView.topAnchor),
+      separator.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
       separator.heightAnchor.constraint(equalToConstant: 0.75),
     ])
   }
@@ -1448,19 +1450,28 @@ private final class PanelReplyCell: UITableViewCell {
     time.numberOfLines = 1
     time.lineBreakMode = .byTruncatingTail
 
-    for metric in [location, likes, time] {
-      metric.widthAnchor.constraint(equalToConstant: 54).isActive = true
-    }
     let nameFloor = name.widthAnchor.constraint(greaterThanOrEqualToConstant: 24)
     nameFloor.priority = .defaultHigh
     nameFloor.isActive = true
 
-    let header = UIStackView(
-      arrangedSubviews: [avatar, name, location, likes, time])
+    let leftHeader = UIStackView(arrangedSubviews: [avatar, name])
+    leftHeader.axis = .horizontal
+    leftHeader.alignment = .center
+    leftHeader.spacing = 8
+    let metrics = UIStackView(arrangedSubviews: [location, likes, time])
+    metrics.axis = .horizontal
+    metrics.alignment = .center
+    metrics.distribution = .fillEqually
+    metrics.spacing = 4
+    let header = UIStackView(arrangedSubviews: [leftHeader, metrics])
     header.axis = .horizontal
     header.alignment = .center
-    header.spacing = 8
     header.distribution = .fill
+    header.spacing = 0
+    leftHeader.widthAnchor.constraint(
+      equalTo: header.widthAnchor, multiplier: 4.0 / 9.0).isActive = true
+    metrics.widthAnchor.constraint(
+      equalTo: header.widthAnchor, multiplier: 5.0 / 9.0).isActive = true
 
     message.textAlignment = .left
     message.numberOfLines = 0
@@ -1469,13 +1480,17 @@ private final class PanelReplyCell: UITableViewCell {
     let stack = UIStackView(arrangedSubviews: [header, message, imageStrip])
     stack.axis = .vertical
     stack.alignment = .fill
-    stack.spacing = 8
+    stack.spacing = 6
     contentView.addSubview(stack)
     stack.translatesAutoresizingMaskIntoConstraints = false
+    let indent = UILayoutGuide()
+    contentView.addLayoutGuide(indent)
     NSLayoutConstraint.activate([
-      stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 54),
-      stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14),
+      indent.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+      indent.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.1),
+      stack.leadingAnchor.constraint(equalTo: indent.trailingAnchor),
+      stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
       stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
     ])
   }
@@ -1625,10 +1640,14 @@ private final class PanelMoreCell: UITableViewCell {
     button.addTarget(self, action: #selector(tapped), for: .touchUpInside)
     contentView.addSubview(button)
     button.translatesAutoresizingMaskIntoConstraints = false
+    let indent = UILayoutGuide()
+    contentView.addLayoutGuide(indent)
     NSLayoutConstraint.activate([
-      button.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 54),
-      button.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 18),
+      indent.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+      indent.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.1),
+      button.leadingAnchor.constraint(equalTo: indent.trailingAnchor),
+      button.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
       button.heightAnchor.constraint(equalToConstant: 48),
       button.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
     ])
@@ -1650,9 +1669,10 @@ private final class PanelMoreCell: UITableViewCell {
     button.setTitle(
       showMore ? (loading ? "加载中…" : "加载更多回复") : "没有更多回复",
       for: .normal)
-    let color = showMore ? NativeTheme.navBlue : NativeTheme.tertiary
+    let color = NativeTheme.foreground
     button.setTitleColor(color, for: .normal)
     button.setTitleColor(color, for: .disabled)
+    button.borderColor = color
     button.isEnabled = showMore && !loading
   }
 
@@ -1663,6 +1683,9 @@ private final class PanelMoreCell: UITableViewCell {
 
 private final class OutlineBorderButton: UIButton {
   private let borderLayer = CAShapeLayer()
+  var borderColor: UIColor? {
+    didSet { setNeedsLayout() }
+  }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -1680,8 +1703,9 @@ private final class OutlineBorderButton: UIButton {
   override func layoutSubviews() {
     super.layoutSubviews()
     borderLayer.frame = bounds
-    borderLayer.strokeColor = (isEnabled ? NativeTheme.navBlue : NativeTheme.tertiary)
-      .withAlphaComponent(0.55).cgColor
+    borderLayer.strokeColor = borderColor?.cgColor
+      ?? (isEnabled ? NativeTheme.navBlue : NativeTheme.tertiary)
+        .withAlphaComponent(0.55).cgColor
     let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
     borderLayer.path = UIBezierPath(
       roundedRect: rect, cornerRadius: 3.25).cgPath
