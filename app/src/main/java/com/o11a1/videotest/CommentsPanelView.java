@@ -861,7 +861,7 @@ final class CommentsPanelView extends FrameLayout {
             body.setOrientation(VERTICAL);
             LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            bodyParams.topMargin = NativeTheme.dp(context, 31);
+            bodyParams.topMargin = NativeTheme.dp(context, 8);
             addView(body, bodyParams);
 
             message = new TextView(context);
@@ -1039,7 +1039,7 @@ final class CommentsPanelView extends FrameLayout {
             message.setLineSpacing(0, 1.22f);
             LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            messageParams.topMargin = NativeTheme.dp(context, 31);
+            messageParams.topMargin = NativeTheme.dp(context, 8);
             addView(message, messageParams);
 
             imageStrip = new ImageStrip(context);

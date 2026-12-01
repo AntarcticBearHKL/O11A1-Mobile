@@ -1100,7 +1100,7 @@ private final class PanelCommentCell: UITableViewCell {
       titleTop,
       bodyStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       bodyStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 31),
+      bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 8),
       bodyStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
 
       separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
@@ -1513,6 +1513,7 @@ private final class PanelReplyCell: UITableViewCell {
     stack.axis = .vertical
     stack.alignment = .fill
     stack.spacing = 31
+    stack.setCustomSpacing(8, after: header)
     contentView.addSubview(stack)
     stack.translatesAutoresizingMaskIntoConstraints = false
     let indent = UILayoutGuide()
