@@ -797,7 +797,7 @@ final class CommentsPanelView extends FrameLayout {
             titleRow.setMinimumHeight(NativeTheme.dp(context, 38));
             LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            titleParams.topMargin = NativeTheme.dp(context, 39);
+            titleParams.topMargin = NativeTheme.dp(context, 19.5f);
             addView(titleRow, titleParams);
 
             LinearLayout leftHeader = new LinearLayout(context);
@@ -861,7 +861,7 @@ final class CommentsPanelView extends FrameLayout {
             body.setOrientation(VERTICAL);
             LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            bodyParams.topMargin = NativeTheme.dp(context, 78);
+            bodyParams.topMargin = NativeTheme.dp(context, 39);
             addView(body, bodyParams);
 
             message = new TextView(context);
@@ -876,7 +876,7 @@ final class CommentsPanelView extends FrameLayout {
             imageStrip = new ImageStrip(context);
             LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            stripParams.topMargin = NativeTheme.dp(context, 78);
+            stripParams.topMargin = NativeTheme.dp(context, 39);
             body.addView(imageStrip, stripParams);
 
             // Replies are separate RecyclerView rows now. Keeping this view
@@ -909,7 +909,7 @@ final class CommentsPanelView extends FrameLayout {
         void setItem(CommentItem item, ReplyState state, RunnableAction toggle,
                      ImageAction image, boolean showsTopSeparator) {
             setPadding(NativeTheme.dp(getContext(), 14),
-                showsTopSeparator ? NativeTheme.dp(getContext(), 78) : 0,
+                showsTopSeparator ? NativeTheme.dp(getContext(), 39) : 0,
                 NativeTheme.dp(getContext(), 14), 0);
             onToggle = toggle;
             name.setText(item.user == null || item.user.isEmpty() ? "用户" : item.user);
@@ -974,7 +974,7 @@ final class CommentsPanelView extends FrameLayout {
             super(context);
             setOrientation(VERTICAL);
             int indent = getResources().getDisplayMetrics().widthPixels / 10;
-            setPadding(indent, NativeTheme.dp(context, 78), 0, 0);
+            setPadding(indent, NativeTheme.dp(context, 39), 0, 0);
 
             LinearLayout header = new LinearLayout(context);
             header.setOrientation(HORIZONTAL);
@@ -1038,13 +1038,13 @@ final class CommentsPanelView extends FrameLayout {
             message.setLineSpacing(0, 1.22f);
             LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            messageParams.topMargin = NativeTheme.dp(context, 78);
+            messageParams.topMargin = NativeTheme.dp(context, 39);
             addView(message, messageParams);
 
             imageStrip = new ImageStrip(context);
             LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            stripParams.topMargin = NativeTheme.dp(context, 78);
+            stripParams.topMargin = NativeTheme.dp(context, 39);
             addView(imageStrip, stripParams);
         }
 
@@ -1080,7 +1080,7 @@ final class CommentsPanelView extends FrameLayout {
             super(context);
             setOrientation(VERTICAL);
             int indent = getResources().getDisplayMetrics().widthPixels / 10;
-            setPadding(indent, NativeTheme.dp(context, 78), 0, 0);
+            setPadding(indent, NativeTheme.dp(context, 39), 0, 0);
             button = new TextView(context);
             button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             button.setTypeface(NativeTheme.titleTypeface());
