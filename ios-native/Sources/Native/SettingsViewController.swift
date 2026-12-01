@@ -648,6 +648,7 @@ private final class SettingsBarSlider: UIControl {
     clipsToBounds = true
     layer.cornerRadius = 6
     layer.cornerCurve = .continuous
+    layer.borderWidth = 1
     track.isUserInteractionEnabled = false
     fill.isUserInteractionEnabled = false
     track.backgroundColor = .clear
@@ -700,6 +701,7 @@ private final class SettingsBarSlider: UIControl {
     titleLabel.frame = CGRect(x: inset, y: 0,
                               width: max(1, valueLabel.frame.minX - inset - 8),
                               height: bounds.height)
+    layer.borderColor = NativeTheme.navBlue.withAlphaComponent(0.35).cgColor
   }
 
   override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {

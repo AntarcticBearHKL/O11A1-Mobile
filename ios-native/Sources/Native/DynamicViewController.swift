@@ -39,9 +39,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   private var requestToken = 0
   private var pendingRefresh = false
 
-  private var lastScrollY: CGFloat = 0
-  private var toolbarHidden = false
-  private var lastToolbarChange: CFTimeInterval = 0
   private let sizingCell = DynamicPostCell(style: .default, reuseIdentifier: nil)
   private var heightCache: [String: CGFloat] = [:]
   private var heightCacheWidth: CGFloat = 0
@@ -59,7 +56,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
 
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
-    toolbarHidden = false
     onToolbar?(false)
   }
 
@@ -94,8 +90,8 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     if #available(iOS 15.0, *) {
       table.sectionHeaderTopPadding = 0
     }
-    table.rowHeight = UITableView.automaticDimension
-    table.estimatedRowHeight = 700
+    table.rowHeight = 44
+    table.estimatedRowHeight = 44
     table.register(DynamicPostCell.self, forCellReuseIdentifier: DynamicPostCell.reuseID)
     table.showsVerticalScrollIndicator = false
     table.contentInsetAdjustmentBehavior = .never
@@ -406,25 +402,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
-    // Toolbar follows the scroll direction and returns at the top of the list.
-    let y = scrollView.contentOffset.y + scrollView.contentInset.top
-    let delta = y - lastScrollY
-    lastScrollY = y
-    let now = CACurrentMediaTime()
-    if y <= 6 {
-      if toolbarHidden {
-        toolbarHidden = false
-        onToolbar?(false)
-      }
-    } else if delta > 3, !toolbarHidden, now - lastToolbarChange > 0.2 {
-      toolbarHidden = true
-      lastToolbarChange = now
-      onToolbar?(true)
-    } else if delta < -1, now - lastToolbarChange > 0.12 {
-      toolbarHidden = false
-      lastToolbarChange = now
-      onToolbar?(false)
-    }
     guard !loading, hasMore, !items.isEmpty else { return }
     guard scrollView.contentSize.height > 0 else { return }
     if scrollView.contentOffset.y > scrollView.contentSize.height - scrollView.bounds.height * 1.6 {

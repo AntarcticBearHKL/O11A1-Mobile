@@ -65,10 +65,6 @@ final class DynamicView extends FrameLayout {
     private int token = 0;
     private int stateAction = ACTION_NONE;
 
-    private int lastScrollY = 0;
-    private boolean toolbarHidden = false;
-    private long lastToolbarChange = 0;
-
     DynamicView(Context context, BiliExtras extras, OnVideo onVideo,
                 OnComments onComments, DynamicPostRow.OnProfile onProfile,
                 DynamicPostRow.OnArticle onArticle, DynamicPostRow.OnLink onLink,
@@ -91,7 +87,6 @@ final class DynamicView extends FrameLayout {
             dp(112) + navigationBar(context));
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView view, int dx, int dy) {
-                updateToolbar(dy);
                 if (!loading && hasMore && adapter.size() > 0
                     && !view.canScrollVertically(1)) {
                     load(false);
@@ -118,23 +113,6 @@ final class DynamicView extends FrameLayout {
             onVideo.open(item.video, source);
         } else if (onComments != null) {
             onComments.open(item);
-        }
-    }
-
-    private void updateToolbar(int dy) {
-        if (Math.abs(dy) < 3) return;
-        if (getContext() instanceof MainActivity) {
-            MainActivity host = (MainActivity) getContext();
-            long now = System.currentTimeMillis();
-            if (dy > 0 && !toolbarHidden && now - lastToolbarChange > 220) {
-                toolbarHidden = true;
-                lastToolbarChange = now;
-                host.setBottomBarHidden(true);
-            } else if (dy < 0 && now - lastToolbarChange > 120) {
-                toolbarHidden = false;
-                lastToolbarChange = now;
-                host.setBottomBarHidden(false);
-            }
         }
     }
 
