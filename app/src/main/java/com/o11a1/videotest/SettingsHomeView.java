@@ -2,7 +2,6 @@ package com.o11a1.videotest;
 
 import android.app.Dialog;
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -12,11 +11,9 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
-import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -52,7 +49,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     private TextView qualityValue;
     private TextView layoutValue;
     private TextView timeValue;
-    private Switch sideLyingToggle;
+    private SettingsToggle sideLyingToggle;
     private Dialog drawer;
 
     SettingsHomeView(Context context, Host host) {
@@ -179,25 +176,18 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         return valueView;
     }
 
-    private Switch addToggle(String title, boolean isOn,
-                           CompoundButton.OnCheckedChangeListener listener) {
+    private SettingsToggle addToggle(String title, boolean isOn,
+                                     SettingsToggle.OnCheckedChangeListener listener) {
         LinearLayout row = row();
         TextView titleView = titleView(title);
         row.addView(titleView, new LinearLayout.LayoutParams(0,
             LayoutParams.WRAP_CONTENT, 1f));
-        Switch toggle = new Switch(context);
-        toggle.setShowText(false);
+        SettingsToggle toggle = new SettingsToggle(context);
         toggle.setChecked(isOn);
-        ColorStateList track = new ColorStateList(
-            new int[][]{{android.R.attr.state_checked}, new int[]{}},
-            new int[]{NativeTheme.navBlue(context), 0x33000000});
-        toggle.setTrackTintList(track);
-        toggle.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        toggle.setPadding(0, 0, 0, 0);
+        toggle.setContentDescription(title);
         toggle.setOnCheckedChangeListener(listener);
         row.setOnClickListener(v -> toggle.toggle());
-        row.addView(toggle, new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        row.addView(toggle, new LinearLayout.LayoutParams(dp(76), dp(52)));
         list.addView(row, rowParams());
         return toggle;
     }

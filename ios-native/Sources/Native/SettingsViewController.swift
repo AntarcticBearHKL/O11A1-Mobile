@@ -405,7 +405,7 @@ private final class SettingsRowCell: UITableViewCell {
   private let titleLabel = UILabel()
   private let valueLabel = UILabel()
   private let chevron = UIImageView()
-  private let toggle = UISwitch()
+  private let toggle = SettingsToggleControl()
   private let slider = SettingsBarSlider()
   private let logoutButton = UIButton(type: .custom)
   private var sliderHandler: ((Float) -> Void)?
@@ -447,9 +447,9 @@ private final class SettingsRowCell: UITableViewCell {
                               pointSize: 11, weight: .semibold))
     chevron.tintColor = NativeTheme.tertiary
 
-    toggle.onTintColor = NativeTheme.navBlue
-    toggle.transform = CGAffineTransform(scaleX: 0.86, y: 0.86)
     toggle.addTarget(self, action: #selector(toggleChanged), for: .valueChanged)
+    toggle.setContentHuggingPriority(.required, for: .horizontal)
+    toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
 
     let spacer = UIView()
     spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -480,6 +480,13 @@ private final class SettingsRowCell: UITableViewCell {
     sliderHeight.priority = UILayoutPriority(999)
     sliderHeight.isActive = true
 
+    let toggleWidth = toggle.widthAnchor.constraint(equalToConstant: 76)
+    toggleWidth.priority = UILayoutPriority(999)
+    toggleWidth.isActive = true
+    let toggleHeight = toggle.heightAnchor.constraint(equalToConstant: 48)
+    toggleHeight.priority = UILayoutPriority(999)
+    toggleHeight.isActive = true
+
     NSLayoutConstraint.activate([
       pill.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 4),
       pill.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -4),
@@ -491,7 +498,7 @@ private final class SettingsRowCell: UITableViewCell {
       body.trailingAnchor.constraint(equalTo: pill.trailingAnchor),
       body.topAnchor.constraint(equalTo: pill.topAnchor),
       body.bottomAnchor.constraint(equalTo: pill.bottomAnchor),
-      titleRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 31),
+      titleRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
 
       logoutButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 4),
       logoutButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -4),
@@ -540,6 +547,7 @@ private final class SettingsRowCell: UITableViewCell {
     titleLabel.text = title
     toggle.isHidden = false
     toggle.isOn = isOn
+    toggle.accessibilityLabel = title
     toggleHandler = action
   }
 
@@ -675,5 +683,61 @@ private final class SettingsBarSlider: UIControl {
       value = next
       sendActions(for: .valueChanged)
     }
+  }
+}
+
+private final class SettingsToggleControl: UIControl {
+  private let label = UILabel()
+
+  var isOn = false {
+    didSet { updateAppearance() }
+  }
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    layer.cornerRadius = 6
+    layer.cornerCurve = .continuous
+    clipsToBounds = true
+    isAccessibilityElement = true
+    accessibilityLabel = "开关"
+
+    label.font = UIFont.systemFont(ofSize: 12.5, weight: .semibold)
+    label.textAlignment = .center
+    label.isUserInteractionEnabled = false
+    addSubview(label)
+
+    addTarget(self, action: #selector(tapped), for: .touchUpInside)
+    updateAppearance()
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override var intrinsicContentSize: CGSize {
+    CGSize(width: 76, height: 48)
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    label.frame = bounds
+  }
+
+  override var isHighlighted: Bool {
+    didSet { alpha = isHighlighted ? 0.82 : 1 }
+  }
+
+  private func updateAppearance() {
+    label.text = isOn ? "ON" : "OFF"
+    label.textColor = isOn ? .white : NativeTheme.secondary
+    backgroundColor = isOn ? NativeTheme.navBlue
+                            : NativeTheme.foreground.withAlphaComponent(0.10)
+    accessibilityValue = isOn ? "开" : "关"
+    accessibilityTraits = isOn ? [.button, .selected] : [.button]
+  }
+
+  @objc private func tapped() {
+    isOn.toggle()
+    sendActions(for: .valueChanged)
   }
 }
