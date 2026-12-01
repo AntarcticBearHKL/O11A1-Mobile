@@ -455,6 +455,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private func presentDynamicComments(_ item: DynamicItem) {
     let raw = item.commentId.isEmpty ? item.id : item.commentId
     guard let oid = Int64(raw), oid > 0 else { return }
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
     let controller = CommentsPanelViewController(
       aid: oid, commentType: max(1, item.commentType))
     controller.modalPresentationStyle = .overFullScreen

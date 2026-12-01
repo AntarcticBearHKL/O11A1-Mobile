@@ -877,6 +877,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   }
 
   private func closeAnimated(direction: CGFloat) {
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
     let distance = max(1, view.bounds.width) * direction
     UIView.animate(withDuration: 0.22, delay: 0,
                    options: [.curveEaseIn, .beginFromCurrentState]) {

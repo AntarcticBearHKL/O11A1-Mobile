@@ -331,6 +331,7 @@ public final class MainActivity extends Activity
             return;
         }
         if (oid <= 0) return;
+        root.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
         CommentsPanelView panel = new CommentsPanelView(
             this, api, extras, oid, Math.max(1, item.commentType));
         FrameLayout holder = new FrameLayout(this);
