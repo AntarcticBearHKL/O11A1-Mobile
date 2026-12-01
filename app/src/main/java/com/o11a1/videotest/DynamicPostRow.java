@@ -8,6 +8,7 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.View.MeasureSpec;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -34,10 +35,7 @@ final class DynamicPostRow extends FrameLayout {
     private final LinearLayout videoCard;
     private final ImageView videoCover;
     private final TextView videoDuration;
-    private final TextView videoTitle;
     private final TextView videoOwner;
-    private final TextView videoPlay;
-    private final TextView videoTime;
     private final TextView likeCount;
     private final TextView commentCount;
     private final View separator;
@@ -52,7 +50,7 @@ final class DynamicPostRow extends FrameLayout {
 
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(0, dp(10), 0, dp(22));
+        content.setPadding(0, dp(10), 0, dp(10));
         addView(content, new LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
@@ -61,8 +59,8 @@ final class DynamicPostRow extends FrameLayout {
         LayoutParams separatorParams = new LayoutParams(
             LayoutParams.MATCH_PARENT, Math.max(1, dp(0.5f)));
         separatorParams.gravity = Gravity.TOP;
-        separatorParams.leftMargin = dp(18);
-        separatorParams.rightMargin = dp(18);
+        separatorParams.leftMargin = dp(6);
+        separatorParams.rightMargin = dp(6);
         addView(separator, separatorParams);
 
         LinearLayout header = new LinearLayout(context);
@@ -71,8 +69,8 @@ final class DynamicPostRow extends FrameLayout {
         header.setMinimumHeight(dp(54));
         LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        headerParams.leftMargin = dp(18);
-        headerParams.rightMargin = dp(18);
+        headerParams.leftMargin = dp(6);
+        headerParams.rightMargin = dp(6);
         content.addView(header, headerParams);
 
         avatar = new ImageView(context);
@@ -113,8 +111,8 @@ final class DynamicPostRow extends FrameLayout {
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         textParams.topMargin = dp(12);
-        textParams.leftMargin = dp(18);
-        textParams.rightMargin = dp(18);
+        textParams.leftMargin = dp(6);
+        textParams.rightMargin = dp(6);
         content.addView(text, textParams);
 
         // Full-bleed image rail with tall cards and horizontal fling.
@@ -122,7 +120,7 @@ final class DynamicPostRow extends FrameLayout {
         media.setHorizontalScrollBarEnabled(false);
         media.setOverScrollMode(OVER_SCROLL_NEVER);
         media.setClipToPadding(false);
-        media.setPadding(dp(18), 0, dp(18), 0);
+        media.setPadding(dp(6), 0, dp(6), 0);
         media.setVisibility(GONE);
         LinearLayout.LayoutParams mediaParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -137,24 +135,29 @@ final class DynamicPostRow extends FrameLayout {
             FrameLayout.LayoutParams.WRAP_CONTENT));
 
         videoCard = new LinearLayout(context);
-        videoCard.setOrientation(LinearLayout.HORIZONTAL);
-        videoCard.setGravity(Gravity.CENTER_VERTICAL);
-        videoCard.setPadding(dp(8), dp(8), dp(8), dp(8));
+        videoCard.setOrientation(LinearLayout.VERTICAL);
         videoCard.setBackground(NativeTheme.rounded(
             NativeTheme.surface(context), NativeTheme.videoCornerRadius(context)));
+        videoCard.setClipToOutline(true);
         videoCard.setVisibility(GONE);
         LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(132));
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         videoParams.topMargin = dp(12);
-        videoParams.leftMargin = dp(18);
-        videoParams.rightMargin = dp(18);
+        videoParams.leftMargin = dp(6);
+        videoParams.rightMargin = dp(6);
         content.addView(videoCard, videoParams);
 
-        FrameLayout coverHost = new FrameLayout(context);
+        FrameLayout coverHost = new FrameLayout(context) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = MeasureSpec.getSize(widthSpec);
+                setMeasuredDimension(width, Math.max(1, Math.round(width * 9f / 16f)));
+            }
+        };
         coverHost.setClipToOutline(true);
         coverHost.setBackground(NativeTheme.rounded(
             NativeTheme.tertiary(context), NativeTheme.videoCornerRadius(context)));
-        videoCard.addView(coverHost, new LinearLayout.LayoutParams(dp(180), dp(108)));
+        videoCard.addView(coverHost, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         videoCover = new ImageView(context);
         videoCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -176,21 +179,6 @@ final class DynamicPostRow extends FrameLayout {
         durationParams.bottomMargin = dp(4);
         coverHost.addView(videoDuration, durationParams);
 
-        LinearLayout videoText = new LinearLayout(context);
-        videoText.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams videoTextParams = new LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        videoTextParams.leftMargin = dp(12);
-        videoCard.addView(videoText, videoTextParams);
-
-        videoTitle = new TextView(context);
-        videoTitle.setTextColor(NativeTheme.foreground(context));
-        videoTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        videoTitle.setTypeface(NativeTheme.titleTypeface());
-        videoTitle.setMaxLines(2);
-        videoTitle.setEllipsize(TextUtils.TruncateAt.END);
-        videoText.addView(videoTitle);
-
         videoOwner = new TextView(context);
         videoOwner.setTextColor(NativeTheme.secondary(context));
         videoOwner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
@@ -198,33 +186,9 @@ final class DynamicPostRow extends FrameLayout {
         videoOwner.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        ownerParams.topMargin = dp(3);
-        videoText.addView(videoOwner, ownerParams);
-
-        LinearLayout metaRow = new LinearLayout(context);
-        metaRow.setOrientation(LinearLayout.HORIZONTAL);
-        metaRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        metaParams.topMargin = dp(3);
-        videoText.addView(metaRow, metaParams);
-
-        videoPlay = new TextView(context);
-        videoPlay.setTextColor(NativeTheme.tertiary(context));
-        videoPlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        videoPlay.setSingleLine(true);
-        metaRow.addView(videoPlay);
-
-        View metaSpacer = new View(context);
-        metaRow.addView(metaSpacer, new LinearLayout.LayoutParams(
-            0, 1, 1f));
-
-        videoTime = new TextView(context);
-        videoTime.setTextColor(NativeTheme.tertiary(context));
-        videoTime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        videoTime.setGravity(Gravity.END);
-        videoTime.setSingleLine(true);
-        metaRow.addView(videoTime);
+        ownerParams.topMargin = dp(8);
+        ownerParams.bottomMargin = dp(8);
+        videoCard.addView(videoOwner, ownerParams);
 
         LinearLayout footer = new LinearLayout(context);
         footer.setOrientation(LinearLayout.HORIZONTAL);
@@ -233,8 +197,8 @@ final class DynamicPostRow extends FrameLayout {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT);
         footerParams.topMargin = dp(14);
-        footerParams.leftMargin = dp(18);
-        footerParams.rightMargin = dp(18);
+        footerParams.leftMargin = dp(6);
+        footerParams.rightMargin = dp(6);
         content.addView(footer, footerParams);
 
         likeCount = new TextView(context);
@@ -309,16 +273,8 @@ final class DynamicPostRow extends FrameLayout {
             if (!video.pic.isEmpty()) {
                 Glide.with(this).load(video.pic).centerCrop().into(videoCover);
             }
-            videoTitle.setText(video.title);
             videoOwner.setText(video.owner);
             videoOwner.setVisibility(video.owner.isEmpty() ? GONE : VISIBLE);
-            videoPlay.setText(video.playText.isEmpty()
-                ? "" : video.playText + " 播放");
-            videoPlay.setTextColor(NativeTheme.playColor(video.play));
-            videoTime.setText(NativeTheme.freshness(video.pubdate));
-            videoTime.setTextColor(NativeTheme.freshnessColor(video.pubdate));
-            videoTime.setVisibility(videoTime.getText().length() == 0
-                ? GONE : VISIBLE);
             boolean hasDuration = !video.duration.isEmpty()
                 && !"00:00".equals(video.duration);
             videoDuration.setVisibility(hasDuration ? VISIBLE : GONE);
@@ -345,8 +301,8 @@ final class DynamicPostRow extends FrameLayout {
 
         int count = Math.min(9, images.size());
         int screen = getResources().getDisplayMetrics().widthPixels;
-        int singleWidth = screen - dp(36);
-        int cardWidth = Math.max(dp(220), Math.min(dp(360), screen - dp(52)));
+        int singleWidth = screen - dp(12);
+        int cardWidth = Math.max(dp(220), Math.min(dp(380), screen - dp(24)));
         int cardHeight = dp(380);
         for (int i = 0; i < count; i += 1) {
             ImageView image = new ImageView(getContext());

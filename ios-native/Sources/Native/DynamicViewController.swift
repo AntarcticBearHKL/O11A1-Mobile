@@ -408,10 +408,7 @@ final class DynamicPostCell: UITableViewCell {
   private let videoCard = UIView()
   private let videoCover = UIImageView()
   private let videoDuration = UILabel()
-  private let videoTitle = UILabel()
   private let videoOwner = UILabel()
-  private let videoPlay = UILabel()
-  private let videoTime = UILabel()
   private let likeIcon = UIImageView()
   private let likeLabel = UILabel()
   private let commentIcon = UIImageView()
@@ -468,7 +465,7 @@ final class DynamicPostCell: UITableViewCell {
     mediaScroll.alwaysBounceHorizontal = true
     mediaScroll.clipsToBounds = true
     mediaScroll.isHidden = true
-    mediaScroll.contentInset = UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 18)
+    mediaScroll.contentInset = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
     mediaScroll.heightAnchor.constraint(equalToConstant: 380).isActive = true
     mediaScroll.addSubview(mediaStack)
     mediaStack.axis = .horizontal
@@ -497,14 +494,14 @@ final class DynamicPostCell: UITableViewCell {
     top.spacing = 12
     top.isLayoutMarginsRelativeArrangement = true
     top.directionalLayoutMargins = NSDirectionalEdgeInsets(
-      top: 10, leading: 18, bottom: 0, trailing: 18)
+      top: 10, leading: 6, bottom: 0, trailing: 6)
 
     let bottom = UIStackView(arrangedSubviews: [videoCard, footer])
     bottom.axis = .vertical
     bottom.spacing = 12
     bottom.isLayoutMarginsRelativeArrangement = true
     bottom.directionalLayoutMargins = NSDirectionalEdgeInsets(
-      top: 0, leading: 18, bottom: 22, trailing: 18)
+      top: 0, leading: 6, bottom: 10, trailing: 6)
 
     let content = UIStackView(arrangedSubviews: [top, mediaScroll, bottom])
     content.axis = .vertical
@@ -524,8 +521,8 @@ final class DynamicPostCell: UITableViewCell {
       content.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
 
       // Divider belongs to the top of every post; the first row hides it.
-      separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
-      separator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
+      separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 6),
+      separator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -6),
       separator.topAnchor.constraint(equalTo: contentView.topAnchor),
       separator.heightAnchor.constraint(equalToConstant: 0.75),
     ])
@@ -541,20 +538,16 @@ final class DynamicPostCell: UITableViewCell {
   }
 
   private func buildVideoCard() {
-    // A larger version of the recommendation row: cover, title, owner,
-    // coloured play count and publish time, with the duration on the cover.
+    // Full-width head image with only the UP name below it.
     videoCard.backgroundColor = NativeTheme.surface
     videoCard.layer.cornerRadius = NativeTheme.videoCornerRadius
     videoCard.layer.cornerCurve = .continuous
     videoCard.clipsToBounds = true
-    videoCard.heightAnchor.constraint(equalToConstant: 132).isActive = true
     videoCard.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(videoTapped)))
 
     videoCover.contentMode = .scaleAspectFill
     videoCover.clipsToBounds = true
-    videoCover.layer.cornerRadius = NativeTheme.videoCornerRadius
-    videoCover.layer.cornerCurve = .continuous
     videoCover.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.12)
     videoCover.isUserInteractionEnabled = false
     videoCard.addSubview(videoCover)
@@ -569,61 +562,32 @@ final class DynamicPostCell: UITableViewCell {
     videoDuration.isUserInteractionEnabled = false
     videoCard.addSubview(videoDuration)
 
-    videoTitle.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
-    videoTitle.textColor = NativeTheme.foreground
-    videoTitle.numberOfLines = 2
-    videoTitle.isUserInteractionEnabled = false
-
     videoOwner.font = NativeTheme.bodyFont(12.5)
     videoOwner.textColor = NativeTheme.secondary
     videoOwner.numberOfLines = 1
     videoOwner.lineBreakMode = .byTruncatingTail
     videoOwner.isUserInteractionEnabled = false
+    videoCard.addSubview(videoOwner)
 
-    videoPlay.font = NativeTheme.bodyFont(12)
-    videoPlay.textColor = NativeTheme.tertiary
-    videoPlay.numberOfLines = 1
-    videoPlay.isUserInteractionEnabled = false
-
-    videoTime.font = NativeTheme.bodyFont(12)
-    videoTime.textColor = NativeTheme.tertiary
-    videoTime.textAlignment = .right
-    videoTime.numberOfLines = 1
-    videoTime.setContentHuggingPriority(.required, for: .horizontal)
-    videoTime.setContentCompressionResistancePriority(.required, for: .horizontal)
-    videoTime.isUserInteractionEnabled = false
-
-    let meta = UIStackView(arrangedSubviews: [videoPlay, videoTime])
-    meta.axis = .horizontal
-    meta.alignment = .center
-    meta.distribution = .equalSpacing
-    meta.spacing = 8
-
-    let copy = UIStackView(arrangedSubviews: [videoTitle, videoOwner, meta])
-    copy.axis = .vertical
-    copy.alignment = .fill
-    copy.spacing = 3
-    copy.isUserInteractionEnabled = false
-    videoCard.addSubview(copy)
-
-    [videoCover, videoDuration, copy].forEach {
+    [videoCover, videoDuration, videoOwner].forEach {
       $0.translatesAutoresizingMaskIntoConstraints = false
     }
     NSLayoutConstraint.activate([
-      videoCover.leadingAnchor.constraint(equalTo: videoCard.leadingAnchor, constant: 8),
-      videoCover.centerYAnchor.constraint(equalTo: videoCard.centerYAnchor),
-      videoCover.widthAnchor.constraint(equalToConstant: 180),
-      videoCover.heightAnchor.constraint(equalToConstant: 108),
+      videoCover.leadingAnchor.constraint(equalTo: videoCard.leadingAnchor),
+      videoCover.trailingAnchor.constraint(equalTo: videoCard.trailingAnchor),
+      videoCover.topAnchor.constraint(equalTo: videoCard.topAnchor),
+      videoCover.heightAnchor.constraint(
+        equalTo: videoCover.widthAnchor, multiplier: 9.0 / 16.0),
 
       videoDuration.trailingAnchor.constraint(equalTo: videoCover.trailingAnchor, constant: -4),
       videoDuration.bottomAnchor.constraint(equalTo: videoCover.bottomAnchor, constant: -4),
       videoDuration.heightAnchor.constraint(equalToConstant: 17),
       videoDuration.widthAnchor.constraint(greaterThanOrEqualToConstant: 34),
 
-      copy.leadingAnchor.constraint(equalTo: videoCover.trailingAnchor, constant: 12),
-      copy.trailingAnchor.constraint(equalTo: videoCard.trailingAnchor, constant: -10),
-      copy.topAnchor.constraint(equalTo: videoCover.topAnchor, constant: 2),
-      copy.bottomAnchor.constraint(lessThanOrEqualTo: videoCover.bottomAnchor),
+      videoOwner.leadingAnchor.constraint(equalTo: videoCard.leadingAnchor),
+      videoOwner.trailingAnchor.constraint(equalTo: videoCard.trailingAnchor),
+      videoOwner.topAnchor.constraint(equalTo: videoCover.bottomAnchor, constant: 8),
+      videoOwner.bottomAnchor.constraint(equalTo: videoCard.bottomAnchor, constant: -8),
     ])
   }
 
@@ -667,7 +631,7 @@ final class DynamicPostCell: UITableViewCell {
     onOpen = nil
     avatar.image = nil
     videoCover.image = nil
-    mediaScroll.contentOffset = CGPoint(x: -18, y: 0)
+    mediaScroll.contentOffset = CGPoint(x: -6, y: 0)
     mediaStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
   }
 
@@ -700,14 +664,8 @@ final class DynamicPostCell: UITableViewCell {
       videoCard.isHidden = false
       videoCover.image = nil
       ImageLoader.shared.load(video.pic, into: videoCover, placeholder: nil)
-      videoTitle.text = video.title
       videoOwner.text = video.owner
       videoOwner.isHidden = video.owner.isEmpty
-      videoPlay.text = video.playText.isEmpty ? "" : "\(video.playText) 播放"
-      videoPlay.textColor = NativeTheme.playCountColor(video.play)
-      videoTime.text = NativeTheme.freshness(video.pubdate)
-      videoTime.textColor = NativeTheme.freshnessColor(video.pubdate)
-      videoTime.isHidden = (videoTime.text ?? "").isEmpty
       let hasDuration = video.duration != "00:00"
       videoDuration.isHidden = !hasDuration
       videoDuration.text = hasDuration ? " \(video.duration) " : ""
@@ -727,7 +685,7 @@ final class DynamicPostCell: UITableViewCell {
     mediaScroll.isHidden = urls.isEmpty
     guard !urls.isEmpty else { return }
     mediaScroll.alwaysBounceHorizontal = urls.count > 1
-    mediaScroll.contentOffset = CGPoint(x: -18, y: 0)
+    mediaScroll.contentOffset = CGPoint(x: -6, y: 0)
 
     for url in urls {
       let image = UIImageView()
@@ -740,12 +698,12 @@ final class DynamicPostCell: UITableViewCell {
 
       if urls.count == 1 {
         image.widthAnchor.constraint(
-          equalTo: contentView.widthAnchor, constant: -36).isActive = true
+          equalTo: contentView.widthAnchor, constant: -12).isActive = true
       } else {
         image.widthAnchor.constraint(
-          lessThanOrEqualTo: contentView.widthAnchor, constant: -52).isActive = true
-        image.widthAnchor.constraint(lessThanOrEqualToConstant: 360).isActive = true
-        let preferred = image.widthAnchor.constraint(equalToConstant: 360)
+          lessThanOrEqualTo: contentView.widthAnchor, constant: -24).isActive = true
+        image.widthAnchor.constraint(lessThanOrEqualToConstant: 380).isActive = true
+        let preferred = image.widthAnchor.constraint(equalToConstant: 380)
         preferred.priority = .defaultHigh
         preferred.isActive = true
       }
