@@ -1,17 +1,17 @@
 import UIKit
 
-/// Global two-finger double tap that flips side-lying mode from any screen.
+/// Global two-finger long press that flips side-lying mode from any screen.
 final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
   static let shared = SideLyingShortcut()
 
   private weak var host: UIWindow?
   private var gate: UILongPressGestureRecognizer?
-  private var lastTapAt: CFTimeInterval = 0
-  private var pressStartedAt: CFTimeInterval = 0
+  private var holdWork: DispatchWorkItem?
+  private var holdStart: CGPoint = .zero
   private var suppressToken = 0
   private(set) var suppressSingleTap = false
-  private let doubleTapWindow: CFTimeInterval = 0.45
-  private let pressWindow: CFTimeInterval = 0.36
+  private let holdDuration: TimeInterval = 0.55
+  private let holdSlop: CGFloat = 20
 
   func install(on window: UIWindow) {
     host = window
@@ -23,12 +23,12 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
     }
     // Recognize the moment the second finger lands, not on lift. That lets
     // the gate cancel the touch in the card/button below before it can fire a
-    // single-tap action. Two completed presses inside the window toggle.
+    // single-tap action. Only a still two-finger hold toggles the mode.
     let press = UILongPressGestureRecognizer(
       target: self, action: #selector(twoFingerPress(_:)))
     press.numberOfTouchesRequired = 2
     press.minimumPressDuration = 0
-    press.allowableMovement = 12
+    press.allowableMovement = holdSlop
     press.cancelsTouchesInView = true
     press.delaysTouchesEnded = true
     press.delegate = self
@@ -39,29 +39,40 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
   @objc private func twoFingerPress(_ gesture: UILongPressGestureRecognizer) {
     switch gesture.state {
     case .began:
-      pressStartedAt = CACurrentMediaTime()
+      holdWork?.cancel()
       suppressToken += 1
       suppressSingleTap = true
-    case .ended:
-      guard pressStartedAt > 0 else { return }
-      let duration = CACurrentMediaTime() - pressStartedAt
-      pressStartedAt = 0
-      if duration <= pressWindow {
-        let now = CACurrentMediaTime()
-        if now - lastTapAt <= doubleTapWindow {
-          lastTapAt = 0
-          toggle()
-        } else {
-          lastTapAt = now
-        }
+      holdStart = gesture.location(in: gesture.view)
+      let work = DispatchWorkItem { [weak self, weak gesture] in
+        guard let self = self, let gesture = gesture else { return }
+        guard gesture.state == .began || gesture.state == .changed else { return }
+        let point = gesture.location(in: gesture.view)
+        let dx = point.x - self.holdStart.x
+        let dy = point.y - self.holdStart.y
+        guard hypot(dx, dy) <= self.holdSlop else { return }
+        self.holdWork = nil
+        self.toggle()
       }
-      scheduleSuppressReset(after: 0.55)
-    case .cancelled, .failed:
-      pressStartedAt = 0
-      scheduleSuppressReset(after: 0.25)
+      holdWork = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + holdDuration, execute: work)
+    case .changed:
+      let point = gesture.location(in: gesture.view)
+      let dx = point.x - holdStart.x
+      let dy = point.y - holdStart.y
+      if hypot(dx, dy) > holdSlop {
+        cancelHold()
+      }
+    case .ended, .cancelled, .failed:
+      cancelHold()
+      scheduleSuppressReset(after: 0.35)
     default:
       break
     }
+  }
+
+  private func cancelHold() {
+    holdWork?.cancel()
+    holdWork = nil
   }
 
   private func scheduleSuppressReset(after delay: TimeInterval) {
@@ -157,7 +168,6 @@ private final class SideLyingHUDCard: UIView {
     translatesAutoresizingMaskIntoConstraints = false
     layer.cornerRadius = NativeTheme.cornerRadius
     layer.cornerCurve = .continuous
-    layer.borderWidth = 1.5
     layer.shadowColor = UIColor.black.cgColor
     layer.shadowOpacity = 0.20
     layer.shadowRadius = 18
@@ -225,8 +235,6 @@ private final class SideLyingHUDCard: UIView {
     // Thin material shows the page through the card; the light tint only
     // nudges it toward paper glass instead of an opaque sheet.
     tint.backgroundColor = NativeTheme.glassWhite
-    let accent: UIColor = enabledState ? NativeTheme.navBlue : .black
-    layer.borderColor = accent.cgColor
     titleLabel.textColor = enabledState ? NativeTheme.navBlue : NativeTheme.foreground
   }
 }

@@ -1,7 +1,6 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -28,7 +27,6 @@ final class SideLyingToast {
             ((FrameLayout) previous.getParent()).removeView(previous);
         }
 
-        int accent = enabled ? NativeTheme.navBlue(context) : Color.BLACK;
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
@@ -45,7 +43,6 @@ final class SideLyingToast {
         GradientDrawable background = NativeTheme.rounded(
             NativeTheme.isDark(context) ? 0xB3000000 : 0xB3FFFFFF,
             dp(context, 18));
-        background.setStroke(dp(context, 1.5f), accent);
         card.setBackground(background);
 
         TextView title = new TextView(context);

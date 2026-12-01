@@ -48,7 +48,7 @@ public final class MainActivity extends Activity
     private int fourthIcon = android.R.drawable.ic_menu_manage;
     private View fourthView;
     private String currentEntryId = "recommend";
-    private MultiFingerDoubleTap sideLyingGesture;
+    private MultiFingerLongPress sideLyingGesture;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -73,7 +73,7 @@ public final class MainActivity extends Activity
         root = new FrameLayout(this);
         root.setBackgroundColor(NativeTheme.background(this));
         setContentView(root);
-        sideLyingGesture = new MultiFingerDoubleTap(this,
+        sideLyingGesture = new MultiFingerLongPress(this,
             () -> SideLyingToggle.toggle(this, root));
 
         content = new FrameLayout(this);
