@@ -346,6 +346,15 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   }
 
   func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+    measuredRowHeight(at: indexPath)
+  }
+
+  func tableView(_ tableView: UITableView,
+                 estimatedHeightForRowAt indexPath: IndexPath) -> CGFloat {
+    measuredRowHeight(at: indexPath)
+  }
+
+  private func measuredRowHeight(at indexPath: IndexPath) -> CGFloat {
     guard items.indices.contains(indexPath.row) else { return 44 }
     let width = table.bounds.width > 1 ? table.bounds.width : view.bounds.width
     guard width > 1 else { return 330 }
