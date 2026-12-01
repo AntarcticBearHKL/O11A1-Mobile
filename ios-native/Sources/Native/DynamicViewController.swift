@@ -736,6 +736,7 @@ final class DynamicPostCell: UITableViewCell {
       image.layer.cornerRadius = 12
       image.layer.cornerCurve = .continuous
       image.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.12)
+      mediaStack.addArrangedSubview(image)
 
       if urls.count == 1 {
         image.widthAnchor.constraint(
@@ -749,7 +750,6 @@ final class DynamicPostCell: UITableViewCell {
         preferred.isActive = true
       }
       ImageLoader.shared.load(url, into: image, placeholder: nil)
-      mediaStack.addArrangedSubview(image)
     }
   }
 
