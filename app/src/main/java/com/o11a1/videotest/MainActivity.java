@@ -353,7 +353,8 @@ public final class MainActivity extends Activity
             android.R.style.Theme_Material_NoActionBar_Fullscreen);
         dialog.setContentView(holder);
         dialog.setOnDismissListener(d -> panel.destroy());
-        close.setOnClickListener(v -> dialog.dismiss());
+        panel.setOnDismissListener(dialog::dismiss);
+        close.setOnClickListener(v -> panel.dismissWithAnimation());
         dialog.show();
     }
 

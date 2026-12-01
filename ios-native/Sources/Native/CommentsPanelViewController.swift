@@ -32,6 +32,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   private var loading = false
   private var hasMore = true
   private var dismissPan: UIPanGestureRecognizer?
+  private var dismissStartX: CGFloat = 0
   private var embeddedSwipePan: UIPanGestureRecognizer?
   private var embeddedSwipeStartX: CGFloat = 0
   private var embeddedSwipeStarted = false
@@ -386,10 +387,19 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   }
 
   @objc private func sortTapped(_ sender: UIButton) {
-    let newSort = sender.tag == 0 ? 0 : 1
+    applySort(sender.tag == 0 ? 0 : 1, animated: false)
+  }
+
+  private func applySort(_ newSort: Int, animated: Bool) {
     guard newSort != sort else { return }
     sort = newSort
-    updateSort()
+    if animated {
+      UIView.transition(with: sortDock, duration: 0.18,
+                        options: [.transitionCrossDissolve, .allowUserInteraction],
+                        animations: { self.updateSort() })
+    } else {
+      updateSort()
+    }
     load(reset: true)
   }
 
@@ -825,19 +835,55 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
     let width = max(1, view.bounds.width)
     let reference = view.superview ?? view
-    let translation = max(0, gesture.translation(in: reference).x)
+    let translation = gesture.translation(in: reference).x
+    let edge = dismissStartX < width * 0.25 || dismissStartX > width * 0.75
     switch gesture.state {
     case .changed:
-      view.transform = CGAffineTransform(translationX: translation, y: 0)
+      if edge {
+        view.transform = CGAffineTransform(translationX: translation, y: 0)
+        view.alpha = max(0.35, 1 - abs(translation) / width * 0.55)
+      } else {
+        // A light horizontal give before switching 最新 / 最热.
+        view.transform = CGAffineTransform(translationX: translation * 0.08, y: 0)
+      }
     case .ended, .cancelled:
       let velocity = gesture.velocity(in: view).x
-      if translation > width * 0.24 || velocity > 350 {
-        dismiss(animated: false)
+      if edge {
+        if abs(translation) > width * 0.22 || abs(velocity) > 350 {
+          let direction: CGFloat = (abs(translation) > 2 ? translation : velocity) < 0 ? -1 : 1
+          closeAnimated(direction: direction)
+        } else {
+          springBack()
+        }
       } else {
-        UIView.animate(withDuration: 0.22) { self.view.transform = .identity }
+        let horizontal = abs(translation) > 44 || abs(velocity) > 320
+        springBack()
+        if horizontal {
+          UIImpactFeedbackGenerator(style: .light).impactOccurred()
+          applySort(translation < 0 ? 1 : 0, animated: true)
+        }
       }
     default:
       break
+    }
+  }
+
+  private func springBack() {
+    UIView.animate(withDuration: 0.22, delay: 0,
+                   options: [.curveEaseOut, .beginFromCurrentState]) {
+      self.view.transform = .identity
+      self.view.alpha = 1
+    }
+  }
+
+  private func closeAnimated(direction: CGFloat) {
+    let distance = max(1, view.bounds.width) * direction
+    UIView.animate(withDuration: 0.22, delay: 0,
+                   options: [.curveEaseIn, .beginFromCurrentState]) {
+      self.view.transform = CGAffineTransform(translationX: distance, y: 0)
+      self.view.alpha = 0
+    } completion: { _ in
+      self.dismiss(animated: false)
     }
   }
 
@@ -900,6 +946,9 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     }
     if gestureRecognizer === embeddedSwipePan {
       embeddedSwipeStartX = touch.location(in: view).x
+    }
+    if gestureRecognizer === dismissPan {
+      dismissStartX = touch.location(in: view).x
     }
     return true
   }

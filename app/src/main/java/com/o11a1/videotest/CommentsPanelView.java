@@ -78,6 +78,8 @@ final class CommentsPanelView extends FrameLayout {
     private boolean hasMore = true;
     private boolean destroyed = false;
     private IntConsumer swipeListener;
+    private Runnable dismissListener;
+    private boolean dismissing;
     private ContentScrollListener scrollListener;
     private float swipeStartX = 0;
     private float swipeStartY = 0;
@@ -211,6 +213,29 @@ final class CommentsPanelView extends FrameLayout {
 
     void setOnSwipeListener(IntConsumer value) {
         swipeListener = value;
+    }
+
+    void setOnDismissListener(Runnable value) {
+        dismissListener = value;
+    }
+
+    void dismissWithAnimation() {
+        dismissAnimated(1f);
+    }
+
+    private void dismissAnimated(float direction) {
+        if (dismissing) return;
+        dismissing = true;
+        animate()
+            .translationX(direction * getWidth())
+            .alpha(0f)
+            .scaleX(0.96f)
+            .scaleY(0.96f)
+            .setDuration(220)
+            .withEndAction(() -> {
+                if (dismissListener != null) dismissListener.run();
+            })
+            .start();
     }
 
     void setOnContentScrollListener(ContentScrollListener value) {
@@ -470,9 +495,22 @@ final class CommentsPanelView extends FrameLayout {
                 float upDx = event.getX() - swipeStartX;
                 boolean horizontal = Math.abs(upDx) > getWidth() * 0.16f
                     || Math.abs(swipeVelocityX) > 420f;
+                boolean edge = swipeStartX <= getWidth() * 0.25f
+                    || swipeStartX >= getWidth() * 0.75f;
                 swiping = false;
-                if (horizontal && swipeListener != null) {
-                    swipeListener.accept(upDx < 0 ? 1 : -1);
+                if (horizontal) {
+                    float direction = Math.abs(upDx) > 2f ? upDx : swipeVelocityX;
+                    if (edge && dismissListener != null) {
+                        performHapticFeedback(
+                            android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                        dismissAnimated(direction < 0 ? -1f : 1f);
+                    } else if (dismissListener != null) {
+                        performHapticFeedback(
+                            android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                        switchSort(direction < 0 ? 1 : 0);
+                    } else if (swipeListener != null) {
+                        swipeListener.accept(upDx < 0 ? 1 : -1);
+                    }
                 }
                 return true;
             default:
