@@ -43,6 +43,8 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     table.separatorStyle = .none
     table.dataSource = self
     table.delegate = self
+    table.showsVerticalScrollIndicator = false
+    table.showsHorizontalScrollIndicator = false
     table.register(SettingsRowCell.self, forCellReuseIdentifier: SettingsRowCell.reuseID)
     table.contentInsetAdjustmentBehavior = .automatic
     table.estimatedRowHeight = 56
@@ -593,7 +595,7 @@ private final class SettingsRowCell: UITableViewCell {
                        action: @escaping (Float) -> Void) {
     reset()
     titleRow.isHidden = true
-    body.layoutMargins = UIEdgeInsets(top: 2, left: 0, bottom: 2, right: 0)
+    body.layoutMargins = UIEdgeInsets(top: 2, left: 0, bottom: 2, right: 6)
     slider.isHidden = false
     slider.configure(title: title, valueText: format(fraction),
                      value: max(0, min(1, fraction)))
