@@ -53,9 +53,6 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     private TextView timeValue;
     private SettingsToggle sideLyingToggle;
     private Dialog drawer;
-    private int lastScrollY = 0;
-    private boolean barHidden = false;
-    private boolean rebuilding = false;
 
     SettingsHomeView(Context context, Host host) {
         super(context);
@@ -69,24 +66,6 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         scroll.setVerticalScrollBarEnabled(false);
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT,
             LayoutParams.MATCH_PARENT));
-        scroll.setOnScrollChangeListener((v, sx, sy, oldX, oldY) -> {
-            if (rebuilding) {
-                lastScrollY = sy;
-                return;
-            }
-            int dy = sy - lastScrollY;
-            lastScrollY = sy;
-            if (sy <= dp(4)) {
-                setBarHidden(false);
-                return;
-            }
-            if (Math.abs(dy) < dp(8)) return;
-            if (dy > 0 && sy > dp(24)) {
-                setBarHidden(true);
-            } else if (dy < 0 && barHidden) {
-                setBarHidden(false);
-            }
-        });
 
         list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -113,7 +92,6 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        barHidden = false;
         if (list.getChildCount() > 0) rebuild();
     }
 
@@ -125,7 +103,6 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
 
     private void rebuild() {
         int keepY = scroll.getScrollY();
-        rebuilding = true;
         list.removeAllViews();
 
         addSection("外观");
@@ -166,20 +143,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
                 .putBoolean("danmaku_enabled", checked).apply());
 
         addLogout();
-        scroll.post(() -> {
-            scroll.scrollTo(0, keepY);
-            lastScrollY = scroll.getScrollY();
-            rebuilding = false;
-            if (scroll.getScrollY() <= dp(4)) setBarHidden(false);
-        });
-    }
-
-    private void setBarHidden(boolean hidden) {
-        if (barHidden == hidden) return;
-        barHidden = hidden;
-        if (context instanceof MainActivity) {
-            ((MainActivity) context).setBottomBarHidden(hidden);
-        }
+        scroll.post(() -> scroll.scrollTo(0, keepY));
     }
 
     // MARK: - Rows

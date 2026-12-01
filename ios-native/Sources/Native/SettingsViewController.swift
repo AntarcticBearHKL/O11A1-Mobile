@@ -4,10 +4,6 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   var embedded = false
   var onToolbar: ((Bool) -> Void)?
 
-  private var lastScrollY: CGFloat = 0
-  private var toolbarHidden = false
-  private var suppressToolbarUpdates = false
-
   private enum Row {
     case navigation(title: String, value: String?, action: () -> Void)
     case toggle(title: String, isOn: Bool, action: (Bool) -> Void)
@@ -94,14 +90,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     super.viewWillAppear(animated)
     navigationController?.setNavigationBarHidden(true, animated: false)
     topFade.updateHeight(safeAreaTop: view.safeAreaInsets.top)
-    let y = table.contentOffset.y + table.contentInset.top
-    if y <= 4 {
-      if toolbarHidden {
-        toolbarHidden = false
-        onToolbar?(false)
-      }
-    }
-    lastScrollY = y
+    onToolbar?(false)
     rebuildSections()
   }
 
@@ -209,43 +198,14 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
       Section(title: "弹幕", rows: danmaku),
       Section(title: nil, rows: [.logout]),
     ]
-    suppressToolbarUpdates = true
     table.reloadData()
     table.layoutIfNeeded()
-    lastScrollY = table.contentOffset.y + table.contentInset.top
-    DispatchQueue.main.async { [weak self] in
-      self?.suppressToolbarUpdates = false
-    }
   }
 
   // MARK: - Table
 
   func numberOfSections(in tableView: UITableView) -> Int {
     return sections.count
-  }
-
-  func scrollViewDidScroll(_ scrollView: UIScrollView) {
-    let y = scrollView.contentOffset.y + scrollView.contentInset.top
-    if suppressToolbarUpdates {
-      lastScrollY = y
-      return
-    }
-    let delta = y - lastScrollY
-    lastScrollY = y
-    if y <= 4 {
-      if toolbarHidden {
-        toolbarHidden = false
-        onToolbar?(false)
-      }
-      return
-    }
-    if delta > 8, !toolbarHidden, y > 24 {
-      toolbarHidden = true
-      onToolbar?(true)
-    } else if delta < -8, toolbarHidden {
-      toolbarHidden = false
-      onToolbar?(false)
-    }
   }
 
   func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
