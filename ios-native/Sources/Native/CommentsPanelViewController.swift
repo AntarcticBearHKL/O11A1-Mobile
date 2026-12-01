@@ -311,8 +311,9 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       let anchor = rowAnchor()
       lastTableWidth = width
       rowHeightOverrides.removeAll()
-      for row in rows {
-        rowHeightOverrides[row.key] = measuredRowHeight(row, width: width)
+      for (index, row) in rows.enumerated() {
+        rowHeightOverrides[row.key] = measuredRowHeight(
+          row, width: width, showsTopSeparator: index != 0)
       }
       CATransaction.begin()
       CATransaction.setDisableActions(true)
@@ -484,11 +485,12 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     let height: CGFloat
     switch row {
     case .comment(let item):
-      height = measuredCommentHeight(item: item, width: width)
+      height = measuredCommentHeight(
+        item: item, width: width, showsTopSeparator: indexPath.row != 0)
     case .reply(let item):
       height = measuredReplyHeight(item: item, width: width)
     case .more:
-      height = 54
+      height = 126
     }
     rowHeightOverrides[key] = height
     return height
@@ -688,8 +690,10 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     let anchor = rowAnchor()
     let width = max(1, table.bounds.width > 1 ? table.bounds.width : view.bounds.width)
     rebuildRows()
-    for row in rows where rowHeightOverrides[row.key] == nil {
-      rowHeightOverrides[row.key] = measuredRowHeight(row, width: width)
+    for (index, row) in rows.enumerated()
+      where rowHeightOverrides[row.key] == nil {
+      rowHeightOverrides[row.key] = measuredRowHeight(
+        row, width: width, showsTopSeparator: index != 0)
     }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -710,14 +714,16 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     return height
   }
 
-  private func measuredRowHeight(_ row: Row, width: CGFloat) -> CGFloat {
+  private func measuredRowHeight(_ row: Row, width: CGFloat,
+                                 showsTopSeparator: Bool = true) -> CGFloat {
     switch row {
     case .comment(let item):
-      return measuredCommentHeight(item: item, width: width)
+      return measuredCommentHeight(
+        item: item, width: width, showsTopSeparator: showsTopSeparator)
     case .reply(let item):
       return measuredReplyHeight(item: item, width: width)
     case .more:
-      return 54
+      return 126
     }
   }
 
@@ -767,12 +773,14 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       table.setContentOffset(CGPoint(x: 0, y: target), animated: false)
     }
   }
-  private func measuredCommentHeight(item: CommentItem, width: CGFloat) -> CGFloat {
+  private func measuredCommentHeight(item: CommentItem, width: CGFloat,
+                                     showsTopSeparator: Bool = true) -> CGFloat {
     let cell = sizingCell
     cell.measureOnly = true
     cell.prepareForReuse()
     cell.configure(item, replies: [], expanded: false, loading: false,
-                   hasMoreReplies: false, replyExhausted: false)
+                   hasMoreReplies: false, replyExhausted: false,
+                   showsTopSeparator: showsTopSeparator)
     cell.frame = CGRect(x: 0, y: 0, width: width, height: 10)
     cell.contentView.frame = CGRect(x: 0, y: 0, width: width, height: 10)
     cell.setNeedsLayout()
@@ -945,6 +953,8 @@ private final class PanelCommentCell: UITableViewCell {
   private let repliesStack = UIStackView()
   private let bodyStack = UIStackView()
   private let separator = UIView()
+  private var titleTopConstraint: NSLayoutConstraint?
+  private var separatorTopConstraint: NSLayoutConstraint?
   private let tapDelegate = PanelCellTapDelegate()
   var onToggleReplies: (() -> Void)?
   var onLoadMoreReplies: (() -> Void)?
@@ -995,7 +1005,7 @@ private final class PanelCommentCell: UITableViewCell {
     repliesCount.isHidden = true
 
     time.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
-    time.textAlignment = .right
+    time.textAlignment = .left
     time.numberOfLines = 1
     time.lineBreakMode = .byTruncatingTail
     time.setContentHuggingPriority(.required, for: .horizontal)
@@ -1013,17 +1023,25 @@ private final class PanelCommentCell: UITableViewCell {
       arrangedSubviews: [locationLabel, likes, repliesCount, time])
     metrics.axis = .horizontal
     metrics.alignment = .center
-    metrics.distribution = .fillEqually
-    metrics.spacing = 4
-    // Five tenths for avatar + name, five tenths shared equally by the four
-    // trailing metrics.
+    metrics.distribution = .fill
+    metrics.spacing = 0
+    // Avatar/name 4.4, IP 1, likes 1.7, replies 1.7, time 1 (total 9.8).
     let titleRow = UIStackView(arrangedSubviews: [leftHeader, metrics])
     titleRow.axis = .horizontal
     titleRow.alignment = .center
-    titleRow.distribution = .fillEqually
-    titleRow.spacing = 6
+    titleRow.distribution = .fill
+    titleRow.spacing = 0
     contentView.addSubview(titleRow)
     titleRow.translatesAutoresizingMaskIntoConstraints = false
+    leftHeader.widthAnchor.constraint(
+      equalTo: titleRow.widthAnchor, multiplier: 4.4 / 9.8).isActive = true
+    let metricWeights: [(UILabel, CGFloat)] = [
+      (locationLabel, 1.0), (likes, 1.7), (repliesCount, 1.7), (time, 1.0)
+    ]
+    for (metric, weight) in metricWeights {
+      metric.widthAnchor.constraint(
+        equalTo: titleRow.widthAnchor, multiplier: weight / 9.8).isActive = true
+    }
 
     replySpinner.hidesWhenStopped = true
     replySpinner.color = NativeTheme.navBlue
@@ -1048,7 +1066,7 @@ private final class PanelCommentCell: UITableViewCell {
 
     bodyStack.axis = .vertical
     bodyStack.alignment = .fill
-    bodyStack.spacing = 6
+    bodyStack.spacing = 78
 
     let messageWrap = UIView()
     messageWrap.addSubview(message)
@@ -1069,20 +1087,25 @@ private final class PanelCommentCell: UITableViewCell {
     contentView.addSubview(separator)
     separator.translatesAutoresizingMaskIntoConstraints = false
 
+    // Unit = one body line height (26) * 3 = 78. Divider to title = 39.
+    let titleTop = titleRow.topAnchor.constraint(
+      equalTo: contentView.topAnchor, constant: 117)
+    let separatorTop = separator.topAnchor.constraint(
+      equalTo: contentView.topAnchor, constant: 78)
+    titleTopConstraint = titleTop
+    separatorTopConstraint = separatorTop
     NSLayoutConstraint.activate([
       titleRow.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       titleRow.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      titleRow.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 9),
-
+      titleTop,
       bodyStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       bodyStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 6),
+      bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 78),
       bodyStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
 
-      // Gap above the divider is one unit (6); divider to title is half (3).
       separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       separator.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      separator.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
+      separatorTop,
       separator.heightAnchor.constraint(equalToConstant: 0.75),
     ])
   }
@@ -1155,6 +1178,8 @@ private final class PanelCommentCell: UITableViewCell {
     }
     separator.backgroundColor = NativeTheme.commentSeparator
     separator.isHidden = !showsTopSeparator
+    separatorTopConstraint?.constant = showsTopSeparator ? 78 : 0
+    titleTopConstraint?.constant = showsTopSeparator ? 117 : 39
     if !measureOnly {
       ImageLoader.shared.load(item.face, into: avatar)
     }
@@ -1351,7 +1376,7 @@ private final class PanelCommentCell: UITableViewCell {
     let timeText = NativeTheme.commentTime(Int64(item.time))
     let timeTint = NativeTheme.freshnessColor(Int64(item.time))
     replyTime.attributedText = timeMetric(timeText, tint: timeTint, size: 10)
-    replyTime.textAlignment = .right
+    replyTime.textAlignment = .left
     replyTime.numberOfLines = 1
     replyTime.lineBreakMode = .byTruncatingTail
 
@@ -1446,7 +1471,7 @@ private final class PanelReplyCell: UITableViewCell {
     likes.lineBreakMode = .byTruncatingTail
 
     time.font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
-    time.textAlignment = .right
+    time.textAlignment = .left
     time.numberOfLines = 1
     time.lineBreakMode = .byTruncatingTail
 
@@ -1461,17 +1486,24 @@ private final class PanelReplyCell: UITableViewCell {
     let metrics = UIStackView(arrangedSubviews: [location, likes, time])
     metrics.axis = .horizontal
     metrics.alignment = .center
-    metrics.distribution = .fillEqually
-    metrics.spacing = 4
+    metrics.distribution = .fill
+    metrics.spacing = 0
     let header = UIStackView(arrangedSubviews: [leftHeader, metrics])
     header.axis = .horizontal
     header.alignment = .center
     header.distribution = .fill
     header.spacing = 0
+    // Indent is 1/10; the remaining 9/10 is avatar+name 4.4, IP 1.7,
+    // likes 1.7 and time 1 (total 8.8).
     leftHeader.widthAnchor.constraint(
-      equalTo: header.widthAnchor, multiplier: 4.0 / 9.0).isActive = true
-    metrics.widthAnchor.constraint(
-      equalTo: header.widthAnchor, multiplier: 5.0 / 9.0).isActive = true
+      equalTo: header.widthAnchor, multiplier: 4.4 / 8.8).isActive = true
+    let metricWeights: [(UILabel, CGFloat)] = [
+      (location, 1.7), (likes, 1.7), (time, 1.0)
+    ]
+    for (metric, weight) in metricWeights {
+      metric.widthAnchor.constraint(
+        equalTo: header.widthAnchor, multiplier: weight / 8.8).isActive = true
+    }
 
     message.textAlignment = .left
     message.numberOfLines = 0
@@ -1480,7 +1512,7 @@ private final class PanelReplyCell: UITableViewCell {
     let stack = UIStackView(arrangedSubviews: [header, message, imageStrip])
     stack.axis = .vertical
     stack.alignment = .fill
-    stack.spacing = 6
+    stack.spacing = 78
     contentView.addSubview(stack)
     stack.translatesAutoresizingMaskIntoConstraints = false
     let indent = UILayoutGuide()
@@ -1490,7 +1522,7 @@ private final class PanelReplyCell: UITableViewCell {
       indent.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.1),
       stack.leadingAnchor.constraint(equalTo: indent.trailingAnchor),
       stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-      stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
+      stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 78),
       stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
     ])
   }
@@ -1647,7 +1679,7 @@ private final class PanelMoreCell: UITableViewCell {
       indent.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.1),
       button.leadingAnchor.constraint(equalTo: indent.trailingAnchor),
       button.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-      button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
+      button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 78),
       button.heightAnchor.constraint(equalToConstant: 48),
       button.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
     ])
