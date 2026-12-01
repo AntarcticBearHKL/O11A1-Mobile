@@ -395,7 +395,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   }
 }
 
-final class DynamicPostCell: UITableViewCell, UIGestureRecognizerDelegate {
+final class DynamicPostCell: UITableViewCell {
   static let reuseID = "DynamicPostCell"
 
   var onVideo: ((VideoItem) -> Void)?
@@ -705,8 +705,8 @@ final class DynamicPostCell: UITableViewCell, UIGestureRecognizerDelegate {
     onVideo?(video)
   }
 
-  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                         shouldReceive touch: UITouch) -> Bool {
+  override func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                                  shouldReceive touch: UITouch) -> Bool {
     if touch.view?.isDescendant(of: videoCard) == true { return false }
     var view = touch.view
     while let current = view {

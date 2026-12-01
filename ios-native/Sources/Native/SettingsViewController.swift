@@ -79,6 +79,8 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     navigationController?.setNavigationBarHidden(true, animated: false)
+    toolbarHidden = false
+    onToolbar?(false)
     rebuildSections()
   }
 
@@ -183,12 +185,6 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
 
   func numberOfSections(in tableView: UITableView) -> Int {
     return sections.count
-  }
-
-  override func viewWillAppear(_ animated: Bool) {
-    super.viewWillAppear(animated)
-    toolbarHidden = false
-    onToolbar?(false)
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
