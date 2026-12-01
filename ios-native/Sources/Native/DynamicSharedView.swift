@@ -131,8 +131,8 @@ final class DynamicSharedView: UIView {
     } else {
       text.isHidden = false
       let paragraph = NSMutableParagraphStyle()
-      paragraph.minimumLineHeight = 22
-      paragraph.maximumLineHeight = 22
+      paragraph.minimumLineHeight = 20
+      paragraph.maximumLineHeight = 20
       text.attributedText = NSAttributedString(
         string: shared.text,
         attributes: [
@@ -149,7 +149,9 @@ final class DynamicSharedView: UIView {
       videoBox.isHidden = false
       videoCover.image = nil
       ImageLoader.shared.load(video.pic, into: videoCover, placeholder: nil)
-      videoTitle.text = video.title
+      videoTitle.attributedText = tightTitle(
+        video.title, font: UIFont.systemFont(ofSize: 14, weight: .semibold),
+        lineHeight: 16)
       videoTitle.isHidden = video.title.isEmpty
       let hasDuration = video.duration != "00:00"
       videoDuration.isHidden = !hasDuration
@@ -166,13 +168,19 @@ final class DynamicSharedView: UIView {
       linkURL = ""
       articleBox.isHidden = false
       articleTag.text = "专栏"
-      articleTitle.text = shared.articleTitle
+      articleTitle.attributedText = tightTitle(
+        shared.articleTitle,
+        font: UIFont.systemFont(ofSize: 13.5, weight: .semibold),
+        lineHeight: 15.8)
       articleCover.image = nil
       ImageLoader.shared.load(shared.articleCover, into: articleCover, placeholder: nil)
     } else if !shared.linkTitle.isEmpty {
       articleBox.isHidden = false
       articleTag.text = shared.linkLabel.isEmpty ? "相关动态" : shared.linkLabel
-      articleTitle.text = shared.linkTitle
+      articleTitle.attributedText = tightTitle(
+        shared.linkTitle,
+        font: UIFont.systemFont(ofSize: 13.5, weight: .semibold),
+        lineHeight: 15.8)
       articleCover.image = nil
       ImageLoader.shared.load(shared.linkCover, into: articleCover, placeholder: nil)
     } else {
@@ -192,6 +200,20 @@ final class DynamicSharedView: UIView {
     videoBox.isHidden = true
     articleBox.isHidden = true
     emptyLabel.isHidden = false
+  }
+
+  private func tightTitle(_ value: String, font: UIFont,
+                          lineHeight: CGFloat) -> NSAttributedString {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = lineHeight
+    paragraph.maximumLineHeight = lineHeight
+    return NSAttributedString(
+      string: value,
+      attributes: [
+        .font: font,
+        .foregroundColor: NativeTheme.foreground,
+        .paragraphStyle: paragraph,
+      ])
   }
 
   private func buildMedia(_ images: [String]) {

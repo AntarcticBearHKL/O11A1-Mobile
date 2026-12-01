@@ -101,7 +101,7 @@ final class DynamicSharedCard extends LinearLayout {
         text = new TextView(context);
         text.setTextColor((NativeTheme.foreground(context) & 0x00FFFFFF) | 0xDB000000);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        text.setLineSpacing(dp(3), 1.15f);
+        text.setLineSpacing(dp(1), 1.1f);
         text.setMaxLines(8);
         text.setEllipsize(TextUtils.TruncateAt.END);
         text.setVisibility(GONE);
@@ -176,7 +176,7 @@ final class DynamicSharedCard extends LinearLayout {
         videoTitle.setTypeface(NativeTheme.titleTypeface());
         videoTitle.setMaxLines(2);
         videoTitle.setEllipsize(TextUtils.TruncateAt.END);
-        videoTitle.setLineSpacing(0, 1.15f);
+        videoTitle.setLineSpacing(0, 0.94f);
         LayoutParams videoTitleParams = new LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         videoTitleParams.topMargin = dp(6);
@@ -228,6 +228,7 @@ final class DynamicSharedCard extends LinearLayout {
         articleTitle.setTypeface(NativeTheme.titleTypeface());
         articleTitle.setMaxLines(2);
         articleTitle.setEllipsize(TextUtils.TruncateAt.END);
+        articleTitle.setLineSpacing(0, 0.94f);
         LinearLayout.LayoutParams articleTitleParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         articleTitleParams.topMargin = dp(2);

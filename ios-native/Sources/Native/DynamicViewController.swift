@@ -698,8 +698,8 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     } else {
       text.isHidden = false
       let paragraph = NSMutableParagraphStyle()
-      paragraph.minimumLineHeight = 25
-      paragraph.maximumLineHeight = 25
+      paragraph.minimumLineHeight = 22.5
+      paragraph.maximumLineHeight = 22.5
       text.attributedText = NSAttributedString(
         string: item.text,
         attributes: [
@@ -718,7 +718,9 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
       if !measureOnly {
         ImageLoader.shared.load(video.pic, into: videoCover, placeholder: nil)
       }
-      videoTitle.text = video.title
+      videoTitle.attributedText = tightTitle(
+        video.title, font: UIFont.systemFont(ofSize: 14.5, weight: .semibold),
+        lineHeight: 16.5)
       videoTitle.isHidden = video.title.isEmpty
       let hasDuration = video.duration != "00:00"
       videoDuration.isHidden = !hasDuration
@@ -735,7 +737,10 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
       linkURL = ""
       articleCard.isHidden = false
       articleTag.text = "专栏"
-      articleTitle.text = item.articleTitle
+      articleTitle.attributedText = tightTitle(
+        item.articleTitle,
+        font: UIFont.systemFont(ofSize: 14.5, weight: .semibold),
+        lineHeight: 16.5)
       articleCover.image = nil
       if !measureOnly {
         ImageLoader.shared.load(item.articleCover, into: articleCover, placeholder: nil)
@@ -743,7 +748,10 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     } else if !item.linkTitle.isEmpty {
       articleCard.isHidden = false
       articleTag.text = item.linkLabel.isEmpty ? "相关动态" : item.linkLabel
-      articleTitle.text = item.linkTitle
+      articleTitle.attributedText = tightTitle(
+        item.linkTitle,
+        font: UIFont.systemFont(ofSize: 14.5, weight: .semibold),
+        lineHeight: 16.5)
       articleCover.image = nil
       if !measureOnly {
         ImageLoader.shared.load(item.linkCover, into: articleCover, placeholder: nil)
@@ -766,6 +774,20 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     commentLabel.text = o11a1Count(Int64(item.comments))
     separator.backgroundColor = NativeTheme.commentSeparator
     separator.isHidden = !showsTopSeparator
+  }
+
+  private func tightTitle(_ value: String, font: UIFont,
+                          lineHeight: CGFloat) -> NSAttributedString {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = lineHeight
+    paragraph.maximumLineHeight = lineHeight
+    return NSAttributedString(
+      string: value,
+      attributes: [
+        .font: font,
+        .foregroundColor: NativeTheme.foreground,
+        .paragraphStyle: paragraph,
+      ])
   }
 
   private func buildMedia(_ images: [String]) {
