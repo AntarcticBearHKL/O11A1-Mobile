@@ -233,8 +233,22 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   }
 
   func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-    guard let title = sections[section].title else { return nil }
+    let title = sections[section].title
+    if section == 0 && title == nil { return nil }
     let holder = UIView()
+    if section > 0 {
+      let line = UIView()
+      line.backgroundColor = NativeTheme.commentSeparator
+      line.translatesAutoresizingMaskIntoConstraints = false
+      holder.addSubview(line)
+      NSLayoutConstraint.activate([
+        line.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 10),
+        line.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -10),
+        line.topAnchor.constraint(equalTo: holder.topAnchor),
+        line.heightAnchor.constraint(equalToConstant: 0.5),
+      ])
+    }
+    guard let title = title else { return holder }
     let label = UILabel()
     label.text = title
     label.font = UIFont.systemFont(ofSize: 15, weight: .bold)
@@ -249,7 +263,9 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   }
 
   func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-    return sections[section].title == nil ? 0.01 : 38
+    if section == 0 && sections[section].title == nil { return 0.01 }
+    if sections[section].title != nil { return 38 }
+    return 20
   }
 
   func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat {
@@ -487,12 +503,12 @@ private final class SettingsRowCell: UITableViewCell {
     slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
     body.addArrangedSubview(slider)
 
-    logoutButton.backgroundColor = .clear
+    logoutButton.backgroundColor = UIColor(red: 0.99, green: 0.87, blue: 0.91, alpha: 1)
     logoutButton.layer.cornerRadius = 6
     logoutButton.layer.cornerCurve = .continuous
-    logoutButton.layer.borderWidth = 1.2
-    logoutButton.layer.borderColor = UIColor.systemRed.withAlphaComponent(0.8).cgColor
-    logoutButton.setTitleColor(.systemRed, for: .normal)
+    logoutButton.layer.borderWidth = 0
+    logoutButton.setTitleColor(
+      UIColor(red: 0.82, green: 0.30, blue: 0.44, alpha: 1), for: .normal)
     logoutButton.titleLabel?.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
     logoutButton.translatesAutoresizingMaskIntoConstraints = false
     logoutButton.addTarget(self, action: #selector(logoutTapped), for: .touchUpInside)

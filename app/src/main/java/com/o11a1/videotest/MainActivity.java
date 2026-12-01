@@ -160,7 +160,7 @@ public final class MainActivity extends Activity
             view.destroy();
             if (!isFinishing()) {
                 tabBar.setHidden(toolbarHidden, false);
-                // Temporary local capture build: skip the mandatory login gate.
+                if (!cookies.loggedIn()) showLogin(true);
             }
         });
     }

@@ -160,6 +160,9 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     // MARK: - Rows
 
     private void addSection(String title) {
+        if (list.getChildCount() > 0) {
+            addDivider();
+        }
         int index = sectionIndex % macaronAccents.length;
         sectionAccent = macaronAccents[index];
         sectionSoft = macaronSoft[index];
@@ -235,16 +238,18 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         list.addView(bar, barParams);    }
 
     private void addLogout() {
+        if (list.getChildCount() > 0) {
+            addDivider();
+        }
         TextView button = new TextView(context);
         button.setText("退出登录");
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setTextColor(0xFFFF3B30);
+        button.setTextColor(0xFFC24762);
         button.setGravity(Gravity.CENTER);
         GradientDrawable background = new GradientDrawable();
-        background.setColor(Color.TRANSPARENT);
+        background.setColor(0xFFFFDDE5);
         background.setCornerRadius(dp(6));
-        background.setStroke(Math.max(1, dp(1.2f)), 0xCCFF3B30);
         button.setBackground(background);
         button.setOnClickListener(v -> {
             if (host.settingsLoggedIn()) host.settingsLogout();
@@ -255,6 +260,17 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         params.topMargin = dp(10);
         params.bottomMargin = dp(24);
         list.addView(button, params);
+    }
+
+    private void addDivider() {
+        View divider = new View(context);
+        divider.setBackgroundColor(NativeTheme.commentSeparator(context));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, Math.max(1, dp(0.5f)));
+        params.leftMargin = dp(10);
+        params.rightMargin = dp(10);
+        params.topMargin = dp(8);
+        list.addView(divider, params);
     }
 
     private LinearLayout row() {
