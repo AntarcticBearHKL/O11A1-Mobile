@@ -67,7 +67,9 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     headMask.colors = [UIColor.black.cgColor,
                        UIColor.black.cgColor,
                        UIColor.clear.cgColor]
-    headMask.locations = [0, 0.5, 0.82]
+    // Keep the material fully opaque across the whole input field and only
+    // dissolve in the extra space below it.
+    headMask.locations = [0, 0.78, 0.98]
     blur.layer.mask = headMask
 
     fieldWrap.backgroundColor = .clear
@@ -150,7 +152,7 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
       blur.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       blur.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       blur.topAnchor.constraint(equalTo: view.topAnchor),
-      blur.bottomAnchor.constraint(equalTo: fieldWrap.bottomAnchor, constant: 8),
+      blur.bottomAnchor.constraint(equalTo: fieldWrap.bottomAnchor, constant: 34),
 
       fieldWrap.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
       fieldWrap.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
