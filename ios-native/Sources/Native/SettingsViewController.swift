@@ -22,6 +22,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   }
 
   private let table = UITableView(frame: .zero, style: .plain)
+  private let topFade = TopBlurView()
   private var account = AccountInfo()
   private let themes = AppTheme.allCases
   private let qualities: [(String, Int)] = [
@@ -57,6 +58,17 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
       table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
 
+    topFade.isUserInteractionEnabled = false
+    topFade.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(topFade)
+    NSLayoutConstraint.activate([
+      topFade.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      topFade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      topFade.topAnchor.constraint(equalTo: view.topAnchor),
+    ])
+    topFade.updateHeight(safeAreaTop: view.safeAreaInsets.top)
+    view.bringSubviewToFront(topFade)
+
     rebuildSections()
     BiliAPI.shared.account { [weak self] info in
       self?.account = info
@@ -79,6 +91,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     navigationController?.setNavigationBarHidden(true, animated: false)
+    topFade.updateHeight(safeAreaTop: view.safeAreaInsets.top)
     let y = table.contentOffset.y + table.contentInset.top
     if y <= 4 {
       if toolbarHidden {
@@ -88,6 +101,16 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     }
     lastScrollY = y
     rebuildSections()
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    topFade.updateHeight(safeAreaTop: view.safeAreaInsets.top)
+  }
+
+  override func viewSafeAreaInsetsDidChange() {
+    super.viewSafeAreaInsetsDidChange()
+    topFade.updateHeight(safeAreaTop: view.safeAreaInsets.top)
   }
 
   // MARK: - Sections
@@ -623,30 +646,22 @@ private final class SettingsBarSlider: UIControl {
     clipsToBounds = true
     layer.cornerRadius = 6
     layer.cornerCurve = .continuous
-    layer.borderWidth = 1
     track.isUserInteractionEnabled = false
     fill.isUserInteractionEnabled = false
-    track.backgroundColor = NativeTheme.navSoft
-    fill.backgroundColor = NativeTheme.navBlue
+    track.backgroundColor = .clear
+    fill.backgroundColor = NativeTheme.navSoft
     addSubview(track)
     addSubview(fill)
 
     titleLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .regular)
-    titleLabel.textColor = .white
+    titleLabel.textColor = NativeTheme.foreground
     titleLabel.numberOfLines = 1
     titleLabel.lineBreakMode = .byTruncatingTail
     titleLabel.isUserInteractionEnabled = false
     valueLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-    valueLabel.textColor = .white
+    valueLabel.textColor = NativeTheme.secondary
     valueLabel.textAlignment = .right
     valueLabel.isUserInteractionEnabled = false
-    for label in [titleLabel, valueLabel] {
-      label.layer.shadowColor = UIColor.black.cgColor
-      label.layer.shadowOpacity = 0.45
-      label.layer.shadowRadius = 1.5
-      label.layer.shadowOffset = CGSize(width: 0, height: 1)
-      label.layer.masksToBounds = false
-    }
     addSubview(titleLabel)
     addSubview(valueLabel)
   }
@@ -683,7 +698,6 @@ private final class SettingsBarSlider: UIControl {
     titleLabel.frame = CGRect(x: inset, y: 0,
                               width: max(1, valueLabel.frame.minX - inset - 8),
                               height: bounds.height)
-    layer.borderColor = NativeTheme.navBlue.withAlphaComponent(0.35).cgColor
   }
 
   override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {

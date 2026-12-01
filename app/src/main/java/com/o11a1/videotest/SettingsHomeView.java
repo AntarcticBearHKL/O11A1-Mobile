@@ -95,6 +95,19 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         scroll.addView(list, new ScrollView.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
+        int topHeight = statusBar() + dp(18);
+        FrostedBackdropView topBlur = new FrostedBackdropView(context);
+        topBlur.setClickable(false);
+        addView(topBlur, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
+        View fade = new View(context);
+        GradientDrawable fadeDrawable = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0x00FFFFFF & NativeTheme.background(context),
+                NativeTheme.background(context)});
+        fade.setBackground(fadeDrawable);
+        fade.setClickable(false);
+        addView(fade, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
+
         rebuild();
     }
 
