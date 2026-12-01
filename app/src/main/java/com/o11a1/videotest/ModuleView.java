@@ -56,6 +56,7 @@ final class ModuleView extends FrameLayout {
     private long lastBarChange = 0;
     private int page = 1;
     private String cursor = "";
+    private String dynamicOffset = "";
     private boolean loading = false;
     private boolean hasMore = true;
 
@@ -238,6 +239,7 @@ final class ModuleView extends FrameLayout {
         if (reset) {
             page = 1;
             cursor = "";
+            dynamicOffset = "";
             hasMore = true;
         }
         loading = true;
@@ -247,6 +249,7 @@ final class ModuleView extends FrameLayout {
         }
         final int requestPage = page;
         final String requestCursor = cursor;
+        final String requestDynamicOffset = dynamicOffset;
         final int seasonType = filterValues.length > 0 ? filterValues[filterIndex] : 0;
         final String messageFilter = type == Type.MESSAGES
             ? (filterIndex == 1 ? "at" : (filterIndex == 2 ? "like" : "reply")) : "all";
@@ -262,7 +265,7 @@ final class ModuleView extends FrameLayout {
                 case FAVORITES: result = extras.favorites(requestPage); break;
                 case HISTORY: result = extras.history(requestPage, requestCursor); break;
                 case FOLLOWING: result = extras.following(requestPage); break;
-                case DYNAMIC: result = extras.dynamicFeed(requestPage, "all"); break;
+                case DYNAMIC: result = extras.dynamicFeed(requestDynamicOffset, "all"); break;
                 case MESSAGES: result = extras.messages(requestPage, messageFilter); break;
                 case SEASON: result = extras.season(targetId); break;
                 case SPACE:
@@ -316,11 +319,18 @@ final class ModuleView extends FrameLayout {
                     }
                 }
             }
-            hasMore = value.optBoolean("hasMore", !rows.isEmpty());
-            if (type == Type.HISTORY) {
-                String next = value.optString("next", "");
-                cursor = next;
-                hasMore = !next.isEmpty();
+            if (type == Type.DYNAMIC) {
+                String nextOffset = value.optString("offset", "");
+                hasMore = value.optBoolean("hasMore", false)
+                    && !nextOffset.isEmpty() && !nextOffset.equals(dynamicOffset);
+                dynamicOffset = nextOffset;
+            } else {
+                hasMore = value.optBoolean("hasMore", !rows.isEmpty());
+                if (type == Type.HISTORY) {
+                    String next = value.optString("next", "");
+                    cursor = next;
+                    hasMore = !next.isEmpty();
+                }
             }
         }
         adapter.append(rows);

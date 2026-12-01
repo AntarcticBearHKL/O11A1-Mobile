@@ -29,7 +29,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   private let footerSpinner = UIActivityIndicatorView(style: .medium)
 
   private var items: [DynamicItem] = []
-  private var page = 1
+  private var offset = ""
   private var loading = false
   private var hasMore = true
   private var failed = false
@@ -213,7 +213,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
 
   private func resetAndLoad() {
     requestToken += 1
-    page = 1
+    offset = ""
     hasMore = true
     failed = false
     needsLogin = false
@@ -228,7 +228,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     pendingRefresh = false
     refreshControl.endRefreshing()
     items = []
-    page = 1
+    offset = ""
     hasMore = true
     failed = false
     needsLogin = false
@@ -241,13 +241,14 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     guard hasMore || reset else { return }
     let token = requestToken
     if reset {
-      page = 1
+      offset = ""
       hasMore = true
     }
+    let requestOffset = reset ? "" : offset
     loading = true
     updateState()
     updateFooter()
-    BiliAPI.shared.dynamicTimeline(page: page, filter: "all") { [weak self] result in
+    BiliAPI.shared.dynamicTimeline(offset: requestOffset, filter: "all") { [weak self] result in
       guard let self = self, token == self.requestToken else { return }
       self.loading = false
       switch result {
@@ -266,13 +267,17 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
       case .success(let value):
         self.failed = false
         self.needsLogin = false
+        var seen = Set(self.items.map { $0.id })
         if reset {
-          self.items = value.0
-        } else {
-          self.items.append(contentsOf: value.0)
+          self.items = []
+          seen = []
         }
-        self.hasMore = value.1
-        self.page += 1
+        for row in value.0 where !row.id.isEmpty && !seen.contains(row.id) {
+          self.items.append(row)
+          seen.insert(row.id)
+        }
+        self.offset = value.2
+        self.hasMore = value.1 && !value.2.isEmpty && value.2 != requestOffset
         self.table.reloadData()
         self.updateState()
       }

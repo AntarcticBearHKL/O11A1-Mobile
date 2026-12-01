@@ -204,12 +204,17 @@ final class BiliExtras {
         return out;
     }
 
-    JSONObject dynamicFeed(int page, String filter) {
+    JSONObject dynamicFeed(String offset, String filter) {
         if (!cookies.loggedIn()) return needLogin("登录后查看动态");
         JSONObject out = new JSONObject();
         try {
-            JSONObject json = fetch("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type=all&page="
-                + Math.max(1, page) + "&features=itemOpusStyle");
+            StringBuilder url = new StringBuilder(
+                "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type=all&features=itemOpusStyle");
+            if (offset != null && !offset.isEmpty()) {
+                url.append("&offset=")
+                    .append(URLEncoder.encode(offset, "UTF-8"));
+            }
+            JSONObject json = fetch(url.toString());
             int code = json.optInt("code", -1);
             if (code == -101) return needLogin("登录后查看动态");
             if (code != 0) return apiFailure(code, json.optString("message", "动态接口不可用"));
@@ -231,8 +236,10 @@ final class BiliExtras {
             out.put("ok", true);
             out.put("loggedIn", true);
             out.put("items", items);
-            out.put("page", Math.max(1, page));
-            out.put("hasMore", list != null && list.length() >= 20);
+            String nextOffset = data == null ? "" : data.optString("offset", "");
+            out.put("offset", nextOffset);
+            out.put("hasMore", data != null
+                && data.optBoolean("has_more", !nextOffset.isEmpty()));
         } catch (Throwable error) {
             out = error(error);
         }

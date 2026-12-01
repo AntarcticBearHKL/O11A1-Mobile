@@ -1364,6 +1364,36 @@ final class O11A1BiliClient {
     return o11a1Data(["ok": true, "loggedIn": true, "items": items, "page": max(1, page), "hasMore": list.count >= 20])
   }
 
+  func dynamicFeed(offset: String, filter: String) -> Data {
+    guard cookies.hasSession() else { return needLogin("登录后查看动态") }
+    var query = ["type": "all", "features": "itemOpusStyle"]
+    if !offset.isEmpty { query["offset"] = offset }
+    guard let payload = json(
+      base: Self.apiBase,
+      path: "/x/polymer/web-dynamic/v1/feed/all",
+      query: query
+    ) else { return o11a1Error("动态接口不可用") }
+    let code = o11a1Int(payload["code"])
+    if code == -101 { return needLogin("登录后查看动态") }
+    if code != 0 { return apiFailure(code, o11a1String(payload["message"])) }
+    let data = payload["data"] as? [String: Any]
+    let list = data?["items"] as? [[String: Any]] ?? []
+    var items: [[String: Any]] = []
+    for item in list {
+      guard let row = dynamicRow(item) else { continue }
+      let kind = o11a1String(row["kind"])
+      if filter == "video" && kind != "video" { continue }
+      if filter == "image" && kind == "video" { continue }
+      items.append(row)
+    }
+    let next = o11a1String(data?["offset"])
+    let more = (data?["has_more"] as? Bool) ?? (list.count >= 20)
+    return o11a1Data([
+      "ok": true, "loggedIn": true, "items": items,
+      "offset": next, "hasMore": more
+    ])
+  }
+
   func messages(page: Int, filter: String) -> Data {
     guard cookies.hasSession() else { return needLogin("登录后查看消息") }
     let kind = filter == "at" ? "at" : (filter == "like" ? "like" : "reply")

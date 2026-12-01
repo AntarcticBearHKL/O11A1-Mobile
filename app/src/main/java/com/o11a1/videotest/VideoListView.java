@@ -49,6 +49,8 @@ final class VideoListView extends FrameLayout {
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private int page = 1;
+    private String dynamicOffset = "";
+    private boolean dynamicDone = false;
     private boolean loading = false;
     private boolean spaceHeaderShown = false;
 
@@ -167,17 +169,18 @@ final class VideoListView extends FrameLayout {
     }
 
     private void load() {
-        if (loading) return;
+        if (loading || (mode == Mode.DYNAMIC && dynamicDone)) return;
         loading = true;
         if (adapter.getItemCount() == 0) {
             status.setText("正在加载…");
             status.setVisibility(VISIBLE);
         }
         final int request = page;
+        final String requestDynamicOffset = dynamicOffset;
         pool.execute(() -> {
             JSONObject result;
             if (mode == Mode.DYNAMIC) {
-                result = extras.dynamicFeed(request, "all");
+                result = extras.dynamicFeed(requestDynamicOffset, "all");
             } else if (mode == Mode.SPACE) {
                 result = extras.space(mid, request, "pubdate");
             } else {
@@ -206,6 +209,13 @@ final class VideoListView extends FrameLayout {
                 }
                 adapter.append(rows);
                 page += 1;
+                if (mode == Mode.DYNAMIC) {
+                    String nextOffset = value.optString("offset", "");
+                    dynamicDone = nextOffset.isEmpty()
+                        || !value.optBoolean("hasMore", false)
+                        || nextOffset.equals(dynamicOffset);
+                    dynamicOffset = nextOffset;
+                }
                 status.setVisibility(rows.isEmpty() && adapter.getItemCount() == 0 ? VISIBLE : GONE);
             });
         });
@@ -240,6 +250,8 @@ final class VideoListView extends FrameLayout {
     void reload() {
         adapter.setItems(new ArrayList<>());
         page = 1;
+        dynamicOffset = "";
+        dynamicDone = false;
         load();
     }
 

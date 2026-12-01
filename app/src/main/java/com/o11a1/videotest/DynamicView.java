@@ -22,7 +22,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -56,7 +58,7 @@ final class DynamicView extends FrameLayout {
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    private int page = 1;
+    private String offset = "";
     private boolean loading = false;
     private boolean hasMore = true;
     private boolean failed = false;
@@ -242,7 +244,7 @@ final class DynamicView extends FrameLayout {
     void reload() {
         token += 1;
         loading = false;
-        page = 1;
+        offset = "";
         hasMore = true;
         failed = false;
         needsLogin = false;
@@ -256,18 +258,18 @@ final class DynamicView extends FrameLayout {
         if (!hasMore && !reset) return;
         final int requestToken = token;
         if (reset) {
-            page = 1;
+            offset = "";
             hasMore = true;
         }
         loading = true;
-        final int requestPage = page;
+        final String requestOffset = offset;
         pool.execute(() -> {
-            JSONObject value = extras.dynamicFeed(requestPage, "all");
-            main.post(() -> apply(value, reset, requestToken, requestPage));
+            JSONObject value = extras.dynamicFeed(requestOffset, "all");
+            main.post(() -> apply(value, reset, requestToken));
         });
     }
 
-    private void apply(JSONObject value, boolean reset, int requestToken, int requestPage) {
+    private void apply(JSONObject value, boolean reset, int requestToken) {
         if (requestToken != token) return;
         loading = false;
 
@@ -291,12 +293,24 @@ final class DynamicView extends FrameLayout {
 
         failed = false;
         needsLogin = false;
+        Set<String> seen = new HashSet<>();
+        if (!reset) {
+            for (DynamicItem existing : adapter.items()) {
+                if (existing.id != null && !existing.id.isEmpty()) seen.add(existing.id);
+            }
+        }
         List<DynamicItem> rows = new ArrayList<>();
         JSONArray items = value.optJSONArray("items");
         if (items != null) {
             for (int i = 0; i < items.length(); i += 1) {
                 JSONObject row = items.optJSONObject(i);
-                if (row != null) rows.add(DynamicItem.from(row));
+                if (row == null) continue;
+                DynamicItem next = DynamicItem.from(row);
+                if (next.id == null || next.id.isEmpty() || seen.contains(next.id)) {
+                    continue;
+                }
+                seen.add(next.id);
+                rows.add(next);
             }
         }
         if (reset) {
@@ -304,8 +318,10 @@ final class DynamicView extends FrameLayout {
         } else {
             adapter.append(rows);
         }
-        hasMore = value.optBoolean("hasMore", rows.size() >= 20);
-        page = requestPage + 1;
+        String nextOffset = value.optString("offset", "");
+        hasMore = value.optBoolean("hasMore", false)
+            && !nextOffset.isEmpty() && !nextOffset.equals(offset);
+        offset = nextOffset;
 
         if (adapter.size() == 0) {
             showState("还没有新动态",
