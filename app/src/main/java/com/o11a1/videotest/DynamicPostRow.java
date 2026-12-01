@@ -64,6 +64,7 @@ final class DynamicPostRow extends FrameLayout {
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setMinimumHeight(dp(54));
         content.addView(header, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -71,15 +72,8 @@ final class DynamicPostRow extends FrameLayout {
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         avatar.setClipToOutline(true);
         avatar.setBackground(NativeTheme.rounded(
-            NativeTheme.tertiary(context), dp(18)));
-        header.addView(avatar, new LinearLayout.LayoutParams(dp(36), dp(36)));
-
-        LinearLayout names = new LinearLayout(context);
-        names.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams namesParams = new LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        namesParams.leftMargin = dp(10);
-        header.addView(names, namesParams);
+            NativeTheme.tertiary(context), dp(21)));
+        header.addView(avatar, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
         author = new TextView(context);
         author.setTextColor(NativeTheme.foreground(context));
@@ -87,17 +81,22 @@ final class DynamicPostRow extends FrameLayout {
         author.setTypeface(NativeTheme.titleTypeface());
         author.setSingleLine(true);
         author.setEllipsize(TextUtils.TruncateAt.END);
-        names.addView(author);
+        LinearLayout.LayoutParams authorParams = new LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        authorParams.leftMargin = dp(10);
+        header.addView(author, authorParams);
 
         time = new TextView(context);
         time.setTextColor(NativeTheme.tertiary(context));
         time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        time.setTypeface(NativeTheme.numberTypeface());
+        time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         time.setSingleLine(true);
         LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT);
-        timeParams.topMargin = dp(3);
-        names.addView(time, timeParams);
+        timeParams.leftMargin = dp(12);
+        header.addView(time, timeParams);
 
         text = new TextView(context);
         text.setTextColor((NativeTheme.foreground(context) & 0x00FFFFFF) | 0xEB000000);
@@ -233,6 +232,7 @@ final class DynamicPostRow extends FrameLayout {
         Context context = getContext();
         author.setText(value.author);
         time.setText(NativeTheme.freshness(value.time));
+        time.setTextColor(NativeTheme.freshnessColor(value.time));
         time.setVisibility(time.getText().length() == 0 ? GONE : VISIBLE);
 
         if (value.avatar.isEmpty()) {

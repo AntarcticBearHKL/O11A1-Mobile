@@ -424,27 +424,35 @@ final class DynamicPostCell: UITableViewCell {
 
     avatar.contentMode = .scaleAspectFill
     avatar.clipsToBounds = true
-    avatar.layer.cornerRadius = 18
+    avatar.layer.cornerRadius = 21
     avatar.layer.cornerCurve = .continuous
     avatar.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.14)
-    avatar.widthAnchor.constraint(equalToConstant: 36).isActive = true
-    avatar.heightAnchor.constraint(equalToConstant: 36).isActive = true
+    avatar.widthAnchor.constraint(equalToConstant: 42).isActive = true
+    avatar.heightAnchor.constraint(equalToConstant: 42).isActive = true
 
     author.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
     author.textColor = NativeTheme.foreground
     author.numberOfLines = 1
     author.lineBreakMode = .byTruncatingTail
-    time.font = NativeTheme.bodyFont(11)
+    author.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    time.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     time.textColor = NativeTheme.tertiary
+    time.textAlignment = .right
+    time.setContentHuggingPriority(.required, for: .horizontal)
+    time.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-    let names = UIStackView(arrangedSubviews: [author, time])
-    names.axis = .vertical
-    names.spacing = 3
-    names.alignment = .leading
-    let header = UIStackView(arrangedSubviews: [avatar, names])
+    let owner = UIStackView(arrangedSubviews: [avatar, author])
+    owner.axis = .horizontal
+    owner.alignment = .center
+    owner.spacing = 10
+    owner.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+    // Taller title row: avatar and name on the left, publish time on the right.
+    let header = UIStackView(arrangedSubviews: [owner, time])
     header.axis = .horizontal
     header.alignment = .center
-    header.spacing = 10
+    header.spacing = 12
+    header.heightAnchor.constraint(equalToConstant: 54).isActive = true
 
     text.font = NativeTheme.bodyFont(15)
     text.textColor = NativeTheme.foreground.withAlphaComponent(0.92)
@@ -603,7 +611,8 @@ final class DynamicPostCell: UITableViewCell {
 
   func configure(_ item: DynamicItem, showsTopSeparator: Bool) {
     author.text = item.author
-    time.text = NativeTheme.timeAgo(item.time)
+    time.text = NativeTheme.freshness(item.time)
+    time.textColor = NativeTheme.freshnessColor(item.time)
     ImageLoader.shared.load(item.avatar, into: avatar, placeholder: nil)
 
     if item.text.isEmpty {
