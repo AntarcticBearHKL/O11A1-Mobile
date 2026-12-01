@@ -1025,7 +1025,7 @@ private final class PanelCommentCell: UITableViewCell {
     metrics.alignment = .center
     metrics.distribution = .fill
     metrics.spacing = 0
-    // Avatar/name 4.4, IP 1, likes 1.7, replies 1.7, time 1 (total 9.8).
+    // Avatar/name 4.5, IP 1.5, likes 1.5, replies 1.5, time 1 (total 10).
     let titleRow = UIStackView(arrangedSubviews: [leftHeader, metrics])
     titleRow.axis = .horizontal
     titleRow.alignment = .center
@@ -1034,13 +1034,13 @@ private final class PanelCommentCell: UITableViewCell {
     contentView.addSubview(titleRow)
     titleRow.translatesAutoresizingMaskIntoConstraints = false
     leftHeader.widthAnchor.constraint(
-      equalTo: titleRow.widthAnchor, multiplier: 4.4 / 9.8).isActive = true
+      equalTo: titleRow.widthAnchor, multiplier: 4.5 / 10).isActive = true
     let metricWeights: [(UILabel, CGFloat)] = [
-      (locationLabel, 1.0), (likes, 1.7), (repliesCount, 1.7), (time, 1.0)
+      (locationLabel, 1.5), (likes, 1.5), (repliesCount, 1.5), (time, 1.0)
     ]
     for (metric, weight) in metricWeights {
       metric.widthAnchor.constraint(
-        equalTo: titleRow.widthAnchor, multiplier: weight / 9.8).isActive = true
+        equalTo: titleRow.widthAnchor, multiplier: weight / 10).isActive = true
     }
 
     replySpinner.hidesWhenStopped = true
@@ -1493,16 +1493,16 @@ private final class PanelReplyCell: UITableViewCell {
     header.alignment = .center
     header.distribution = .fill
     header.spacing = 0
-    // Indent is 1/10; the remaining 9/10 is avatar+name 4.4, IP 1.7,
-    // likes 1.7 and time 1 (total 8.8).
+    // Indent is 1/10; the remaining header is avatar+name 5, IP 1.5,
+    // likes 1.5 and time 1 (total 9).
     leftHeader.widthAnchor.constraint(
-      equalTo: header.widthAnchor, multiplier: 4.4 / 8.8).isActive = true
+      equalTo: header.widthAnchor, multiplier: 5.0 / 9.0).isActive = true
     let metricWeights: [(UILabel, CGFloat)] = [
-      (location, 1.7), (likes, 1.7), (time, 1.0)
+      (location, 1.5), (likes, 1.5), (time, 1.0)
     ]
     for (metric, weight) in metricWeights {
       metric.widthAnchor.constraint(
-        equalTo: header.widthAnchor, multiplier: weight / 8.8).isActive = true
+        equalTo: header.widthAnchor, multiplier: weight / 9.0).isActive = true
     }
 
     message.textAlignment = .left

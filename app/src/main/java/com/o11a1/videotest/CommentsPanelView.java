@@ -804,7 +804,7 @@ final class CommentsPanelView extends FrameLayout {
             leftHeader.setOrientation(HORIZONTAL);
             leftHeader.setGravity(Gravity.CENTER_VERTICAL);
             titleRow.addView(leftHeader, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 4.4f));
+                0, LayoutParams.WRAP_CONTENT, 4.5f));
 
             avatar = new ImageView(context);
             avatar.setBackgroundColor(NativeTheme.tertiary(context));
@@ -829,7 +829,7 @@ final class CommentsPanelView extends FrameLayout {
             metricRow.setOrientation(HORIZONTAL);
             metricRow.setGravity(Gravity.CENTER_VERTICAL);
             titleRow.addView(metricRow, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 5.4f));
+                0, LayoutParams.WRAP_CONTENT, 5.5f));
 
             location = new TextView(context);
             location.setTextColor(NativeTheme.tertiary(context));
@@ -842,15 +842,15 @@ final class CommentsPanelView extends FrameLayout {
                 tinted(context, R.drawable.ic_location, NativeTheme.tertiary(context)),
                 null, null, null);
             metricRow.addView(location, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1f));
+                0, LayoutParams.WRAP_CONTENT, 1.5f));
 
             likes = metric(context);
             metricRow.addView(likes, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1.7f));
+                0, LayoutParams.WRAP_CONTENT, 1.5f));
 
             replyCount = metric(context);
             metricRow.addView(replyCount, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1.7f));
+                0, LayoutParams.WRAP_CONTENT, 1.5f));
 
             time = metric(context);
             time.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -987,7 +987,7 @@ final class CommentsPanelView extends FrameLayout {
             leftHeader.setOrientation(HORIZONTAL);
             leftHeader.setGravity(Gravity.CENTER_VERTICAL);
             header.addView(leftHeader, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 4.4f));
+                0, LayoutParams.WRAP_CONTENT, 5f));
 
             avatar = new ImageView(context);
             avatar.setBackgroundColor(NativeTheme.tertiary(context));
@@ -1010,7 +1010,7 @@ final class CommentsPanelView extends FrameLayout {
             metricRow.setOrientation(HORIZONTAL);
             metricRow.setGravity(Gravity.CENTER_VERTICAL);
             header.addView(metricRow, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 4.4f));
+                0, LayoutParams.WRAP_CONTENT, 4f));
 
             location = new TextView(context);
             location.setTextColor(NativeTheme.tertiary(context));
@@ -1020,12 +1020,12 @@ final class CommentsPanelView extends FrameLayout {
             location.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             location.setCompoundDrawablePadding(NativeTheme.dp(context, 3));
             metricRow.addView(location, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1.7f));
+                0, LayoutParams.WRAP_CONTENT, 1.5f));
 
             likes = CommentRow.metric(context);
             likes.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             metricRow.addView(likes, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1.7f));
+                0, LayoutParams.WRAP_CONTENT, 1.5f));
 
             time = CommentRow.metric(context);
             time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
