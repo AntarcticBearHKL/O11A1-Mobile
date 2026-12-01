@@ -645,7 +645,7 @@ public final class MainActivity extends Activity
     }
 
     @Override public void settingsLayoutChanged(int mode) {
-        if (feed != null) feed.setLayoutMode(mode);
+        if (feed != null) feed.applyFeedLayoutMode(mode);
     }
 
     @Override public void settingsPreviewChanged(boolean enabled) {

@@ -887,7 +887,7 @@ final class FeedView extends FrameLayout {
         return grid;
     }
 
-    void setLayoutMode(int mode) {
+    void applyFeedLayoutMode(int mode) {
         int safe = Math.max(HomeFeedLayout.LIST,
             Math.min(HomeFeedLayout.IMMERSIVE, mode));
         boolean nextGrid = safe == HomeFeedLayout.GRID;
@@ -937,7 +937,7 @@ final class FeedView extends FrameLayout {
     }
 
     void setGrid(boolean value) {
-        setLayoutMode(value ? HomeFeedLayout.GRID : HomeFeedLayout.LIST);
+        applyFeedLayoutMode(value ? HomeFeedLayout.GRID : HomeFeedLayout.LIST);
     }
 
     void closeSearchFromHost() {

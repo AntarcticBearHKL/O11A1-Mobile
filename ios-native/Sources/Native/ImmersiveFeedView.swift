@@ -11,6 +11,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private let stack = UIStackView()
   private var items: [VideoItem] = []
   private var pages: [ImmersivePageView] = []
+  private var pageHeightConstraints: [NSLayoutConstraint] = []
   private var currentIndex = -1
   private let engine = VideoEngine(name: "immersive")
   private lazy var playerView = PlayerLayerView(playerLayer: engine.playerLayer)
@@ -72,6 +73,11 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     moreRequested = false
 
     if reset {
+      token += 1
+      engine.pause()
+      playerView.removeFromSuperview()
+      NSLayoutConstraint.deactivate(pageHeightConstraints)
+      pageHeightConstraints.removeAll()
       pages.forEach { $0.removeFromSuperview() }
       pages.removeAll()
       currentIndex = -1
@@ -151,7 +157,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       self?.onProfile?(mid)
     }
     stack.addArrangedSubview(page)
-    page.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor).isActive = true
+    let height = page.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
+    height.isActive = true
+    pageHeightConstraints.append(height)
     return page
   }
 

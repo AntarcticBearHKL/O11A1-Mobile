@@ -109,6 +109,9 @@ final class ImmersiveFeedView extends FrameLayout {
         items.clear();
         items.addAll(next);
         if (reset) {
+            token += 1;
+            if (engine != null) engine.pause();
+            removePlayer();
             currentIndex = -1;
             adapter.notifyDataSetChanged();
             list.scrollToPosition(0);
@@ -361,6 +364,7 @@ final class ImmersiveFeedView extends FrameLayout {
             super(context);
             setBackgroundColor(Color.BLACK);
             setClickable(true);
+            int nav = navigationBar(context);
 
             cover = new ImageView(context);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -408,7 +412,7 @@ final class ImmersiveFeedView extends FrameLayout {
             titleParams.gravity = Gravity.BOTTOM;
             titleParams.leftMargin = NativeTheme.dp(context, 16);
             titleParams.rightMargin = NativeTheme.dp(context, 94);
-            titleParams.bottomMargin = NativeTheme.dp(context, 144);
+            titleParams.bottomMargin = NativeTheme.dp(context, 132) + nav;
             addView(title, titleParams);
 
             playCount = new TextView(context);
@@ -420,7 +424,7 @@ final class ImmersiveFeedView extends FrameLayout {
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             metaParams.gravity = Gravity.BOTTOM;
             metaParams.leftMargin = NativeTheme.dp(context, 16);
-            metaParams.bottomMargin = NativeTheme.dp(context, 120);
+            metaParams.bottomMargin = NativeTheme.dp(context, 108) + nav;
             addView(playCount, metaParams);
 
             rail = new LinearLayout(context);
@@ -430,7 +434,7 @@ final class ImmersiveFeedView extends FrameLayout {
                 NativeTheme.dp(context, 74), LayoutParams.WRAP_CONTENT);
             railParams.gravity = Gravity.BOTTOM | Gravity.END;
             railParams.rightMargin = NativeTheme.dp(context, 10);
-            railParams.bottomMargin = NativeTheme.dp(context, 116);
+            railParams.bottomMargin = NativeTheme.dp(context, 104) + nav;
             addView(rail, railParams);
 
             avatar = new ImageView(context);
@@ -452,6 +456,11 @@ final class ImmersiveFeedView extends FrameLayout {
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
             ownerParams.topMargin = NativeTheme.dp(context, 6);
             rail.addView(owner, ownerParams);
+        }
+
+        private static int navigationBar(Context context) {
+            int id = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+            return id > 0 ? context.getResources().getDimensionPixelSize(id) : 0;
         }
 
         FrameLayout mediaHost() {
