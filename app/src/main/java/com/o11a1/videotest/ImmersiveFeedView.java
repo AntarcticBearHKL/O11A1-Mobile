@@ -163,6 +163,7 @@ final class ImmersiveFeedView extends FrameLayout {
         token += 1;
         if (engine != null) engine.pause();
         removePlayer();
+        if (list != null) list.scrollToPosition(0);
     }
 
     boolean isScrolling() {

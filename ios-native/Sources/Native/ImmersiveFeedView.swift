@@ -134,6 +134,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     token += 1
     engine.pause()
     playerView.removeFromSuperview()
+    scroll.setContentOffset(.zero, animated: false)
   }
 
   func destroy() {
