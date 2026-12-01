@@ -124,10 +124,12 @@ public final class MainActivity extends Activity
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         boolean swallow = sideLyingGesture != null && sideLyingGesture.onTouch(event);
         if (swallow) {
-            MotionEvent cancel = MotionEvent.obtain(event);
-            cancel.setAction(MotionEvent.ACTION_CANCEL);
-            super.dispatchTouchEvent(cancel);
-            cancel.recycle();
+            if (sideLyingGesture.takeCancelRequest()) {
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
             return true;
         }
         return super.dispatchTouchEvent(event);

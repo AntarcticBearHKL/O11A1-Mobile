@@ -5,9 +5,11 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
   static let shared = SideLyingShortcut()
 
   private weak var host: UIWindow?
-  private var gate: UITapGestureRecognizer?
+  private var gate: UILongPressGestureRecognizer?
   private var lastTapAt: CFTimeInterval = 0
+  private var pressStartedAt: CFTimeInterval = 0
   private let doubleTapWindow: CFTimeInterval = 0.45
+  private let pressWindow: CFTimeInterval = 0.36
 
   func install(on window: UIWindow) {
     host = window
@@ -17,26 +19,39 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
     if let gate = gate {
       gate.view?.removeGestureRecognizer(gate)
     }
-    // A single two-finger tap recognises immediately and cancels the touch in
-    // the card/button underneath. The shortcut is completed by a second tap
-    // inside the double-tap window, so the first tap can never open a video.
-    let tap = UITapGestureRecognizer(target: self, action: #selector(twoFingerTap(_:)))
-    tap.numberOfTouchesRequired = 2
-    tap.numberOfTapsRequired = 1
-    tap.cancelsTouchesInView = true
-    tap.delaysTouchesEnded = true
-    tap.delegate = self
-    window.addGestureRecognizer(tap)
-    gate = tap
+    // Recognize the moment the second finger lands, not on lift. That lets
+    // the gate cancel the touch in the card/button below before it can fire a
+    // single-tap action. Two completed presses inside the window toggle.
+    let press = UILongPressGestureRecognizer(
+      target: self, action: #selector(twoFingerPress(_:)))
+    press.numberOfTouchesRequired = 2
+    press.minimumPressDuration = 0
+    press.allowableMovement = 12
+    press.cancelsTouchesInView = true
+    press.delaysTouchesEnded = true
+    press.delegate = self
+    window.addGestureRecognizer(press)
+    gate = press
   }
 
-  @objc private func twoFingerTap(_ gesture: UITapGestureRecognizer) {
-    let now = CACurrentMediaTime()
-    if now - lastTapAt <= doubleTapWindow {
-      lastTapAt = 0
-      toggle()
-    } else {
-      lastTapAt = now
+  @objc private func twoFingerPress(_ gesture: UILongPressGestureRecognizer) {
+    switch gesture.state {
+    case .began:
+      pressStartedAt = CACurrentMediaTime()
+    case .ended:
+      guard pressStartedAt > 0 else { return }
+      let duration = CACurrentMediaTime() - pressStartedAt
+      pressStartedAt = 0
+      guard duration <= pressWindow else { return }
+      let now = CACurrentMediaTime()
+      if now - lastTapAt <= doubleTapWindow {
+        lastTapAt = 0
+        toggle()
+      } else {
+        lastTapAt = now
+      }
+    default:
+      pressStartedAt = 0
     }
   }
 
@@ -51,7 +66,7 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
   ) -> Bool {
-    return true
+    return false
   }
 }
 

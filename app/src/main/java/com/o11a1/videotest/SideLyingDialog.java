@@ -22,10 +22,12 @@ final class SideLyingDialog extends Dialog {
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         boolean swallow = gesture.onTouch(event);
         if (swallow) {
-            MotionEvent cancel = MotionEvent.obtain(event);
-            cancel.setAction(MotionEvent.ACTION_CANCEL);
-            super.dispatchTouchEvent(cancel);
-            cancel.recycle();
+            if (gesture.takeCancelRequest()) {
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
             return true;
         }
         return super.dispatchTouchEvent(event);

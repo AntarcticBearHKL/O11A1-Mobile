@@ -547,6 +547,19 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
   }
 
+  /// A full-screen module or the My page can hide the home chrome. Restore it
+  /// once that cover is gone, unless a player or the search page owns the
+  /// screen.
+  private func restoreHomeChrome() {
+    guard myController == nil, !playerCoversHome, !homeSearchOpen else { return }
+    feed?.setToolbarHidden(false)
+    tabBar.setHidden(false, animated: false)
+    searchButton.isHidden = false
+    avatarButton.isHidden = false
+    setTopChromeHidden(false, animated: true)
+    setNeedsStatusBarAppearanceUpdate()
+  }
+
   private func playerDidMinimize() {
     pendingOrientationWork?.cancel()
     pendingOrientationWork = nil
@@ -1284,6 +1297,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       if let feed = self.feed, self.currentChild === feed {
         feed.resumePreview()
       }
+      self.restoreHomeChrome()
       action()
     }
   }
@@ -1298,6 +1312,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       feed.resumePreview()
     }
     animateRecede(to: 0)
+    restoreHomeChrome()
   }
 
   private func presentModule(from host: UIViewController,
@@ -1317,8 +1332,12 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
     let module = ModuleListViewController(mode: mode, targetId: target, title: title)
     module.modalPresentationStyle = .fullScreen
-    module.onClose = { [weak module] in
-      module?.dismiss(animated: true)
+    module.onClose = { [weak self, weak module, weak host] in
+      guard let module = module else { return }
+      module.dismiss(animated: true) { [weak self, weak host] in
+        guard let self = self, let host = host, host === self else { return }
+        self.restoreHomeChrome()
+      }
     }
     module.onLogin = { [weak module] in
       let login = LoginViewController()

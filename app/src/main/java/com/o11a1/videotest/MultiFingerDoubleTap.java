@@ -24,6 +24,8 @@ final class MultiFingerDoubleTap {
     private int maxPointers;
     private long downAt;
     private long lastTapAt;
+    private boolean swallowing;
+    private boolean cancelChildPending;
 
     MultiFingerDoubleTap(Context context, Listener listener) {
         this.listener = listener;
@@ -43,15 +45,22 @@ final class MultiFingerDoubleTap {
                 invalid = false;
                 maxPointers = 1;
                 downAt = event.getEventTime();
+                swallowing = false;
+                cancelChildPending = false;
                 recordStarts(event);
-                break;
+                return false;
             case MotionEvent.ACTION_POINTER_DOWN:
                 maxPointers = Math.max(maxPointers, event.getPointerCount());
                 if (event.getPointerCount() > 2) invalid = true;
                 recordStarts(event);
-                break;
+                if (event.getPointerCount() >= 2) {
+                    swallowing = true;
+                    cancelChildPending = true;
+                    return true;
+                }
+                return false;
             case MotionEvent.ACTION_MOVE:
-                if (!tracking) break;
+                if (!tracking) return false;
                 int pointers = Math.min(event.getPointerCount(), 10);
                 if (event.getPointerCount() > 2) invalid = true;
                 for (int i = 0; i < pointers; i += 1) {
@@ -61,12 +70,13 @@ final class MultiFingerDoubleTap {
                         break;
                     }
                 }
-                break;
+                return swallowing;
             case MotionEvent.ACTION_POINTER_UP:
                 if (event.getPointerCount() > 2) invalid = true;
-                break;
+                return swallowing;
             case MotionEvent.ACTION_UP:
-                if (!tracking) break;
+                if (!tracking) return false;
+                boolean consumed = swallowing;
                 long now = event.getEventTime();
                 boolean tap = !moved && !invalid && maxPointers == 2
                     && now - downAt <= MAX_TAP_MS;
@@ -81,15 +91,26 @@ final class MultiFingerDoubleTap {
                     lastTapAt = 0;
                 }
                 tracking = false;
-                return tap;
+                swallowing = false;
+                cancelChildPending = false;
+                return consumed;
             case MotionEvent.ACTION_CANCEL:
                 tracking = false;
+                swallowing = false;
+                cancelChildPending = false;
                 lastTapAt = 0;
                 break;
             default:
                 break;
         }
         return false;
+    }
+
+    /** True once, on the event that first establishes the two-finger gesture. */
+    boolean takeCancelRequest() {
+        boolean value = cancelChildPending;
+        cancelChildPending = false;
+        return value;
     }
 
     private void recordStarts(MotionEvent event) {
