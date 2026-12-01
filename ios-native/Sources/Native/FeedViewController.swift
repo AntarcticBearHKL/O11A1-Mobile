@@ -955,6 +955,10 @@ final class FeedViewController: UIViewController,
     } else {
       immersiveView.stop()
       previewSuspended = false
+      if toolbarHidden {
+        toolbarHidden = false
+        onToolbar?(false)
+      }
       statusLabel.textColor = NativeTheme.secondary
       table.rowHeight = feedRowHeight()
       table.reloadData()

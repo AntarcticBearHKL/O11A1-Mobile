@@ -334,7 +334,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
       .list(options: feedLayouts,
             selected: feedLayouts[HomeFeedLayout.mode.rawValue]) {
         [weak self] value in
-        if let index = feedLayouts.firstIndex(of: value),
+        if let index = self?.feedLayouts.firstIndex(of: value),
            let mode = HomeFeedLayout.Mode(rawValue: index) {
           HomeFeedLayout.mode = mode
         }

@@ -408,11 +408,11 @@ final class ImmersiveFeedView extends FrameLayout {
             titleParams.gravity = Gravity.BOTTOM;
             titleParams.leftMargin = NativeTheme.dp(context, 16);
             titleParams.rightMargin = NativeTheme.dp(context, 94);
-            titleParams.bottomMargin = NativeTheme.dp(context, 132);
+            titleParams.bottomMargin = NativeTheme.dp(context, 144);
             addView(title, titleParams);
 
             playCount = new TextView(context);
-            playCount.setTextColor(0xFFE6FFFFFF);
+            playCount.setTextColor(0xE6FFFFFF);
             playCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             playCount.setTypeface(NativeTheme.numberTypeface());
             playCount.setShadowLayer(NativeTheme.dp(context, 4), 0, 1, 0xB3000000);
@@ -420,7 +420,7 @@ final class ImmersiveFeedView extends FrameLayout {
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             metaParams.gravity = Gravity.BOTTOM;
             metaParams.leftMargin = NativeTheme.dp(context, 16);
-            metaParams.bottomMargin = NativeTheme.dp(context, 108);
+            metaParams.bottomMargin = NativeTheme.dp(context, 120);
             addView(playCount, metaParams);
 
             rail = new LinearLayout(context);
@@ -430,7 +430,7 @@ final class ImmersiveFeedView extends FrameLayout {
                 NativeTheme.dp(context, 74), LayoutParams.WRAP_CONTENT);
             railParams.gravity = Gravity.BOTTOM | Gravity.END;
             railParams.rightMargin = NativeTheme.dp(context, 10);
-            railParams.bottomMargin = NativeTheme.dp(context, 104);
+            railParams.bottomMargin = NativeTheme.dp(context, 116);
             addView(rail, railParams);
 
             avatar = new ImageView(context);

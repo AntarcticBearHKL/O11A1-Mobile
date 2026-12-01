@@ -918,6 +918,10 @@ final class FeedView extends FrameLayout {
             immersive.stop();
             immersive.setVisibility(GONE);
         }
+        if (toolbarHidden) {
+            toolbarHidden = false;
+            if (host != null) host.onToolbarHidden(false);
+        }
         list.setVisibility(VISIBLE);
         topBlur.setVisibility(VISIBLE);
         topFade.setVisibility(VISIBLE);

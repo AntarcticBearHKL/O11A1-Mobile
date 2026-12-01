@@ -491,7 +491,7 @@ private final class ImmersiveGradientView: UIView {
     super.init(frame: .zero)
     isUserInteractionEnabled = false
     guard let gradient = layer as? CAGradientLayer else { return }
-    gradient.colors = colors
+    gradient.colors = colors as [Any]
     gradient.startPoint = CGPoint(x: 0.5, y: 0)
     gradient.endPoint = CGPoint(x: 0.5, y: 1)
   }
