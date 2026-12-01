@@ -166,11 +166,11 @@ final class SearchView extends FrameLayout {
         suggestionParams.topMargin = NativeTheme.dp(context, 98);
         addView(suggestionList, suggestionParams);
 
-        // Frosted search head: the blur now extends 24dp below the input row,
-        // matching the iOS search header instead of stopping at the field.
+        // Frosted search head: exactly the input/header area, with no
+        // downward diffusion below the field.
         FrostedBackdropView headerBlur = new FrostedBackdropView(context);
         LayoutParams headerBlurParams = new LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 96));
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 72));
         headerBlurParams.gravity = Gravity.TOP;
         addView(headerBlur, headerBlurParams);
         headerBlur.setSource(list);
@@ -178,7 +178,7 @@ final class SearchView extends FrameLayout {
         headerTint.setBackgroundColor(NativeTheme.isDark(context)
             ? 0x4D000000 : 0x73FFFFFF);
         LayoutParams headerTintParams = new LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 96));
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 72));
         headerTintParams.gravity = Gravity.TOP;
         addView(headerTint, headerTintParams);
         top.bringToFront();

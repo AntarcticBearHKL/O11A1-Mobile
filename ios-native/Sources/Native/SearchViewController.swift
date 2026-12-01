@@ -41,6 +41,9 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
   private var dismissDirection: CGFloat = 1
   private var dismissHapticSent = false
   private var didPositionTable = false
+  private var typeDockHidden = false
+  private var lastTypeDockY: CGFloat = 0
+  private var lastTypeDockChange: CFTimeInterval = 0
   private let typeDock = UIView()
   private let typeBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
   private var typeButtons: [UIButton] = []
@@ -64,13 +67,9 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     blur.clipsToBounds = true
     view.addSubview(blur)
     blur.translatesAutoresizingMaskIntoConstraints = false
-    headMask.colors = [UIColor.black.cgColor,
-                       UIColor.black.cgColor,
-                       UIColor.clear.cgColor]
-    // Keep the material fully opaque across the whole input field and only
-    // dissolve in the extra space below it.
-    headMask.locations = [0, 0.78, 0.98]
-    blur.layer.mask = headMask
+    // The frosted panel owns exactly the header/input area. There is no
+    // downward diffusion below the field.
+    blur.layer.mask = nil
 
     fieldWrap.backgroundColor = .clear
     fieldWrap.layer.cornerRadius = 10
@@ -152,7 +151,7 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
       blur.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       blur.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       blur.topAnchor.constraint(equalTo: view.topAnchor),
-      blur.bottomAnchor.constraint(equalTo: fieldWrap.bottomAnchor, constant: 34),
+      blur.bottomAnchor.constraint(equalTo: fieldWrap.bottomAnchor),
 
       fieldWrap.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
       fieldWrap.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
@@ -491,6 +490,12 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
 
   private func updateTypeDock() {
     typeDock.isHidden = mode != .results
+    if mode != .results {
+      setTypeDockHidden(false, animated: false)
+    } else if typeDockHidden {
+      // A new result set/type choice always brings the selector back.
+      setTypeDockHidden(false, animated: false)
+    }
     typeDock.layer.borderColor = NativeTheme.hairline.cgColor
     for (index, button) in typeButtons.enumerated() {
       let on = index < SearchType.allCases.count
@@ -502,6 +507,7 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
       button.layer.borderWidth = 0
     }
     updateTableInsets()
+    lastTypeDockY = table.contentOffset.y + table.contentInset.top
   }
 
   private var headerInset: CGFloat {
@@ -513,6 +519,26 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
     table.contentInset = UIEdgeInsets(
       top: headerInset + (mode == .hot ? 8 : 0), left: 0,
       bottom: bottom + view.safeAreaInsets.bottom, right: 0)
+  }
+
+  private func setTypeDockHidden(_ hidden: Bool, animated: Bool) {
+    typeDockHidden = hidden
+    typeDock.isUserInteractionEnabled = !hidden
+    let distance = typeDock.bounds.height + 28
+    let transform = hidden
+      ? CGAffineTransform(translationX: 0, y: distance) : .identity
+    let alpha: CGFloat = hidden ? 0 : 1
+    if animated {
+      UIView.animate(withDuration: 0.32, delay: 0,
+                     options: [.allowUserInteraction, .beginFromCurrentState]) {
+        self.typeDock.transform = transform
+        self.typeDock.alpha = alpha
+      }
+    } else {
+      typeDock.layer.removeAllAnimations()
+      typeDock.transform = transform
+      typeDock.alpha = alpha
+    }
   }
 
   @objc private func typeTapped(_ sender: UIButton) {
@@ -625,6 +651,27 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    if mode == .results {
+      let y = scrollView.contentOffset.y + scrollView.contentInset.top
+      let delta = y - lastTypeDockY
+      lastTypeDockY = y
+      let now = CACurrentMediaTime()
+      if y <= 6 {
+        if typeDockHidden {
+          typeDockHidden = false
+          lastTypeDockChange = now
+          setTypeDockHidden(false, animated: true)
+        }
+      } else if delta > 3, !typeDockHidden, now - lastTypeDockChange > 0.2 {
+        typeDockHidden = true
+        lastTypeDockChange = now
+        setTypeDockHidden(true, animated: true)
+      } else if delta < -1, typeDockHidden {
+        typeDockHidden = false
+        lastTypeDockChange = now
+        setTypeDockHidden(false, animated: true)
+      }
+    }
     guard mode == .results, !loading, hasMore else { return }
     if scrollView.contentOffset.y > scrollView.contentSize.height
         - scrollView.bounds.height * 2 {

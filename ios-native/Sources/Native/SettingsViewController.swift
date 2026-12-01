@@ -197,16 +197,16 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         toolbarHidden = false
         onToolbar?(false)
       }
-    } else if abs(delta) > 3, now - lastToolbarChange > 0.2 {
-      if delta > 0, !toolbarHidden {
-        toolbarHidden = true
-        lastToolbarChange = now
-        onToolbar?(true)
-      } else if delta < 0, toolbarHidden {
-        toolbarHidden = false
-        lastToolbarChange = now
-        onToolbar?(false)
-      }
+    } else if delta > 3, !toolbarHidden, now - lastToolbarChange > 0.2 {
+      toolbarHidden = true
+      lastToolbarChange = now
+      onToolbar?(true)
+    } else if delta < -1, now - lastToolbarChange > 0.12 {
+      // Always ask for the bar on an upward scroll, even if local state was
+      // stale because another page hid it last.
+      toolbarHidden = false
+      lastToolbarChange = now
+      onToolbar?(false)
     }
   }
 

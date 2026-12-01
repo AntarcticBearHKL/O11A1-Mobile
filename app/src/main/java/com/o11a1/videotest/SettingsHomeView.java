@@ -73,7 +73,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             if (Math.abs(dy) < 3) return;
             boolean hide = dy > 0 && sy > dp(20);
             if (sy <= 8) hide = false;
-            if (hide != barHidden[0]) {
+            if (hide != barHidden[0] || dy < 0) {
                 barHidden[0] = hide;
                 if (context instanceof MainActivity) {
                     ((MainActivity) context).setBottomBarHidden(hide);

@@ -184,7 +184,8 @@ final class ModuleView extends FrameLayout {
         boolean hide = dy > 0 && position > NativeTheme.dp(context, 20);
         if (position <= 8) hide = false;
         long now = System.currentTimeMillis();
-        if (hide == barHidden || now - lastBarChange < 120) return;
+        if (hide == barHidden && dy >= 0) return;
+        if (hide && now - lastBarChange < 120) return;
         barHidden = hide;
         lastBarChange = now;
         if (context instanceof MainActivity) {

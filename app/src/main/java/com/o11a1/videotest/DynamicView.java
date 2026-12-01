@@ -142,7 +142,7 @@ final class DynamicView extends FrameLayout {
                 toolbarHidden = true;
                 lastToolbarChange = now;
                 host.setBottomBarHidden(true);
-            } else if (dy < 0 && toolbarHidden && now - lastToolbarChange > 220) {
+            } else if (dy < 0 && now - lastToolbarChange > 120) {
                 toolbarHidden = false;
                 lastToolbarChange = now;
                 host.setBottomBarHidden(false);
