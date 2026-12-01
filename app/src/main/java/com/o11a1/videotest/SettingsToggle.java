@@ -19,6 +19,8 @@ final class SettingsToggle extends View {
     private final RectF rect = new RectF();
     private final float radius;
     private final float borderWidth;
+    private int accentColor;
+    private int softColor;
     private boolean checked = false;
     private OnCheckedChangeListener listener;
 
@@ -26,6 +28,8 @@ final class SettingsToggle extends View {
         super(context);
         radius = NativeTheme.dp(context, 6);
         borderWidth = Math.max(1, NativeTheme.dp(context, 1));
+        accentColor = NativeTheme.navBlue(context);
+        softColor = NativeTheme.navSoft(context);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(borderWidth);
         textPaint.setTextSize(NativeTheme.dp(context, 12.5f));
@@ -34,6 +38,13 @@ final class SettingsToggle extends View {
         setClickable(true);
         setFocusable(true);
         updateAppearance();
+    }
+
+    void setAccentColor(int accent, int soft) {
+        accentColor = accent;
+        softColor = soft;
+        updateAppearance();
+        invalidate();
     }
 
     void setOnCheckedChangeListener(OnCheckedChangeListener newListener) {
@@ -57,9 +68,8 @@ final class SettingsToggle extends View {
     }
 
     private void updateAppearance() {
-        trackPaint.setColor(NativeTheme.navSoft(getContext()));
-        textPaint.setColor(checked ? NativeTheme.navBlue(getContext())
-            : NativeTheme.secondary(getContext()));
+        trackPaint.setColor(softColor);
+        textPaint.setColor(checked ? accentColor : NativeTheme.secondary(getContext()));
     }
 
     @Override protected void onDraw(Canvas canvas) {
@@ -72,8 +82,8 @@ final class SettingsToggle extends View {
         float half = borderWidth / 2f;
         rect.set(half, half, getWidth() - half, getHeight() - half);
         borderPaint.setColor(checked
-            ? (NativeTheme.navBlue(getContext()) & 0x00FFFFFF) | 0x66000000
-            : NativeTheme.hairline(getContext()));
+            ? (accentColor & 0x00FFFFFF) | 0x8C000000
+            : (accentColor & 0x00FFFFFF) | 0x40000000);
         canvas.drawRoundRect(rect, radius, radius, borderPaint);
         float baseline = getHeight() / 2f - (textPaint.ascent() + textPaint.descent()) / 2f;
         canvas.drawText(checked ? "ON" : "OFF",

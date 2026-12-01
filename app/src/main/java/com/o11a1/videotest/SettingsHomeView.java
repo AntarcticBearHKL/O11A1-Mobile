@@ -47,6 +47,15 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         "720P60", "720P", "480P", "360P"};
     private final int[] qualityValues = {120, 116, 112, 80, 74, 64, 32, 16};
     private final String[] layoutLabels = {"单列大卡", "双列瀑布"};
+    private final int[] macaronAccents = {
+        0xFFDB5472, 0xFFEB8A4C, 0xFFC29A24,
+        0xFF339966, 0xFF3D80D1, 0xFF8066C7
+    };
+    private final int[] macaronSoft = {
+        0xFFFFDDE5, 0xFFFFE8D9, 0xFFFFF2CE,
+        0xFFDCF3E7, 0xFFDCEAFF, 0xFFEDE7FF
+    };
+    private int macaronIndex = 0;
     private TextView themeValue;
     private TextView qualityValue;
     private TextView layoutValue;
@@ -103,6 +112,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
 
     private void rebuild() {
         int keepY = scroll.getScrollY();
+        macaronIndex = 0;
         list.removeAllViews();
 
         addSection("外观");
@@ -160,8 +170,10 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     }
 
     private TextView addNavigation(String title, String value, Runnable action) {
+        int accent = accentColor();
         LinearLayout row = row();
         TextView titleView = titleView(title);
+        titleView.setTextColor(accent);
         row.addView(titleView, new LinearLayout.LayoutParams(0,
             LayoutParams.WRAP_CONTENT, 1f));
         TextView valueView = valueView(value);
@@ -170,34 +182,43 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         TextView chevron = new TextView(context);
         chevron.setText("\u203A");
         chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        chevron.setTextColor(NativeTheme.tertiary(context));
+        chevron.setTextColor(accent);
         LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         chevronParams.leftMargin = dp(6);
         row.addView(chevron, chevronParams);
         row.setOnClickListener(v -> action.run());
         list.addView(row, rowParams());
+        advanceAccent();
         return valueView;
     }
 
     private SettingsToggle addToggle(String title, boolean isOn,
                                      SettingsToggle.OnCheckedChangeListener listener) {
+        int accent = accentColor();
+        int soft = softColor();
         LinearLayout row = row();
         TextView titleView = titleView(title);
+        titleView.setTextColor(accent);
         row.addView(titleView, new LinearLayout.LayoutParams(0,
             LayoutParams.WRAP_CONTENT, 1f));
         SettingsToggle toggle = new SettingsToggle(context);
         toggle.setChecked(isOn);
+        toggle.setAccentColor(accent, soft);
         toggle.setContentDescription(title);
         toggle.setOnCheckedChangeListener(listener);
         row.setOnClickListener(v -> toggle.toggle());
         row.addView(toggle, new LinearLayout.LayoutParams(dp(76), dp(52)));
         list.addView(row, rowParams());
+        advanceAccent();
         return toggle;
     }
 
     private void addSpeedSlider() {
+        int accent = accentColor();
+        int soft = softColor();
         SettingsBarSlider bar = new SettingsBarSlider(context);
+        bar.setAccentColor(accent, soft);
         bar.configure("滚动速度",
             speedLabel(FrictionlessSettings.multiplier(context)),
             speedFraction(FrictionlessSettings.multiplier(context)));
@@ -207,9 +228,11 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         });
         LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, dp(52));
+        barParams.leftMargin = dp(8);
         barParams.rightMargin = dp(10);
         barParams.bottomMargin = dp(4);
         list.addView(bar, barParams);
+        advanceAccent();
     }
 
     private void addLogout() {
@@ -249,6 +272,18 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             LayoutParams.MATCH_PARENT, dp(52));
         params.bottomMargin = dp(4);
         return params;
+    }
+
+    private int accentColor() {
+        return macaronAccents[macaronIndex % macaronAccents.length];
+    }
+
+    private int softColor() {
+        return macaronSoft[macaronIndex % macaronSoft.length];
+    }
+
+    private void advanceAccent() {
+        macaronIndex += 1;
     }
 
     private TextView titleView(String text) {

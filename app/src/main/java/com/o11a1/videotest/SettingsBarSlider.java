@@ -22,6 +22,7 @@ final class SettingsBarSlider extends View {
     private final float radius;
     private final float inset;
     private final float borderWidth;
+    private int accentColor;
     private float value = 0f;
     private String title = "";
     private String valueText = "";
@@ -33,18 +34,26 @@ final class SettingsBarSlider extends View {
         radius = NativeTheme.dp(context, 6);
         inset = NativeTheme.dp(context, 8);
         borderWidth = Math.max(1, NativeTheme.dp(context, 1));
+        accentColor = NativeTheme.navBlue(context);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(borderWidth);
         fillPaint.setColor(NativeTheme.navSoft(context));
         titlePaint.setTextSize(NativeTheme.dp(context, 13.5f));
         titlePaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        titlePaint.setColor(NativeTheme.foreground(context));
+        titlePaint.setColor(accentColor);
         valuePaint.setTextSize(NativeTheme.dp(context, 12));
         valuePaint.setTypeface(NativeTheme.numberTypeface());
         valuePaint.setColor(NativeTheme.secondary(context));
         valuePaint.setTextAlign(Paint.Align.RIGHT);
         setClickable(true);
         setFocusable(true);
+    }
+
+    void setAccentColor(int accent, int soft) {
+        accentColor = accent;
+        fillPaint.setColor(soft);
+        titlePaint.setColor(accent);
+        invalidate();
     }
 
     void configure(String title, String valueText, float value) {
@@ -82,7 +91,7 @@ final class SettingsBarSlider extends View {
         float half = borderWidth / 2f;
         rect.set(half, half, getWidth() - half, getHeight() - half);
         borderPaint.setColor(
-            (NativeTheme.navBlue(getContext()) & 0x00FFFFFF) | 0x59000000);
+            (accentColor & 0x00FFFFFF) | 0x59000000);
         canvas.drawRoundRect(rect, radius, radius, borderPaint);
 
         float centerY = getHeight() / 2f;
@@ -92,7 +101,7 @@ final class SettingsBarSlider extends View {
             (valuePaint.ascent() + valuePaint.descent()) / 2f;
         float valueX = getWidth() - inset;
 
-        titlePaint.setColor(NativeTheme.foreground(getContext()));
+        titlePaint.setColor(accentColor);
         valuePaint.setColor(NativeTheme.secondary(getContext()));
         canvas.drawText(title, inset, titleBaseline, titlePaint);
         canvas.drawText(valueText, valueX, valueBaseline, valuePaint);
