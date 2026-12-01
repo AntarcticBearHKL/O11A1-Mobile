@@ -160,10 +160,8 @@ final class ImageLoader {
       let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil)
         as NSDictionary?
       let gif = properties?[kCGImagePropertyGIFDictionary] as? NSDictionary
-      let png = properties?[kCGImagePropertyAPNGDictionary] as? NSDictionary
       let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? NSNumber)?.doubleValue
         ?? (gif?[kCGImagePropertyGIFDelayTime] as? NSNumber)?.doubleValue
-        ?? (png?[kCGImagePropertyAPNGDelayTime] as? NSNumber)?.doubleValue
         ?? 0.1
       duration += min(0.5, max(0.02, delay))
     }
