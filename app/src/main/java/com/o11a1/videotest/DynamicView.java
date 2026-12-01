@@ -3,7 +3,6 @@ package com.o11a1.videotest;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
@@ -71,7 +70,8 @@ final class DynamicView extends FrameLayout {
     private long lastToolbarChange = 0;
 
     DynamicView(Context context, BiliExtras extras, OnVideo onVideo,
-                OnComments onComments, Runnable onLogin) {
+                OnComments onComments, DynamicPostRow.OnProfile onProfile,
+                Runnable onLogin) {
         super(context);
         this.extras = extras;
         this.onVideo = onVideo;
@@ -83,7 +83,7 @@ final class DynamicView extends FrameLayout {
         list.setLayoutManager(new LinearLayoutManager(context));
         list.setClipToPadding(false);
         list.setBackgroundColor(Color.TRANSPARENT);
-        adapter = new DynamicPostAdapter(this::openPost);
+        adapter = new DynamicPostAdapter(this::openPost, onProfile);
         list.setAdapter(adapter);
         list.setPadding(0, statusBar(context) + dp(12), 0,
             dp(112) + navigationBar(context));
@@ -98,22 +98,6 @@ final class DynamicView extends FrameLayout {
         });
         addView(list, new LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        // Soft gradient blur behind the status bar, same material as the feed.
-        FrostedBackdropView topBlur = new FrostedBackdropView(context);
-        LayoutParams blurParams = new LayoutParams(
-            LayoutParams.MATCH_PARENT, statusBar(context) + dp(18));
-        addView(topBlur, blurParams);
-        topBlur.setSource(list);
-        View fade = new View(context);
-        GradientDrawable fadeDrawable = new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0x00FFFFFF & NativeTheme.background(context),
-                NativeTheme.background(context)});
-        fade.setBackground(fadeDrawable);
-        fade.setClickable(false);
-        addView(fade, new LayoutParams(
-            LayoutParams.MATCH_PARENT, statusBar(context) + dp(18)));
 
         loadingView = buildLoading(context);
         addView(loadingView, centeredParams());

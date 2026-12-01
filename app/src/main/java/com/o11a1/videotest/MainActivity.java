@@ -192,7 +192,8 @@ public final class MainActivity extends Activity
                 if (dynamic == null) {
                     dynamic = new DynamicView(this, extras,
                         (item, source) -> openPlayer(item, source),
-                        this::openDynamicComments, this::showLogin);
+                        this::openDynamicComments, this::openProfile,
+                        this::showLogin);
                 }
                 currentView = dynamic;
                 entryId = "dynamic";

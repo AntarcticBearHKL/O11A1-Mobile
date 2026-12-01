@@ -346,6 +346,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         list.onOpenComments = { [weak self] item in
           self?.presentDynamicComments(item)
         }
+        list.onProfile = { [weak self] mid in
+          self?.openProfile(mid)
+        }
         list.onToolbar = { [weak self] hidden in
           self?.setTopChromeHidden(hidden, animated: true)
         }

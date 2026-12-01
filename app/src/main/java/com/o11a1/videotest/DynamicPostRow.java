@@ -26,6 +26,10 @@ final class DynamicPostRow extends FrameLayout {
         void open(DynamicItem item, View source);
     }
 
+    interface OnProfile {
+        void open(long mid);
+    }
+
     private final ImageView avatar;
     private final TextView author;
     private final TextView time;
@@ -40,11 +44,13 @@ final class DynamicPostRow extends FrameLayout {
     private final TextView commentCount;
     private final View separator;
     private final OnOpen onOpen;
+    private final OnProfile onProfile;
     private DynamicItem item;
 
-    DynamicPostRow(Context context, OnOpen onOpen) {
+    DynamicPostRow(Context context, OnOpen onOpen, OnProfile onProfile) {
         super(context);
         this.onOpen = onOpen;
+        this.onProfile = onProfile;
         setBackgroundColor(Color.TRANSPARENT);
         setClickable(true);
 
@@ -78,6 +84,11 @@ final class DynamicPostRow extends FrameLayout {
         avatar.setClipToOutline(true);
         avatar.setBackground(NativeTheme.rounded(
             NativeTheme.tertiary(context), dp(21)));
+        avatar.setOnClickListener(v -> {
+            if (item != null && item.mid > 0 && onProfile != null) {
+                onProfile.open(item.mid);
+            }
+        });
         header.addView(avatar, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
         author = new TextView(context);

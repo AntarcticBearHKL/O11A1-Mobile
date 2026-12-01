@@ -7,10 +7,10 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   UITableViewDelegate {
   var onOpenVideo: ((VideoItem) -> Void)?
   var onOpenComments: ((DynamicItem) -> Void)?
+  var onProfile: ((Int64) -> Void)?
   var onLogin: (() -> Void)?
   var onToolbar: ((Bool) -> Void)?
 
-  private let topFade = TopBlurView()
   private let table = UITableView(frame: .zero, style: .plain)
   private let refreshControl = UIRefreshControl()
 
@@ -46,7 +46,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     view.backgroundColor = NativeTheme.background
 
     buildList()
-    buildTopFade()
     buildLoading()
     buildState()
     buildFooter()
@@ -62,7 +61,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     updateInsets()
-    topFade.updateHeight(safeAreaTop: view.safeAreaInsets.top)
     if table.tableFooterView === footer {
       footer.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 44)
     }
@@ -104,18 +102,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
       table.topAnchor.constraint(equalTo: view.topAnchor),
       table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
-  }
-
-  private func buildTopFade() {
-    topFade.isUserInteractionEnabled = false
-    view.addSubview(topFade)
-    topFade.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      topFade.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      topFade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      topFade.topAnchor.constraint(equalTo: view.topAnchor),
-    ])
-    topFade.updateHeight(safeAreaTop: view.safeAreaInsets.top)
   }
 
   private func buildLoading() {
@@ -359,6 +345,9 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     cell.onVideo = { [weak self] video in
       self?.onOpenVideo?(video)
     }
+    cell.onProfile = { [weak self] mid in
+      self?.onProfile?(mid)
+    }
     cell.onOpen = { [weak self] in
       guard let self = self else { return }
       if let video = item.video {
@@ -402,6 +391,7 @@ final class DynamicPostCell: UITableViewCell {
   static let reuseID = "DynamicPostCell"
 
   var onVideo: ((VideoItem) -> Void)?
+  var onProfile: ((Int64) -> Void)?
   var onOpen: (() -> Void)?
 
   private let avatar = UIImageView()
@@ -420,6 +410,7 @@ final class DynamicPostCell: UITableViewCell {
   private let commentLabel = UILabel()
   private let separator = UIView()
   private var video: VideoItem?
+  private var profileMid: Int64 = 0
 
   override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
     super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -434,6 +425,9 @@ final class DynamicPostCell: UITableViewCell {
     avatar.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.14)
     avatar.widthAnchor.constraint(equalToConstant: 42).isActive = true
     avatar.heightAnchor.constraint(equalToConstant: 42).isActive = true
+    avatar.isUserInteractionEnabled = true
+    avatar.addGestureRecognizer(
+      UITapGestureRecognizer(target: self, action: #selector(avatarTapped)))
 
     author.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
     author.textColor = NativeTheme.foreground
@@ -634,6 +628,8 @@ final class DynamicPostCell: UITableViewCell {
     video = nil
     onVideo = nil
     onOpen = nil
+    onProfile = nil
+    profileMid = 0
     avatar.image = nil
     videoCover.image = nil
     mediaScroll.contentOffset = CGPoint(x: -6, y: 0)
@@ -641,6 +637,7 @@ final class DynamicPostCell: UITableViewCell {
   }
 
   func configure(_ item: DynamicItem, showsTopSeparator: Bool) {
+    profileMid = item.mid
     author.text = item.author
     time.text = NativeTheme.freshness(item.time)
     time.textColor = NativeTheme.freshnessColor(item.time)
@@ -720,6 +717,11 @@ final class DynamicPostCell: UITableViewCell {
     onOpen?()
   }
 
+  @objc private func avatarTapped() {
+    guard profileMid > 0 else { return }
+    onProfile?(profileMid)
+  }
+
   @objc private func videoTapped() {
     guard let video = video else { return }
     onVideo?(video)
@@ -728,6 +730,7 @@ final class DynamicPostCell: UITableViewCell {
   override func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                   shouldReceive touch: UITouch) -> Bool {
     if touch.view?.isDescendant(of: videoCard) == true { return false }
+    if touch.view?.isDescendant(of: avatar) == true { return false }
     var view = touch.view
     while let current = view {
       if current is UIControl { return false }
