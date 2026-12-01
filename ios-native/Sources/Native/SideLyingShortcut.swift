@@ -7,7 +7,7 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
   private weak var host: UIWindow?
   private var gate: UILongPressGestureRecognizer?
   private var holdWork: DispatchWorkItem?
-  private var holdStart: CGPoint = .zero
+  private var holdStarts: [CGPoint] = []
   private var suppressToken = 0
   private(set) var suppressSingleTap = false
   private let holdDuration: TimeInterval = 0.55
@@ -42,24 +42,20 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
       holdWork?.cancel()
       suppressToken += 1
       suppressSingleTap = true
-      holdStart = gesture.location(in: gesture.view)
+      holdStarts = (0..<gesture.numberOfTouches).map {
+        gesture.location(ofTouch: $0, in: gesture.view)
+      }
       let work = DispatchWorkItem { [weak self, weak gesture] in
         guard let self = self, let gesture = gesture else { return }
         guard gesture.state == .began || gesture.state == .changed else { return }
-        let point = gesture.location(in: gesture.view)
-        let dx = point.x - self.holdStart.x
-        let dy = point.y - self.holdStart.y
-        guard hypot(dx, dy) <= self.holdSlop else { return }
+        guard !self.holdMoved(gesture) else { return }
         self.holdWork = nil
         self.toggle()
       }
       holdWork = work
       DispatchQueue.main.asyncAfter(deadline: .now() + holdDuration, execute: work)
     case .changed:
-      let point = gesture.location(in: gesture.view)
-      let dx = point.x - holdStart.x
-      let dy = point.y - holdStart.y
-      if hypot(dx, dy) > holdSlop {
+      if holdMoved(gesture) {
         cancelHold()
       }
     case .ended, .cancelled, .failed:
@@ -68,6 +64,19 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
     default:
       break
     }
+  }
+
+  private func holdMoved(_ gesture: UILongPressGestureRecognizer) -> Bool {
+    let count = gesture.numberOfTouches
+    guard count > 0, count == holdStarts.count else { return true }
+    for index in 0..<count {
+      let point = gesture.location(ofTouch: index, in: gesture.view)
+      let start = holdStarts[index]
+      let dx = point.x - start.x
+      let dy = point.y - start.y
+      if hypot(dx, dy) > holdSlop { return true }
+    }
+    return false
   }
 
   private func cancelHold() {
