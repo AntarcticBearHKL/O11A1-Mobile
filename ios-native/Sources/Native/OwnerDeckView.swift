@@ -206,11 +206,6 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     return Array(stack.dropFirst()) + [first]
   }
 
-  private var previousOrder: [Int] {
-    guard stack.count > 1, let last = stack.last else { return stack }
-    return [last] + Array(stack.dropLast())
-  }
-
   private struct RestPose {
     let x: CGFloat
     let y: CGFloat
@@ -272,9 +267,8 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     }
   }
 
-  /// Drag left to send the top card off to the left and loop it to the
-  /// bottom. Drag right to pull the previous card from the bottom back to the
-  /// front. Both directions move every card one slot and settle quickly.
+  /// Both directions send the first card out in the swipe direction and loop
+  /// it to the last slot. The cards underneath rise one position.
   private func applyDragTransforms() {
     let count = cards.count
     guard count > 1, !stack.isEmpty else { return }
@@ -282,7 +276,6 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
     let distance = max(90, width * 0.30)
     let p = max(0, min(1, abs(swipeProgress)))
     let eased = p * p * (3 - 2 * p)
-    let reverse = swipeProgress > 0
     let top = stack[0]
     for (index, card) in cards.enumerated() {
       guard let position = stack.firstIndex(of: index) else { continue }
@@ -291,33 +284,13 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
       let rotation: CGFloat
       let scale: CGFloat
       let z: CGFloat
-      if !reverse && index == top {
+      if index == top {
         let pose = restPose(position: 0, cardIndex: index)
         x = swipeProgress * distance
         y = pose.y - eased * 4
         rotation = pose.rotation + swipeProgress * 0.055
         scale = 1 + eased * 0.012
         z = 300
-      } else if reverse {
-        // Drag right to pull the previous card from the bottom of the
-        // stack back to the front. Every card shifts one slot down, with
-        // the bottom card growing over the current top card.
-        let target = (position + 1) % count
-        let from = restPose(position: position, cardIndex: index)
-        let to = restPose(position: target, cardIndex: index)
-        x = from.x + (to.x - from.x) * eased
-          + (position == 0 ? swipeProgress * distance * 0.55 : 0)
-          + (position == count - 1 ? swipeProgress * distance * 0.22 : 0)
-        y = from.y + (to.y - from.y) * eased
-        rotation = from.rotation + (to.rotation - from.rotation) * eased
-        scale = from.scale + (to.scale - from.scale) * eased
-        if position == 0 {
-          z = 340 - eased * 80
-        } else if position == count - 1 {
-          z = 300 + eased * 120
-        } else {
-          z = CGFloat(120 - target)
-        }
       } else {
         let from = restPose(position: position, cardIndex: index)
         let to = restPose(position: max(0, position - 1), cardIndex: index)
@@ -369,10 +342,6 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
 
   private func commitSwipe(direction: CGFloat) {
     guard cards.count > 1, let departing = stack.first else { return }
-    if direction > 0 {
-      commitReverseSwipe()
-      return
-    }
     isSettling = true
     let updated = rotatedOrder
     let width = max(1, bounds.width)
@@ -416,30 +385,6 @@ final class OwnerDeckView: UIView, UIGestureRecognizerDelegate {
           card.layer.zPosition = CGFloat(100 - min(2, bottom))
         }
       }
-    }
-  }
-
-  private func commitReverseSwipe() {
-    let updated = previousOrder
-    guard cards.count > 1, updated != stack else { return }
-    isSettling = true
-    returningCardIndex = nil
-    UIView.animate(withDuration: 0.20, delay: 0,
-                   options: [.curveEaseOut]) {
-      for (index, card) in self.cards.enumerated() {
-        guard let position = updated.firstIndex(of: index) else { continue }
-        card.transform = self.restTransform(cardIndex: index, position: position)
-        card.layer.zPosition = CGFloat(100 - min(2, position))
-        card.isUserInteractionEnabled = false
-      }
-    } completion: { _ in
-      guard self.isSettling else { return }
-      self.stack = updated
-      self.currentIndex = updated.first ?? 0
-      self.swipeProgress = 0
-      self.isSettling = false
-      self.applyTransforms()
-      UISelectionFeedbackGenerator().selectionChanged()
     }
   }
 
