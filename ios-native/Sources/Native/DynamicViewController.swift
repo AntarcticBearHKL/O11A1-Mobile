@@ -378,7 +378,7 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
   }
 }
 
-final class DynamicPostView: UIView {
+final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
   var onVideo: ((VideoItem) -> Void)?
   var onProfile: ((Int64) -> Void)?
   var onArticle: ((Int64, String) -> Void)?
@@ -811,8 +811,8 @@ final class DynamicPostView: UIView {
     onVideo?(video)
   }
 
-  override func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                                  shouldReceive touch: UITouch) -> Bool {
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                         shouldReceive touch: UITouch) -> Bool {
     if touch.view?.isDescendant(of: videoCard) == true { return false }
     if touch.view?.isDescendant(of: articleCard) == true { return false }
     if touch.view?.isDescendant(of: avatar) == true { return false }
