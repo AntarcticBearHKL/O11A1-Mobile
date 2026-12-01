@@ -8,7 +8,7 @@ final class DynamicSharedView: UIView {
 
   private let avatar = UIImageView()
   private let author = UILabel()
-  private let tag = UILabel()
+  private let forwardTag = UILabel()
   private let text = UILabel()
   private let mediaScroll = UIScrollView()
   private let mediaStack = UIStackView()
@@ -53,12 +53,12 @@ final class DynamicSharedView: UIView {
     spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
     spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-    tag.text = "原动态"
-    tag.font = UIFont.systemFont(ofSize: 10.5, weight: .semibold)
-    tag.textColor = NativeTheme.tertiary
-    tag.setContentHuggingPriority(.required, for: .horizontal)
+    forwardTag.text = "原动态"
+    forwardTag.font = UIFont.systemFont(ofSize: 10.5, weight: .semibold)
+    forwardTag.textColor = NativeTheme.tertiary
+    forwardTag.setContentHuggingPriority(.required, for: .horizontal)
 
-    let header = UIStackView(arrangedSubviews: [avatar, author, spacer, tag])
+    let header = UIStackView(arrangedSubviews: [avatar, author, spacer, forwardTag])
     header.axis = .horizontal
     header.alignment = .center
     header.spacing = 8

@@ -288,7 +288,12 @@ final class DynamicPostRow extends FrameLayout {
             (video, source) -> {
                 if (onVideo != null) onVideo.open(video, source);
             },
-            onArticle, onLink);
+            (cvid, title) -> {
+                if (onArticle != null) onArticle.open(cvid, title);
+            },
+            (url, title) -> {
+                if (onLink != null) onLink.open(url, title);
+            });
         sharedCard.setVisibility(GONE);
         LinearLayout.LayoutParams sharedParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
