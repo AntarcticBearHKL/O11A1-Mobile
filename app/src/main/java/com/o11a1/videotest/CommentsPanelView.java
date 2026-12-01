@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -89,29 +90,45 @@ final class CommentsPanelView extends FrameLayout {
         setBackgroundColor(NativeTheme.surface(context));
         setClickable(true);
 
+        FrameLayout headerBar = new FrameLayout(context);
+        headerBar.setBackgroundColor(NativeTheme.isDark(context)
+            ? 0x94000000 : 0x57FFFFFF);
+        LayoutParams headerParams = new LayoutParams(
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
+        headerParams.gravity = Gravity.TOP;
+        addView(headerBar, headerParams);
+        View headerLine = new View(context);
+        headerLine.setBackgroundColor(NativeTheme.hairline(context));
+        LayoutParams headerLineParams = new LayoutParams(
+            LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
+        headerLineParams.gravity = Gravity.BOTTOM;
+        headerLineParams.leftMargin = NativeTheme.dp(context, 18);
+        headerLineParams.rightMargin = NativeTheme.dp(context, 18);
+        headerBar.addView(headerLine, headerLineParams);
+
         TextView heading = new TextView(context);
         heading.setText("评论");
         heading.setTextColor(NativeTheme.foreground(context));
-        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         heading.setTypeface(NativeTheme.titleTypeface());
         LayoutParams headingParams = new LayoutParams(LayoutParams.WRAP_CONTENT,
             NativeTheme.dp(context, 36));
-        headingParams.leftMargin = NativeTheme.dp(context, 20);
+        headingParams.leftMargin = NativeTheme.dp(context, 18);
         headingParams.topMargin = NativeTheme.dp(context, 10);
         heading.setGravity(Gravity.CENTER_VERTICAL);
         addView(heading, headingParams);
 
+        // The embedded comments dock matches iOS: no glass plate and no black
+        // selected pill, only two compact text choices with a bold active one.
         sortDock = new LinearLayout(context);
         sortDock.setOrientation(LinearLayout.HORIZONTAL);
         sortDock.setGravity(Gravity.CENTER);
         sortDock.setPadding(NativeTheme.dp(context, 5), 0,
             NativeTheme.dp(context, 5), 0);
-        GradientDrawable dockBg = NativeTheme.glassPanel(context,
-            NativeTheme.dp(context, 18));
-        sortDock.setBackground(dockBg);
-        sortDock.setElevation(NativeTheme.dp(context, 4));
+        sortDock.setBackground(null);
+        sortDock.setElevation(0);
         LayoutParams dockParams = new LayoutParams(
-            NativeTheme.dp(context, 124), NativeTheme.dp(context, 36));
+            NativeTheme.dp(context, 105), NativeTheme.dp(context, 36));
         dockParams.gravity = Gravity.TOP | Gravity.END;
         dockParams.topMargin = NativeTheme.dp(context, 10);
         dockParams.rightMargin = NativeTheme.dp(context, 14);
@@ -121,14 +138,17 @@ final class CommentsPanelView extends FrameLayout {
         hot = new TextView(context);
         for (TextView button : new TextView[]{latest, hot}) {
             button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            button.setTypeface(NativeTheme.titleTypeface());
             button.setGravity(Gravity.CENTER);
             button.setClickable(true);
-            sortDock.addView(button, new LinearLayout.LayoutParams(0,
-                NativeTheme.dp(context, 30), 1f));
+            sortDock.addView(button, new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 46), NativeTheme.dp(context, 30)));
         }
         latest.setText("最新");
         hot.setText("热门");
+        LinearLayout.LayoutParams latestParams =
+            (LinearLayout.LayoutParams) latest.getLayoutParams();
+        latestParams.rightMargin = NativeTheme.dp(context, 3);
+        latest.setLayoutParams(latestParams);
         latest.setOnClickListener(v -> switchSort(0));
         hot.setOnClickListener(v -> switchSort(1));
 
@@ -162,6 +182,18 @@ final class CommentsPanelView extends FrameLayout {
             }
         });
         addView(list, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        FrostedBackdropView headerBlur = new FrostedBackdropView(context);
+        headerBlur.setSource(list);
+        LayoutParams headerBlurParams = new LayoutParams(
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
+        headerBlurParams.gravity = Gravity.TOP;
+        addView(headerBlur, headerBlurParams);
+        // The table fills the page and would otherwise sit above the header
+        // and swallow taps on the sort switch.
+        headerBar.bringToFront();
+        sortDock.bringToFront();
+        heading.bringToFront();
+        status.bringToFront();
         updateSort();
         load(true);
     }
@@ -181,10 +213,11 @@ final class CommentsPanelView extends FrameLayout {
         for (int i = 0; i < 2; i++) {
             TextView button = i == 0 ? latest : hot;
             boolean on = (i == 0 && sort == 0) || (i == 1 && sort == 1);
-            button.setTextColor(on ? NativeTheme.background(context)
+            button.setTextColor(on ? NativeTheme.foreground(context)
                 : NativeTheme.secondary(context));
-            button.setBackground(on ? NativeTheme.rounded(
-                NativeTheme.foreground(context), NativeTheme.dp(context, 14)) : null);
+            button.setTypeface(Typeface.create(Typeface.SANS_SERIF,
+                on ? Typeface.BOLD : Typeface.NORMAL));
+            button.setBackground(null);
         }
     }
 

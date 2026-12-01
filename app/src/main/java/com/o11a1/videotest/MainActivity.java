@@ -47,6 +47,7 @@ public final class MainActivity extends Activity
     private String fourthTitle = "设置";
     private int fourthIcon = android.R.drawable.ic_menu_manage;
     private View fourthView;
+    private String currentEntryId = "recommend";
     private MultiFingerDoubleTap sideLyingGesture;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -62,6 +63,13 @@ public final class MainActivity extends Activity
         extras = new BiliExtras(cookies, api);
         WatchStore.init(this);
 
+        buildShell();
+        currentEntryId = "recommend";
+        showTab(0);
+        showHomeLoading();
+    }
+
+    private void buildShell() {
         root = new FrameLayout(this);
         root.setBackgroundColor(NativeTheme.background(this));
         setContentView(root);
@@ -74,10 +82,9 @@ public final class MainActivity extends Activity
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         tabBar = new GlassTabBarView(this);
-        tabBar.setOnSelect(index -> showTab(index));
-        tabBar.setOnExpand(this::openSidebar);
+        tabBar.setOnSelect(this::selectEntry);
         FrameLayout.LayoutParams tabParams = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, NativeTheme.dp(this, 82));
+            ViewGroup.LayoutParams.MATCH_PARENT, NativeTheme.dp(this, 76));
         tabParams.gravity = Gravity.BOTTOM;
         tabParams.leftMargin = NativeTheme.dp(this, 12);
         tabParams.rightMargin = NativeTheme.dp(this, 12);
@@ -116,9 +123,6 @@ public final class MainActivity extends Activity
         // left navigation drawer; keep these views invisible for compatibility.
         settingsButton.setVisibility(View.GONE);
         myButton.setVisibility(View.GONE);
-
-        showTab(0);
-        showHomeLoading();
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
@@ -173,13 +177,12 @@ public final class MainActivity extends Activity
 
     private void showTab(int index) {
         if (currentView != null) content.removeView(currentView);
-        if (index >= 0 && index <= 2) {
-            tabBar.setFourth("设置", android.R.drawable.ic_menu_manage, "settings");
-        }
+        String entryId;
         switch (index) {
             case 0:
                 if (feed == null) feed = new FeedView(this, api, extras, cookies, this);
                 currentView = feed;
+                entryId = "recommend";
                 break;
             case 1:
                 if (dynamic == null) {
@@ -187,19 +190,64 @@ public final class MainActivity extends Activity
                         (item, source) -> openPlayer(item, source), this::showLogin);
                 }
                 currentView = dynamic;
+                entryId = "dynamic";
                 break;
             case 2:
                 if (fish == null) fish = new FishView(this, extras);
                 currentView = fish;
+                entryId = "fish";
                 break;
             default:
                 currentView = fourthView();
+                entryId = fourthId;
                 break;
         }
         content.addView(currentView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        tabBar.select(index, false);
+        currentEntryId = entryId;
+        tabBar.selectId(entryId, false);
         root.bringChildToFront(tabBar);
+        if (myView != null) root.bringChildToFront(myView);
+        if (moduleView != null) root.bringChildToFront(moduleView);
+        if (overlay != null) root.bringChildToFront(overlay);
+    }
+
+    private void selectEntry(String id) {
+        switch (id) {
+            case "recommend":
+                showTab(0);
+                break;
+            case "dynamic":
+                showTab(1);
+                break;
+            case "fish":
+                showTab(2);
+                break;
+            case "favorites":
+                openHomeModuleView(ModuleView.Type.FAVORITES, "收藏",
+                    R.drawable.ic_nav_favorite);
+                break;
+            case "live":
+                openHomeModuleView(ModuleView.Type.LIVE, "直播", R.drawable.ic_nav_live);
+                break;
+            case "bangumi":
+                openHomeModuleView(ModuleView.Type.BANGUMI, "番剧",
+                    R.drawable.ic_nav_bangumi);
+                break;
+            case "messages":
+                openHomeModuleView(ModuleView.Type.MESSAGES, "消息",
+                    R.drawable.ic_nav_messages);
+                break;
+            case "history":
+                openHomeModuleView(ModuleView.Type.HISTORY, "历史",
+                    R.drawable.ic_nav_history);
+                break;
+            case "settings":
+                showSettings();
+                break;
+            default:
+                break;
+        }
     }
 
     private View fourthView() {
@@ -402,7 +450,7 @@ public final class MainActivity extends Activity
 
     @Override public void openFish() {
         closeMyView();
-        showTab(3);
+        showTab(2);
     }
 
     @Override public void openSettings() {
@@ -525,7 +573,70 @@ public final class MainActivity extends Activity
     }
 
     @Override public void settingsThemeChanged() {
-        recreate();
+        applyThemeInPlace();
+    }
+
+    /**
+     * Rebuilds the root chrome without restarting the activity. iOS resolves
+     * colours through UITraitCollection, so a theme switch is instant there.
+     * Android's views cache colours at construction time, so the cheapest
+     * faithful equivalent is to rebuild the visible shell in place and skip
+     * the splash/login gate entirely.
+     */
+    private void applyThemeInPlace() {
+        String entry = currentEntryId;
+        NativeTheme.applySystemBars(this);
+        getWindow().setBackgroundDrawable(
+            new android.graphics.drawable.ColorDrawable(NativeTheme.background(this)));
+
+        if (profileDialog != null) {
+            profileDialog.dismiss();
+            profileDialog = null;
+        }
+        if (homeLoadingView != null) {
+            if (root != null) root.removeView(homeLoadingView);
+            homeLoadingView.destroy();
+            homeLoadingView = null;
+        }
+        if (overlay != null) {
+            overlay.destroy();
+            overlay = null;
+        }
+        if (myView != null) {
+            myView.destroy();
+            myView = null;
+        }
+        if (moduleView != null) {
+            moduleView.destroy();
+            moduleView = null;
+        }
+        if (fourthView instanceof ModuleView) {
+            ((ModuleView) fourthView).destroy();
+        }
+        if (feed != null) {
+            feed.destroy();
+            feed = null;
+        }
+        if (dynamic != null) {
+            dynamic.destroy();
+            dynamic = null;
+        }
+        if (fish != null) {
+            fish.destroy();
+            fish = null;
+        }
+        fourthView = null;
+        currentView = null;
+        sidebarView = null;
+        fourthId = "settings";
+        fourthTitle = "设置";
+        fourthIcon = android.R.drawable.ic_menu_manage;
+
+        if (root != null) root.removeAllViews();
+        buildShell();
+        currentEntryId = entry;
+        tabBar.setHidden(false, false);
+        selectEntry(entry);
     }
 
     private static String speedLabel(float value) {
@@ -585,7 +696,7 @@ public final class MainActivity extends Activity
             .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                 NativeTheme.setThemeMode(this, values[which]);
                 dialog.dismiss();
-                recreate();
+                applyThemeInPlace();
             })
             .show();
     }
@@ -698,6 +809,7 @@ public final class MainActivity extends Activity
             profileDialog = null;
         }
         if (feed != null) feed.destroy();
+        if (dynamic != null) dynamic.destroy();
         if (fish != null) fish.destroy();
         if (myView != null) {
             myView.destroy();

@@ -124,6 +124,8 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private boolean progressSaved = false;
     private boolean lastPlaybackPlaying = false;
     private boolean singleTapPending = false;
+    private boolean edgeClosing = false;
+    private float edgeStartX = 0;
     private long lastTapAt = 0;
     private final float[] speeds = {1f, 1.25f, 1.5f, 2f};
     private int speedIndex = 0;
@@ -228,6 +230,33 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         titleParams.leftMargin = NativeTheme.dp(context, 4);
         topBar.addView(titleView, titleParams);
+
+        dmSend = new TextView(context);
+        dmSend.setText("＋弹");
+        dmSend.setTextColor(0xCCFFFFFF);
+        dmSend.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        dmSend.setTypeface(NativeTheme.numberTypeface());
+        dmSend.setGravity(Gravity.CENTER);
+        dmSend.setOnClickListener(v -> showDanmakuInput());
+        topBar.addView(dmSend, new LinearLayout.LayoutParams(
+            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30)));
+
+        dmToggle = new TextView(context);
+        dmToggle.setText("弹");
+        dmToggle.setTextColor(0xCCFFFFFF);
+        dmToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        dmToggle.setTypeface(NativeTheme.numberTypeface());
+        dmToggle.setGravity(Gravity.CENTER);
+        dmToggle.setOnClickListener(v -> {
+            danmakuOn = !danmakuOn;
+            danmaku.setDanmakuEnabled(danmakuOn);
+            dmToggle.setTextColor(danmakuOn ? 0xFFFFFFFF : 0x66FFFFFF);
+            if (detailView != null) detailView.setPlaybackState(qualityQn, danmakuOn, loopOn);
+        });
+        LinearLayout.LayoutParams dmToggleParams = new LinearLayout.LayoutParams(
+            NativeTheme.dp(context, 28), NativeTheme.dp(context, 30));
+        dmToggleParams.leftMargin = NativeTheme.dp(context, 2);
+        topBar.addView(dmToggle, dmToggleParams);
 
         followButton = new TextView(context);
         followButton.setText("关注");
@@ -334,7 +363,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         tabDock.setPadding(NativeTheme.dp(context, 5), 0,
             NativeTheme.dp(context, 5), 0);
         tabDock.setBackground(NativeTheme.glassPanel(context, NativeTheme.dp(context, 18)));
-        tabDock.setElevation(NativeTheme.dp(context, 8));
+        tabDock.setElevation(NativeTheme.dp(context, 10));
         int dockWidth = Math.min(NativeTheme.dp(context, 304),
             context.getResources().getDisplayMetrics().widthPixels - NativeTheme.dp(context, 24));
         FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
@@ -346,6 +375,9 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         String[] tabTitles = {"详情", "评论", "推荐"};
         int[] tabIcons = {R.drawable.ic_tab_detail, R.drawable.ic_comment_bubble,
             R.drawable.ic_tab_recommend};
+        int gap = NativeTheme.dp(context, 3);
+        int buttonWidth = (dockWidth - NativeTheme.dp(context, 10)
+            - gap * 2) / 3;
         for (int i = 0; i < 3; i++) {
             final int index = i;
             TextView button = new TextView(context);
@@ -354,14 +386,18 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             button.setTypeface(NativeTheme.titleTypeface());
             button.setGravity(Gravity.CENTER);
             button.setSingleLine(true);
-            button.setCompoundDrawablesRelativeWithIntrinsicBounds(tabIcons[i], 0, 0, 0);
-            button.setCompoundDrawablePadding(NativeTheme.dp(context, 4));
+            android.graphics.drawable.Drawable tabIcon =
+                getResources().getDrawable(tabIcons[i]).mutate();
+            int iconSide = NativeTheme.dp(context, 14);
+            tabIcon.setBounds(0, 0, iconSide, iconSide);
+            button.setCompoundDrawablesRelative(tabIcon, null, null, null);
+            button.setCompoundDrawablePadding(NativeTheme.dp(context, 5));
             button.setClickable(true);
             button.setOnClickListener(v -> selectTab(index));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, NativeTheme.dp(context, 52), 1f);
-            params.leftMargin = NativeTheme.dp(context, 2);
-            params.rightMargin = NativeTheme.dp(context, 2);
+                buttonWidth, NativeTheme.dp(context, 52));
+            if (i > 0) params.leftMargin = gap;
+            params.gravity = Gravity.CENTER_VERTICAL;
             tabDock.addView(button, params);
             tabButtons[i] = button;
         }
@@ -378,7 +414,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         bottomPanel.setElevation(NativeTheme.dp(context, 10));
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
             Math.round(context.getResources().getDisplayMetrics().widthPixels * 0.9f),
-            NativeTheme.dp(context, 118));
+            NativeTheme.dp(context, 136));
         panelParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         addView(bottomPanel, panelParams);
 
@@ -411,13 +447,15 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
 
         grid = new GridProgressView(context);
         LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        gridParams.topMargin = NativeTheme.dp(context, 3);
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 18));
+        gridParams.topMargin = NativeTheme.dp(context, 6);
         bottomPanel.addView(grid, gridParams);
+        grid.setOnScrub(this::onWheelScrub);
 
         wheel = new ProgressWheelView(context);
         LinearLayout.LayoutParams wheelParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 44));
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 48));
+        wheelParams.topMargin = NativeTheme.dp(context, 2);
         bottomPanel.addView(wheel, wheelParams);
         wheel.setOnScrub(this::onWheelScrub);
 
@@ -432,48 +470,33 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             selectTab(TAB_COMMENTS);
             hideControls();
         });
-        actions.addView(commentsButton, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30)));
+        LinearLayout.LayoutParams commentsParams = new LinearLayout.LayoutParams(
+            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30));
+        commentsParams.leftMargin = NativeTheme.dp(context, 6);
+        actions.addView(commentsButton, commentsParams);
 
+        LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
+            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30));
+        likeParams.leftMargin = NativeTheme.dp(context, 18);
         ImageButton likeButton = iconButton(R.drawable.ic_heart);
         likeButton.setOnClickListener(v -> pool.execute(() -> extras.like(item.aid, true)));
-        actions.addView(likeButton, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30)));
+        actions.addView(likeButton, likeParams);
 
+        LinearLayout.LayoutParams coinParams = new LinearLayout.LayoutParams(
+            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30));
+        coinParams.leftMargin = NativeTheme.dp(context, 18);
         ImageButton coinButton = iconButton(R.drawable.ic_coin);
         coinButton.setOnClickListener(v -> pool.execute(
             () -> extras.coin(item.aid, 1, true)));
-        actions.addView(coinButton, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30)));
+        actions.addView(coinButton, coinParams);
 
+        LinearLayout.LayoutParams favParams = new LinearLayout.LayoutParams(
+            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30));
+        favParams.leftMargin = NativeTheme.dp(context, 18);
         ImageButton favButton = iconButton(R.drawable.ic_star);
         favButton.setOnClickListener(v -> pool.execute(
             () -> extras.favorite(item.aid, true)));
-        actions.addView(favButton, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30)));
-
-        dmToggle = new TextView(context);
-        dmToggle.setText("弹");
-        dmToggle.setTextColor(0xCCFFFFFF);
-        dmToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        dmToggle.setGravity(Gravity.CENTER);
-        dmToggle.setOnClickListener(v -> {
-            danmakuOn = !danmakuOn;
-            danmaku.setDanmakuEnabled(danmakuOn);
-            dmToggle.setTextColor(danmakuOn ? 0xFFFFFFFF : 0x66FFFFFF);
-            if (detailView != null) detailView.setPlaybackState(qualityQn, danmakuOn, loopOn);
-        });
-        actions.addView(dmToggle, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 32), NativeTheme.dp(context, 30)));
-
-        dmSend = new TextView(context);
-        dmSend.setText("＋弹");
-        dmSend.setTextColor(0xCCFFFFFF);
-        dmSend.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        dmSend.setGravity(Gravity.CENTER);
-        dmSend.setOnClickListener(v -> showDanmakuInput());
-        actions.addView(dmSend, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 38), NativeTheme.dp(context, 30)));
+        actions.addView(favButton, favParams);
 
         View spacer = new View(context);
         actions.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -501,19 +524,21 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         seekBubble = new TextView(context);
-        seekBubble.setTextColor(NativeTheme.foreground(context));
-        seekBubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        seekBubble.setTextColor(Color.WHITE);
+        seekBubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
         seekBubble.setTypeface(NativeTheme.numberTypeface());
         seekBubble.setGravity(Gravity.CENTER);
         seekBubble.setMinWidth(NativeTheme.dp(context, 80));
-        seekBubble.setPadding(NativeTheme.dp(context, 8), 0,
-            NativeTheme.dp(context, 8), 0);
-        seekBubble.setBackground(NativeTheme.glassPanel(context,
-            NativeTheme.dp(context, 5)));
+        seekBubble.setPadding(NativeTheme.dp(context, 6), 0,
+            NativeTheme.dp(context, 6), 0);
+        GradientDrawable bubbleBg = NativeTheme.rounded(0x99000000,
+            NativeTheme.dp(context, 5));
+        bubbleBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), 0x24FFFFFF);
+        seekBubble.setBackground(bubbleBg);
         seekBubble.setElevation(NativeTheme.dp(context, 8));
         seekBubble.setVisibility(View.GONE);
         FrameLayout.LayoutParams bubbleParams = new FrameLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, NativeTheme.dp(context, 22));
+            NativeTheme.dp(context, 80), NativeTheme.dp(context, 21));
         bubbleParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         addView(seekBubble, bubbleParams);
 
@@ -634,7 +659,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         contentParams.topMargin = statusInset + videoHeight;
         contentParams.height = Math.max(0, getHeight() - statusInset - videoHeight);
         contentHost.setLayoutParams(contentParams);
-        int panelHeight = NativeTheme.dp(getContext(), 118);
+        int panelHeight = NativeTheme.dp(getContext(), 136);
         int panelTop = statusInset + videoHeight - panelHeight - NativeTheme.dp(getContext(), 8);
         videoBottomPx = statusInset + videoHeight;
         panelTopPx = panelTop;
@@ -890,9 +915,14 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             case MotionEvent.ACTION_DOWN:
                 touchStartX = event.getX();
                 touchStartY = event.getY();
+                edgeStartX = event.getX();
                 touchStartAt = System.currentTimeMillis();
                 dragging = false;
                 pulling = false;
+                edgeClosing = false;
+                animate().cancel();
+                setTranslationX(0);
+                setAlpha(1f);
                 longPressed = false;
                 pullProgress = 0;
                 singleTapPending = false;
@@ -903,6 +933,26 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 float moveDx = event.getX() - touchStartX;
                 float moveDy = event.getY() - touchStartY;
                 float slop = NativeTheme.dp(getContext(), 12);
+                if (!dragging && !pulling && !edgeClosing
+                    && Math.abs(moveDx) > slop
+                    && Math.abs(moveDx) > Math.abs(moveDy) * 1.3f) {
+                    int screenWidth = Math.max(1, getWidth());
+                    boolean fromLeft = edgeStartX < screenWidth / 6f;
+                    boolean fromRight = edgeStartX > screenWidth * 5f / 6f;
+                    boolean inwardRight = fromLeft && moveDx > 0;
+                    boolean inwardLeft = fromRight && moveDx < 0;
+                    if (inwardRight || inwardLeft) {
+                        main.removeCallbacks(longPressRunnable);
+                        longPressed = false;
+                        edgeClosing = true;
+                    }
+                }
+                if (edgeClosing) {
+                    setTranslationX(moveDx);
+                    setAlpha(Math.max(0.55f, 1f - Math.abs(moveDx)
+                        / (Math.max(1, getWidth()) * 1.4f)));
+                    return true;
+                }
                 if (!dragging && !pulling && Math.abs(moveDx) > slop
                     && Math.abs(moveDx) > Math.abs(moveDy) * 1.3f) {
                     main.removeCallbacks(longPressRunnable);
@@ -935,6 +985,21 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 main.removeCallbacks(longPressRunnable);
+                if (edgeClosing) {
+                    float dx = event.getX() - touchStartX;
+                    long elapsed = Math.max(1, System.currentTimeMillis() - touchStartAt);
+                    float velocity = Math.abs(dx) / (elapsed / 1000f);
+                    edgeClosing = false;
+                    boolean closeNow = Math.abs(dx) > getWidth() * 0.22f
+                        || velocity > 380f;
+                    if (closeNow) {
+                        close();
+                    } else {
+                        animate().translationX(0).alpha(1f)
+                            .setDuration(220).start();
+                    }
+                    return true;
+                }
                 if (longPressed) {
                     longPressed = false;
                     engine.setSpeed(playbackSpeed);
@@ -1122,14 +1187,15 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             int soft = TAB_SOFT[i];
             int deep = TAB_DEEP[i];
             int base = dark ? soft : deep;
-            int fg = on ? base : (base & 0x00FFFFFF) | 0xA6000000;
+            int fg = on ? base : (base & 0x00FFFFFF) | 0x9E000000;
             tabButtons[i].setTextColor(fg);
+            tabButtons[i].setTypeface(NativeTheme.titleTypeface());
             tabButtons[i].setCompoundDrawableTintList(ColorStateList.valueOf(fg));
             int activeBackground = dark
-                ? (deep & 0x00FFFFFF) | 0x59000000
+                ? (deep & 0x00FFFFFF) | 0x57000000
                 : soft;
             tabButtons[i].setBackground(on ? NativeTheme.rounded(
-                activeBackground, NativeTheme.dp(getContext(), 14)) : null);
+                activeBackground, NativeTheme.dp(getContext(), 18)) : null);
         }
     }
 
@@ -1161,6 +1227,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                     ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
             }
         });
+        detailView.setOnSwipeListener(this::selectAdjacentTab);
         detailView.setPlaybackState(qualityQn, danmakuOn, loopOn);
         contentHost.addView(detailView, 0, new FrameLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -1182,6 +1249,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         if (relatedView != null) return relatedView;
         relatedView = new RelatedView(getContext(), extras, item.bvid);
         relatedView.setListener(this::openRelated);
+        relatedView.setOnSwipeListener(this::selectAdjacentTab);
         contentHost.addView(relatedView, 0, new FrameLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         relatedView.setVisibility(selectedTab == TAB_RELATED ? View.VISIBLE : View.GONE);

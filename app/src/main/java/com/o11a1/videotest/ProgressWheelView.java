@@ -4,32 +4,38 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 
+/**
+ * Android port of the iOS precision ruler: half-second notches at a fixed
+ * 12dp per second, a timestamp every fifth second, and a red needle at the
+ * exact centre. The strip slides under the needle instead of filling.
+ */
 final class ProgressWheelView extends View {
     interface OnScrub {
         void onScrub(double ratio, boolean finished);
     }
 
-    private final Paint tick = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint needle = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bandPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint needlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rect = new RectF();
     private double progress = 0;
-    private String current = "00:00";
-    private String duration = "00:00";
+    private double durationSeconds = 0;
+    private float spacingScale = 1f;
+    private float lastX = 0;
     private OnScrub onScrub;
 
     ProgressWheelView(Context context) {
         super(context);
-        tick.setStrokeCap(Paint.Cap.ROUND);
-        needle.setColor(NativeTheme.ACCENT);
-        needle.setStrokeWidth(NativeTheme.dp(context, 2));
-        needle.setStrokeCap(Paint.Cap.ROUND);
-        label.setColor(0xFFB3B3B3);
-        label.setTextSize(NativeTheme.dp(context, 9));
-        label.setTypeface(NativeTheme.numberTypeface());
         setBackgroundColor(Color.TRANSPARENT);
+        tickPaint.setStyle(Paint.Style.FILL);
+        labelPaint.setTypeface(NativeTheme.numberTypeface());
+        bandPaint.setStyle(Paint.Style.FILL);
+        needlePaint.setStyle(Paint.Style.FILL);
     }
 
     void setOnScrub(OnScrub value) {
@@ -37,9 +43,9 @@ final class ProgressWheelView extends View {
     }
 
     void setProgress(long positionMs, long durationMs) {
-        progress = durationMs > 0 ? Math.max(0, Math.min(1, positionMs / (double) durationMs)) : 0;
-        current = format(positionMs / 1000.0);
-        duration = format(durationMs / 1000.0);
+        durationSeconds = Math.max(0, durationMs / 1000.0);
+        progress = durationMs > 0
+            ? Math.max(0, Math.min(1, positionMs / (double) durationMs)) : 0;
         invalidate();
     }
 
@@ -47,52 +53,124 @@ final class ProgressWheelView extends View {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         int height = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY
             ? MeasureSpec.getSize(heightMeasureSpec)
-            : NativeTheme.dp(getContext(), 44);
+            : NativeTheme.dp(getContext(), 48);
         setMeasuredDimension(width, height);
     }
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float left = NativeTheme.dp(getContext(), 2);
-        float right = getWidth() - NativeTheme.dp(getContext(), 2);
-        float usable = Math.max(1, right - left);
-        float bottom = Math.min(getHeight() - NativeTheme.dp(getContext(), 12),
-            getHeight() * 0.58f);
-        float fade = NativeTheme.dp(getContext(), 18);
-        int count = 48;
-        boolean dark = NativeTheme.isDark(getContext());
-        for (int i = 0; i <= count; i++) {
-            float ratio = i / (float) count;
-            float x = left + usable * ratio;
-            boolean major = i % 6 == 0;
-            float edge = Math.min(1f, Math.min((x - left) / fade, (right - x) / fade));
+        if (getWidth() <= 1) return;
+        Context context = getContext();
+        boolean light = !NativeTheme.isDark(context);
+        double total = Math.max(0, durationSeconds);
+        double centerTime = Math.max(0, Math.min(total, progress * total));
+
+        int accent = light ? 0xFF005FB8 : 0xFF3EA6FF;
+        int dim = light ? 0xFF5F5F68 : 0xC69A9AA2;
+        int faint = light ? 0xFF787882 : 0x8C9A9AA2;
+        int aim = light ? 0xFFC6403A : 0xFFFF7066;
+
+        float centerX = getWidth() / 2f;
+        float bandWidth = NativeTheme.dp(context, 48);
+        rect.set(centerX - bandWidth / 2f, NativeTheme.dp(context, 2),
+            centerX + bandWidth / 2f, getHeight() - NativeTheme.dp(context, 4));
+        bandPaint.setColor((accent & 0x00FFFFFF) | 0x29000000);
+        canvas.drawRoundRect(rect, NativeTheme.dp(context, 7),
+            NativeTheme.dp(context, 7), bandPaint);
+
+        float labelTop = NativeTheme.dp(context, 2);
+        float labelBottom = NativeTheme.dp(context, 17);
+        float tickTop = NativeTheme.dp(context, 20);
+        float tickBottom = getHeight() - NativeTheme.dp(context, 8);
+        float tickHeight = Math.max(1, tickBottom - tickTop);
+        float pxPerSecond = NativeTheme.dp(context, 12) * spacingScale;
+        double halfSpan = (getWidth() / 2.0) / Math.max(1, pxPerSecond);
+        double start = centerTime - halfSpan;
+        double end = centerTime + halfSpan;
+        int first = (int) Math.ceil(start / 0.5);
+        int last = (int) Math.floor(end / 0.5);
+        float fade = Math.min(NativeTheme.dp(context, 22), getWidth() * 0.075f);
+        labelPaint.setTextSize(NativeTheme.dp(context, 8.5f));
+
+        for (int index = first; index <= last; index++) {
+            double seconds = index * 0.5;
+            float x = (float) (centerX + (seconds - centerTime) * pxPerSecond);
+            if (x < -NativeTheme.dp(context, 30)
+                || x > getWidth() + NativeTheme.dp(context, 30)) continue;
+            boolean major = index % 10 == 0;
+            boolean second = index % 2 == 0;
+            boolean inRange = seconds >= 0 && seconds <= total;
+            boolean atAim = Math.abs(x - centerX) < 1;
+            float edge = Math.min(1f, Math.min(x / Math.max(1, fade),
+                (getWidth() - x) / Math.max(1, fade)));
             int alpha = (int) (255 * Math.max(0f, Math.min(1f, edge)));
-            if (major) {
-                tick.setColor(dark ? 0xF28BA0BA : 0xFF677D9A);
-            } else {
-                tick.setColor(dark ? 0xAD7C828A : 0x9E9EA2A8);
+
+            if (!atAim) {
+                float height;
+                float width;
+                int color;
+                if (!inRange) {
+                    height = tickHeight;
+                    width = 1;
+                    color = faint;
+                } else if (major) {
+                    height = tickHeight;
+                    width = NativeTheme.dp(context, 1.6f);
+                    color = accent;
+                } else if (second) {
+                    height = tickHeight * 2f / 3f;
+                    width = 1;
+                    color = dim;
+                } else {
+                    height = tickHeight / 3f;
+                    width = 1;
+                    color = faint;
+                }
+                tickPaint.setColor(color);
+                tickPaint.setAlpha(alpha);
+                rect.set(x - width / 2f, tickBottom - height,
+                    x + width / 2f, tickBottom);
+                canvas.drawRoundRect(rect, NativeTheme.dp(context, 0.5f),
+                    NativeTheme.dp(context, 0.5f), tickPaint);
             }
-            tick.setAlpha(alpha);
-            tick.setStrokeWidth(NativeTheme.dp(getContext(), major ? 1.2f : 0.8f));
-            float h = NativeTheme.dp(getContext(), major ? 11 : 6);
-            canvas.drawLine(x, bottom - h, x, bottom, tick);
+
+            if (inRange && major
+                && x >= NativeTheme.dp(context, 30)
+                && x <= getWidth() - NativeTheme.dp(context, 30)) {
+                String text = timeText(seconds);
+                labelPaint.setColor(dim);
+                labelPaint.setAlpha(alpha);
+                float width = labelPaint.measureText(text);
+                canvas.drawText(text, x - width / 2f,
+                    labelTop + NativeTheme.dp(context, 1) + labelPaint.getTextSize(),
+                    labelPaint);
+            }
         }
-        float x = left + usable * (float) progress;
-        float edge = Math.min(1f, Math.min((x - left) / fade, (right - x) / fade));
-        needle.setAlpha((int) (255 * Math.max(0f, Math.min(1f, edge))));
-        canvas.drawLine(x, NativeTheme.dp(getContext(), 5), x, bottom + NativeTheme.dp(getContext(), 3), needle);
-        label.setAlpha(255);
-        float labelY = bottom + NativeTheme.dp(getContext(), 15);
-        canvas.drawText(current, left, labelY, label);
-        float width = label.measureText(duration);
-        canvas.drawText(duration, right - width, labelY, label);
+
+        needlePaint.setColor(aim);
+        rect.set(centerX - NativeTheme.dp(context, 1), labelBottom,
+            centerX + NativeTheme.dp(context, 1), getHeight() - NativeTheme.dp(context, 2));
+        canvas.drawRoundRect(rect, NativeTheme.dp(context, 1),
+            NativeTheme.dp(context, 1), needlePaint);
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                lastX = event.getX();
+                return true;
             case MotionEvent.ACTION_MOVE:
-                update(event.getX());
+                float x = event.getX();
+                float delta = x - lastX;
+                lastX = x;
+                if (durationSeconds > 0) {
+                    double pxPerSecond = NativeTheme.dp(getContext(), 12) * spacingScale;
+                    progress = Math.max(0, Math.min(1,
+                        progress - delta / (durationSeconds * pxPerSecond)));
+                } else {
+                    progress = Math.max(0, Math.min(1, x / Math.max(1, getWidth())));
+                }
+                invalidate();
                 if (onScrub != null) onScrub.onScrub(progress, false);
                 return true;
             case MotionEvent.ACTION_UP:
@@ -104,35 +182,13 @@ final class ProgressWheelView extends View {
         }
     }
 
-    private void update(float x) {
-        float left = NativeTheme.dp(getContext(), 2);
-        float right = getWidth() - NativeTheme.dp(getContext(), 2);
-        progress = Math.max(0, Math.min(1, (x - left) / Math.max(1, right - left)));
-        current = format(progress * parseDuration());
-        invalidate();
-    }
-
-    private int parseDuration() {
-        String[] parts = duration.split(":");
-        try {
-            if (parts.length == 3) {
-                return Integer.parseInt(parts[0]) * 3600
-                    + Integer.parseInt(parts[1]) * 60 + Integer.parseInt(parts[2]);
-            }
-            if (parts.length == 2) {
-                return Integer.parseInt(parts[0]) * 60 + Integer.parseInt(parts[1]);
-            }
-        } catch (Throwable ignored) {}
-        return 0;
-    }
-
-    private static String format(double seconds) {
-        if (!Double.isFinite(seconds) || seconds < 0) return "00:00";
-        int total = (int) Math.round(seconds);
-        int h = total / 3600;
-        int m = (total % 3600) / 60;
-        int s = total % 60;
-        if (h > 0) return String.format(java.util.Locale.CHINA, "%d:%02d:%02d", h, m, s);
-        return String.format(java.util.Locale.CHINA, "%02d:%02d", m, s);
+    private static String timeText(double seconds) {
+        int total = (int) Math.round(Math.max(0, seconds));
+        if (total >= 3600) {
+            return String.format(java.util.Locale.CHINA, "%d:%02d:%02d",
+                total / 3600, (total % 3600) / 60, total % 60);
+        }
+        return String.format(java.util.Locale.CHINA, "%02d:%02d",
+            total / 60, total % 60);
     }
 }

@@ -7,21 +7,22 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PathMeasure;
 import android.graphics.RectF;
-import android.view.Gravity;
 import android.view.View;
-import android.view.animation.DecelerateInterpolator;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 
 /**
  * Flat line-drawn Bilibili splash used while the very first home feed page is
- * loading. The TV outline draws itself, then the solid play glyph pops in as
- * one piece.
+ * loading. Mirrors HomeLoadingView.swift: the television body draws itself,
+ * both antennae follow a little later, then the solid play glyph pops in.
  */
 final class HomeLoadingView extends FrameLayout {
     private final LineView lineView;
-    private ValueAnimator drawAnimator;
+    private ValueAnimator bodyAnimator;
+    private ValueAnimator antennaAnimator;
     private ValueAnimator playAnimator;
+    private ValueAnimator playFadeAnimator;
     private boolean finishing = false;
 
     HomeLoadingView(Context context) {
@@ -33,51 +34,70 @@ final class HomeLoadingView extends FrameLayout {
     }
 
     void start() {
-        if (drawAnimator != null || finishing) return;
-        drawAnimator = ValueAnimator.ofFloat(0f, 1f);
-        drawAnimator.setDuration(850);
-        drawAnimator.setInterpolator(new DecelerateInterpolator());
-        drawAnimator.addUpdateListener(value ->
-            lineView.setDrawProgress((float) value.getAnimatedValue()));
-        drawAnimator.start();
+        if (bodyAnimator != null || finishing) return;
+
+        bodyAnimator = ValueAnimator.ofFloat(0f, 1f);
+        bodyAnimator.setDuration(780);
+        bodyAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+        bodyAnimator.addUpdateListener(value ->
+            lineView.setBodyProgress((float) value.getAnimatedValue()));
+        bodyAnimator.start();
+
+        antennaAnimator = ValueAnimator.ofFloat(0f, 1f);
+        antennaAnimator.setStartDelay(260);
+        antennaAnimator.setDuration(340);
+        antennaAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+        antennaAnimator.addUpdateListener(value ->
+            lineView.setAntennaProgress((float) value.getAnimatedValue()));
+        antennaAnimator.start();
 
         playAnimator = ValueAnimator.ofFloat(0f, 1f);
         playAnimator.setStartDelay(560);
-        playAnimator.setDuration(340);
-        playAnimator.setInterpolator(new OvershootInterpolator(1.6f));
+        playAnimator.setDuration(300);
+        playAnimator.setInterpolator(new OvershootInterpolator(1.2f));
         playAnimator.addUpdateListener(value ->
             lineView.setPlayProgress((float) value.getAnimatedValue()));
         playAnimator.start();
+
+        playFadeAnimator = ValueAnimator.ofFloat(0f, 1f);
+        playFadeAnimator.setStartDelay(560);
+        playFadeAnimator.setDuration(160);
+        playFadeAnimator.addUpdateListener(value ->
+            lineView.setPlayAlpha((float) value.getAnimatedValue()));
+        playFadeAnimator.start();
     }
 
     void finish(Runnable completion) {
         if (finishing) return;
         finishing = true;
         animate().alpha(0f).scaleX(0.985f).scaleY(0.985f)
-            .setDuration(250).withEndAction(completion).start();
+            .setDuration(260).withEndAction(completion).start();
     }
 
     void destroy() {
-        if (drawAnimator != null) {
-            drawAnimator.cancel();
-            drawAnimator = null;
+        for (ValueAnimator animator : new ValueAnimator[]{
+            bodyAnimator, antennaAnimator, playAnimator, playFadeAnimator}) {
+            if (animator != null) animator.cancel();
         }
-        if (playAnimator != null) {
-            playAnimator.cancel();
-            playAnimator = null;
-        }
+        bodyAnimator = null;
+        antennaAnimator = null;
+        playAnimator = null;
+        playFadeAnimator = null;
     }
 
     private final class LineView extends View {
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint playFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path body = new Path();
-        private final Path antennae = new Path();
+        private final Path leftAntenna = new Path();
+        private final Path rightAntenna = new Path();
         private final Path play = new Path();
         private final Path segment = new Path();
         private PathMeasure bodyMeasure;
-        private PathMeasure antennaMeasure;
-        private float draw = 0f;
+        private PathMeasure leftMeasure;
+        private PathMeasure rightMeasure;
+        private float bodyProgress = 0f;
+        private float antennaProgress = 0f;
         private float playScale = 0.55f;
         private float playAlpha = 0f;
         private float playCenterX = 0f;
@@ -95,14 +115,23 @@ final class HomeLoadingView extends FrameLayout {
             playFill.setColor(0xFF00AEEC);
         }
 
-        void setDrawProgress(float value) {
-            draw = Math.max(0f, Math.min(1f, value));
+        void setBodyProgress(float value) {
+            bodyProgress = Math.max(0f, Math.min(1f, value));
+            invalidate();
+        }
+
+        void setAntennaProgress(float value) {
+            antennaProgress = Math.max(0f, Math.min(1f, value));
             invalidate();
         }
 
         void setPlayProgress(float value) {
-            playScale = 0.55f + 0.45f * value;
-            playAlpha = Math.max(0f, Math.min(1f, value * 3f));
+            playScale = 0.55f + 0.45f * Math.max(0f, Math.min(1f, value));
+            invalidate();
+        }
+
+        void setPlayAlpha(float value) {
+            playAlpha = Math.max(0f, Math.min(1f, value));
             invalidate();
         }
 
@@ -120,12 +149,17 @@ final class HomeLoadingView extends FrameLayout {
             body.addRoundRect(tv, dp(13), dp(13), Path.Direction.CW);
             bodyMeasure = new PathMeasure(body, false);
 
-            antennae.reset();
-            antennae.moveTo(cx - dp(8), tv.top);
-            antennae.lineTo(cx - dp(25), top + 1);
-            antennae.moveTo(cx + dp(8), tv.top);
-            antennae.lineTo(cx + dp(25), top + 1);
-            antennaMeasure = new PathMeasure(antennae, false);
+            // Two independent contours: measuring one combined path only
+            // covered the first antenna, which is why the right one vanished.
+            leftAntenna.reset();
+            leftAntenna.moveTo(cx - dp(8), tv.top);
+            leftAntenna.lineTo(cx - dp(25), top + 1);
+            leftMeasure = new PathMeasure(leftAntenna, false);
+
+            rightAntenna.reset();
+            rightAntenna.moveTo(cx + dp(8), tv.top);
+            rightAntenna.lineTo(cx + dp(25), top + 1);
+            rightMeasure = new PathMeasure(rightAntenna, false);
 
             play.reset();
             play.moveTo(cx - dp(8), tv.centerY() - dp(10));
@@ -140,13 +174,10 @@ final class HomeLoadingView extends FrameLayout {
             super.onDraw(canvas);
             if (bodyMeasure == null) build();
 
-            // TV outline: draws left-to-right first.
-            drawPart(canvas, bodyMeasure, draw, stroke);
-            // Antennae follow a little later.
-            drawPart(canvas, antennaMeasure,
-                Math.max(0f, Math.min(1f, (draw - 0.22f) / 0.45f)), stroke);
+            drawPart(canvas, bodyMeasure, bodyProgress, stroke);
+            drawPart(canvas, leftMeasure, antennaProgress, stroke);
+            drawPart(canvas, rightMeasure, antennaProgress, stroke);
 
-            // Solid play glyph pops in as one piece, no outline drawing.
             if (playAlpha > 0f) {
                 playFill.setAlpha((int) (255 * playAlpha));
                 canvas.save();
@@ -158,7 +189,8 @@ final class HomeLoadingView extends FrameLayout {
             }
         }
 
-        private void drawPart(Canvas canvas, PathMeasure measure, float progress, Paint paint) {
+        private void drawPart(Canvas canvas, PathMeasure measure,
+                              float progress, Paint paint) {
             if (measure == null || progress <= 0f) return;
             segment.reset();
             measure.getSegment(0, measure.getLength() * progress, segment, true);

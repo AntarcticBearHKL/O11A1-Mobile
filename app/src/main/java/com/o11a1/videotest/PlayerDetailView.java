@@ -59,6 +59,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     private final TextView heroTitle;
     private final TextView heroMeta;
     private final TextView playLabel;
+    private final TextView dateLabel;
     private final TextView likeValue;
     private final TextView coinValue;
     private final TextView favValue;
@@ -103,6 +104,11 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     private boolean danmakuOn = true;
     private boolean loopOn = false;
     private Listener listener;
+    private java.util.function.IntConsumer swipeListener;
+    private float swipeDownX = 0;
+    private float swipeDownY = 0;
+    private boolean swipeTracking = false;
+    private boolean swipeHorizontal = false;
     private boolean destroyed = false;
 
     PlayerDetailView(Context context, BiliApi api, BiliExtras extras, VideoItem item) {
@@ -121,13 +127,47 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         scroll.setClipToPadding(false);
         scroll.setFocusable(false);
         scroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        scroll.setPadding(0, 0, 0, NativeTheme.dp(context, 150));
+        scroll.setPadding(0, NativeTheme.dp(context, 56), 0,
+            NativeTheme.dp(context, 150));
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        FrostedBackdropView headerBlur = new FrostedBackdropView(context);
+        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
+        headerBlurParams.gravity = Gravity.TOP;
+        addView(headerBlur, headerBlurParams);
+
+        // Embedded page header mirrors the 56dp frosted strip on iOS.
+        FrameLayout headerBar = new FrameLayout(context);
+        headerBar.setBackgroundColor(NativeTheme.isDark(context)
+            ? 0x94000000 : 0x57FFFFFF);
+        FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
+        headerParams.gravity = Gravity.TOP;
+        addView(headerBar, headerParams);
+        TextView headerTitle = new TextView(context);
+        headerTitle.setText("详情");
+        headerTitle.setTextColor(NativeTheme.foreground(context));
+        headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        headerTitle.setTypeface(NativeTheme.titleTypeface());
+        headerTitle.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams headerTitleParams = new FrameLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT);
+        headerTitleParams.leftMargin = NativeTheme.dp(context, 18);
+        headerBar.addView(headerTitle, headerTitleParams);
+        View headerLine = new View(context);
+        headerLine.setBackgroundColor(NativeTheme.hairline(context));
+        FrameLayout.LayoutParams headerLineParams = new FrameLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
+        headerLineParams.gravity = Gravity.BOTTOM;
+        headerLineParams.leftMargin = NativeTheme.dp(context, 18);
+        headerLineParams.rightMargin = NativeTheme.dp(context, 18);
+        headerBar.addView(headerLine, headerLineParams);
 
         stack = new LinearLayout(context);
         stack.setOrientation(LinearLayout.VERTICAL);
         stack.setPadding(NativeTheme.dp(context, 16), NativeTheme.dp(context, 12),
-            NativeTheme.dp(context, 16), NativeTheme.dp(context, 20));
+            NativeTheme.dp(context, 16), NativeTheme.dp(context, 32));
         scroll.addView(stack, new ScrollView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -140,6 +180,9 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         heroParams.height = Math.round((context.getResources().getDisplayMetrics().widthPixels
             - NativeTheme.dp(context, 32)) * 9f / 16f);
         stack.addView(hero, heroParams);
+        // The player stage already shows the video; iOS hides the duplicate
+        // cover on the embedded detail page.
+        hero.setVisibility(View.GONE);
 
         cover = new ImageView(context);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -167,38 +210,74 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         heroTitle = new TextView(context);
         heroTitle.setText(item.title);
         heroTitle.setTextColor(NativeTheme.foreground(context));
-        heroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        heroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         heroTitle.setTypeface(NativeTheme.titleTypeface());
-        heroTitle.setLineSpacing(0, 1.18f);
+        heroTitle.setLineSpacing(NativeTheme.dp(context, 3), 1.12f);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        titleParams.topMargin = NativeTheme.dp(context, 14);
         stack.addView(heroTitle, titleParams);
 
+        LinearLayout metaRow = new LinearLayout(context);
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        metaParams.topMargin = NativeTheme.dp(context, 14);
+        stack.addView(metaRow, metaParams);
+
         heroMeta = new TextView(context);
+        heroMeta.setText(item.bvid);
         heroMeta.setTextColor(NativeTheme.tertiary(context));
         heroMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         heroMeta.setTypeface(NativeTheme.numberTypeface());
         heroMeta.setSingleLine(true);
         heroMeta.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        metaParams.topMargin = NativeTheme.dp(context, 6);
-        stack.addView(heroMeta, metaParams);
+        metaRow.addView(heroMeta, new LinearLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+
+        TextView copy = new TextView(context);
+        copy.setText("⧉");
+        copy.setTextColor(NativeTheme.tertiary(context));
+        copy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        copy.setGravity(Gravity.CENTER);
+        copy.setPadding(NativeTheme.dp(context, 4), 0, NativeTheme.dp(context, 2), 0);
+        copy.setOnClickListener(v -> copyBvid());
+        metaRow.addView(copy, new LinearLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+
+        View metaSpacer = new View(context);
+        metaRow.addView(metaSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
         playLabel = new TextView(context);
         playLabel.setTextColor(NativeTheme.playColor(item.play));
-        playLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        playLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         playLabel.setTypeface(NativeTheme.numberTypeface());
-        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        playParams.topMargin = NativeTheme.dp(context, 6);
-        stack.addView(playLabel, playParams);
+        metaRow.addView(playLabel, new LinearLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         if (item.play > 0) playLabel.setText(NativeTheme.count(item.play) + "播放");
+
+        TextView metaDot = new TextView(context);
+        metaDot.setText("·");
+        metaDot.setTextColor(NativeTheme.tertiary(context));
+        metaDot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        metaDot.setTypeface(NativeTheme.numberTypeface());
+        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        dotParams.leftMargin = NativeTheme.dp(context, 4);
+        dotParams.rightMargin = NativeTheme.dp(context, 4);
+        metaRow.addView(metaDot, dotParams);
+
+        dateLabel = new TextView(context);
+        dateLabel.setText(dateText(item.pubdate));
+        dateLabel.setTextColor(NativeTheme.freshnessColor(item.pubdate));
+        dateLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        dateLabel.setTypeface(NativeTheme.numberTypeface());
+        metaRow.addView(dateLabel, new LinearLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
         ownerDeck = new OwnerDeckView(context);
         LinearLayout.LayoutParams deckParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 180));
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 108));
         deckParams.topMargin = NativeTheme.dp(context, 14);
         stack.addView(ownerDeck, deckParams);
         ownerDeck.setListener(new OwnerDeckView.Listener() {
@@ -224,10 +303,13 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         LinearLayout actions = new LinearLayout(context);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        actions.setPadding(0, NativeTheme.dp(context, 7), 0, NativeTheme.dp(context, 7));
+        actions.setPadding(NativeTheme.dp(context, 4), NativeTheme.dp(context, 7),
+            NativeTheme.dp(context, 4), NativeTheme.dp(context, 7));
+        actions.setBackground(NativeTheme.rounded(NativeTheme.background(context),
+            NativeTheme.dp(context, 10)));
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        actionParams.topMargin = NativeTheme.dp(context, 8);
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 80));
+        actionParams.topMargin = NativeTheme.dp(context, 14);
         stack.addView(actions, actionParams);
 
         likeIcon = new ImageView(context);
@@ -266,28 +348,30 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
                 iconViews[i].setImageResource(icons[i]);
                 iconViews[i].setColorFilter(tints[i]);
                 group.addView(iconViews[i], new LinearLayout.LayoutParams(
-                    NativeTheme.dp(context, 21), NativeTheme.dp(context, 21)));
+                    NativeTheme.dp(context, 24), NativeTheme.dp(context, 24)));
             } else {
                 ImageView shareIcon = new ImageView(context);
                 shareIcon.setImageResource(icons[i]);
                 shareIcon.setColorFilter(tints[i]);
                 group.addView(shareIcon, new LinearLayout.LayoutParams(
-                    NativeTheme.dp(context, 21), NativeTheme.dp(context, 21)));
+                    NativeTheme.dp(context, 24), NativeTheme.dp(context, 24)));
             }
-            values[i].setTextColor(NativeTheme.tertiary(context));
+            values[i].setTextColor(NativeTheme.secondary(context));
             values[i].setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            values[i].setTypeface(NativeTheme.numberTypeface());
+            values[i].setTypeface(Typeface.create("monospace", Typeface.BOLD));
             values[i].setGravity(Gravity.CENTER);
             values[i].setSingleLine(true);
             values[i].setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            valueParams.topMargin = NativeTheme.dp(context, 4);
+            valueParams.topMargin = NativeTheme.dp(context, 5);
             group.addView(values[i], valueParams);
             actions.addView(group, new LinearLayout.LayoutParams(0,
                 LayoutParams.WRAP_CONTENT, 1f));
         }
         shareLabel.setText("分享");
+        shareLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        shareLabel.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
 
         qualityValue = new TextView(context);
         danmakuValue = new TextView(context);
@@ -298,32 +382,25 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         descCard.setOrientation(LinearLayout.VERTICAL);
         descCard.setPadding(NativeTheme.dp(context, 14), NativeTheme.dp(context, 14),
             NativeTheme.dp(context, 14), NativeTheme.dp(context, 14));
-        descCard.setBackground(NativeTheme.glassPanel(context, NativeTheme.dp(context, 18)));
+        descCard.setBackground(NativeTheme.rounded(NativeTheme.background(context),
+            NativeTheme.dp(context, 10)));
         LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        descParams.topMargin = NativeTheme.dp(context, 10);
+        descParams.topMargin = NativeTheme.dp(context, 14);
         stack.addView(descCard, descParams);
-        TextView descTitle = new TextView(context);
-        descTitle.setText("简介");
-        descTitle.setTextColor(NativeTheme.foreground(context));
-        descTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        descTitle.setTypeface(NativeTheme.titleTypeface());
-        descCard.addView(descTitle);
         descLabel = new TextView(context);
         descLabel.setTextColor(NativeTheme.secondary(context));
         descLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         descLabel.setLineSpacing(NativeTheme.dp(context, 5), 1.1f);
-        LinearLayout.LayoutParams descTextParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        descTextParams.topMargin = NativeTheme.dp(context, 6);
-        descCard.addView(descLabel, descTextParams);
+        descCard.addView(descLabel, new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         descLabel.setText(item.desc == null || item.desc.isEmpty() ? "暂无简介" : item.desc);
 
         LinearLayout latestSectionBox = new LinearLayout(context);
         latestSectionBox.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams latestParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        latestParams.topMargin = NativeTheme.dp(context, 18);
+        latestParams.topMargin = NativeTheme.dp(context, 14);
         stack.addView(latestSectionBox, latestParams);
         TextView latestTitle = sectionTitle("UP最新视频");
         latestSectionBox.addView(latestTitle);
@@ -337,7 +414,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         popularSectionBox.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams popularParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        popularParams.topMargin = NativeTheme.dp(context, 18);
+        popularParams.topMargin = NativeTheme.dp(context, 14);
         stack.addView(popularSectionBox, popularParams);
         popularSectionBox.addView(sectionTitle("UP最赞视频"));
         popularStack = new LinearLayout(context);
@@ -352,6 +429,60 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
 
     void setListener(Listener value) {
         listener = value;
+    }
+
+    void setOnSwipeListener(java.util.function.IntConsumer value) {
+        swipeListener = value;
+    }
+
+    @Override public boolean onInterceptTouchEvent(android.view.MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN:
+                swipeDownX = event.getX();
+                swipeDownY = event.getY();
+                swipeTracking = true;
+                swipeHorizontal = false;
+                return false;
+            case android.view.MotionEvent.ACTION_MOVE:
+                if (!swipeTracking) return false;
+                float dx = event.getX() - swipeDownX;
+                float dy = event.getY() - swipeDownY;
+                float slop = NativeTheme.dp(context, 14);
+                if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                    int[] deck = new int[2];
+                    ownerDeck.getLocationInWindow(deck);
+                    int[] self = new int[2];
+                    getLocationInWindow(self);
+                    float deckTop = deck[1] - self[1];
+                    float deckBottom = deckTop + ownerDeck.getHeight();
+                    if (event.getY() < deckTop || event.getY() > deckBottom) {
+                        swipeHorizontal = true;
+                        return true;
+                    }
+                }
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    @Override public boolean onTouchEvent(android.view.MotionEvent event) {
+        if (!swipeHorizontal) return super.onTouchEvent(event);
+        switch (event.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_MOVE:
+                return true;
+            case android.view.MotionEvent.ACTION_UP:
+            case android.view.MotionEvent.ACTION_CANCEL:
+                float dx = event.getX() - swipeDownX;
+                if (Math.abs(dx) > NativeTheme.dp(context, 40) && swipeListener != null) {
+                    swipeListener.accept(dx < 0 ? 1 : -1);
+                }
+                swipeHorizontal = false;
+                swipeTracking = false;
+                return true;
+            default:
+                return true;
+        }
     }
 
     void setPlaybackState(int quality, boolean danmaku, boolean loop) {
@@ -434,6 +565,25 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         return line;
     }
 
+    private static String dateText(long pubdate) {
+        if (pubdate <= 0) return "";
+        long seconds = pubdate > 100_000_000_000L ? pubdate / 1000 : pubdate;
+        java.text.SimpleDateFormat format =
+            new java.text.SimpleDateFormat("yyyy年M月d日", java.util.Locale.CHINA);
+        return format.format(new java.util.Date(seconds * 1000));
+    }
+
+    private void copyBvid() {
+        String bvid = detailBvid == null || detailBvid.isEmpty() ? item.bvid : detailBvid;
+        if (bvid == null || bvid.isEmpty()) return;
+        ClipboardManager clipboard =
+            (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("bvid", bvid));
+        }
+        Toast.makeText(context, "已复制 BV 号", Toast.LENGTH_SHORT).show();
+    }
+
     private static String metaLine(long pubdate, String bvid, String duration) {
         StringBuilder text = new StringBuilder();
         long seconds = pubdate > 100_000_000_000L ? pubdate / 1000 : pubdate;
@@ -491,7 +641,9 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         }
         long pubdate = value.optLong("pubdate", item.pubdate);
         item.pubdate = pubdate;
-        heroMeta.setText(metaLine(pubdate, detailBvid, duration));
+        heroMeta.setText(detailBvid);
+        dateLabel.setText(dateText(pubdate));
+        dateLabel.setTextColor(NativeTheme.freshnessColor(pubdate));
         JSONObject stat = value.optJSONObject("stat");
         if (stat != null) {
             long views = stat.optLong("view", 0);
@@ -806,7 +958,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
             View row = videoRow(video);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            if (i > 0) params.topMargin = NativeTheme.dp(context, 4);
+            if (i > 0) params.topMargin = 0;
             container.addView(row, params);
         }
     }

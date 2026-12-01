@@ -178,15 +178,21 @@ final class FeedView extends FrameLayout {
         list.setAdapter(adapter);
         addView(list, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
+        // iOS uses a real material blur behind the status bar; the old opaque
+        // gradient looked like a flat white/black strip.
+        int topHeight = statusBar() + NativeTheme.dp(context, 18);
+        FrostedBackdropView topBlur = new FrostedBackdropView(context);
+        topBlur.setClickable(false);
+        addView(topBlur, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
         View fade = new View(context);
         android.graphics.drawable.GradientDrawable fadeDrawable =
             new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{NativeTheme.background(context), 0x00FFFFFF & NativeTheme.background(context)});
+                new int[]{0x00FFFFFF & NativeTheme.background(context),
+                    NativeTheme.background(context)});
         fade.setBackground(fadeDrawable);
         fade.setClickable(false);
-        addView(fade, new LayoutParams(LayoutParams.MATCH_PARENT,
-            statusBar() + NativeTheme.dp(context, 18)));
+        addView(fade, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
 
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             private int lastDy = 0;

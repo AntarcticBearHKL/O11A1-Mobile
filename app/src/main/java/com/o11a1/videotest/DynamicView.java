@@ -272,6 +272,12 @@ final class DynamicView extends FrameLayout {
         load(true);
     }
 
+    void destroy() {
+        token += 1;
+        pool.shutdownNow();
+        main.removeCallbacksAndMessages(null);
+    }
+
     void reload() {
         token += 1;
         loading = false;

@@ -36,6 +36,11 @@ final class RelatedView extends FrameLayout {
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private Listener listener;
+    private java.util.function.IntConsumer swipeListener;
+    private float swipeDownX = 0;
+    private float swipeDownY = 0;
+    private boolean swipeTracking = false;
+    private boolean swipeHorizontal = false;
     private boolean destroyed = false;
 
     RelatedView(Context context, BiliExtras extras, String bvid) {
@@ -46,22 +51,48 @@ final class RelatedView extends FrameLayout {
 
         ScrollView scroll = new ScrollView(context);
         scroll.setClipToPadding(false);
-        scroll.setPadding(0, 0, 0, NativeTheme.dp(context, 140));
+        scroll.setPadding(0, NativeTheme.dp(context, 56), 0,
+            NativeTheme.dp(context, 140));
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        FrostedBackdropView headerBlur = new FrostedBackdropView(context);
+        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
+        headerBlurParams.gravity = Gravity.TOP;
+        addView(headerBlur, headerBlurParams);
+
+        FrameLayout headerBar = new FrameLayout(context);
+        headerBar.setBackgroundColor(NativeTheme.isDark(context)
+            ? 0x94000000 : 0x57FFFFFF);
+        FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
+        headerParams.gravity = Gravity.TOP;
+        addView(headerBar, headerParams);
+        TextView headerTitle = new TextView(context);
+        headerTitle.setText("推荐");
+        headerTitle.setTextColor(NativeTheme.foreground(context));
+        headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        headerTitle.setTypeface(NativeTheme.titleTypeface());
+        headerTitle.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams headerTitleParams = new FrameLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT);
+        headerTitleParams.leftMargin = NativeTheme.dp(context, 18);
+        headerBar.addView(headerTitle, headerTitleParams);
+        View headerLine = new View(context);
+        headerLine.setBackgroundColor(NativeTheme.hairline(context));
+        FrameLayout.LayoutParams headerLineParams = new FrameLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
+        headerLineParams.gravity = Gravity.BOTTOM;
+        headerLineParams.leftMargin = NativeTheme.dp(context, 18);
+        headerLineParams.rightMargin = NativeTheme.dp(context, 18);
+        headerBar.addView(headerLine, headerLineParams);
 
         stack = new LinearLayout(context);
         stack.setOrientation(LinearLayout.VERTICAL);
-        stack.setPadding(NativeTheme.dp(context, 16), NativeTheme.dp(context, 16),
+        stack.setPadding(NativeTheme.dp(context, 16), NativeTheme.dp(context, 4),
             NativeTheme.dp(context, 16), NativeTheme.dp(context, 24));
         scroll.addView(stack, new ScrollView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        TextView title = new TextView(context);
-        title.setText("相关推荐");
-        title.setTextColor(NativeTheme.foreground(context));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        title.setTypeface(NativeTheme.titleTypeface());
-        stack.addView(title);
 
         status = new TextView(context);
         status.setText("正在加载推荐…");
@@ -76,6 +107,52 @@ final class RelatedView extends FrameLayout {
 
     void setListener(Listener value) {
         listener = value;
+    }
+
+    void setOnSwipeListener(java.util.function.IntConsumer value) {
+        swipeListener = value;
+    }
+
+    @Override public boolean onInterceptTouchEvent(android.view.MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN:
+                swipeDownX = event.getX();
+                swipeDownY = event.getY();
+                swipeTracking = true;
+                swipeHorizontal = false;
+                return false;
+            case android.view.MotionEvent.ACTION_MOVE:
+                if (!swipeTracking) return false;
+                float dx = event.getX() - swipeDownX;
+                float dy = event.getY() - swipeDownY;
+                float slop = NativeTheme.dp(context, 14);
+                if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                    swipeHorizontal = true;
+                    return true;
+                }
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    @Override public boolean onTouchEvent(android.view.MotionEvent event) {
+        if (!swipeHorizontal) return super.onTouchEvent(event);
+        switch (event.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_MOVE:
+                return true;
+            case android.view.MotionEvent.ACTION_UP:
+            case android.view.MotionEvent.ACTION_CANCEL:
+                float dx = event.getX() - swipeDownX;
+                if (Math.abs(dx) > NativeTheme.dp(context, 40) && swipeListener != null) {
+                    swipeListener.accept(dx < 0 ? 1 : -1);
+                }
+                swipeHorizontal = false;
+                swipeTracking = false;
+                return true;
+            default:
+                return true;
+        }
     }
 
     private void load(String bvid) {
