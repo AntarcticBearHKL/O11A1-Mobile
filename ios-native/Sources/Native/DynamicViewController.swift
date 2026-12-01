@@ -42,6 +42,9 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   private var lastScrollY: CGFloat = 0
   private var toolbarHidden = false
   private var lastToolbarChange: CFTimeInterval = 0
+  private let sizingCell = DynamicPostCell(style: .default, reuseIdentifier: nil)
+  private var heightCache: [String: CGFloat] = [:]
+  private var heightCacheWidth: CGFloat = 0
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -92,7 +95,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
       table.sectionHeaderTopPadding = 0
     }
     table.rowHeight = UITableView.automaticDimension
-    table.estimatedRowHeight = 330
+    table.estimatedRowHeight = 700
     table.register(DynamicPostCell.self, forCellReuseIdentifier: DynamicPostCell.reuseID)
     table.showsVerticalScrollIndicator = false
     table.contentInsetAdjustmentBehavior = .never
@@ -225,6 +228,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     hasMore = true
     failed = false
     needsLogin = false
+    heightCache.removeAll()
     table.reloadData()
     load(reset: true)
   }
@@ -236,6 +240,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     if reset {
       offset = ""
       hasMore = true
+      heightCache.removeAll()
     }
     let requestOffset = reset ? "" : offset
     loading = true
@@ -344,6 +349,34 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     return items.count
   }
 
+  func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+    guard items.indices.contains(indexPath.row) else { return 44 }
+    let width = table.bounds.width > 1 ? table.bounds.width : view.bounds.width
+    guard width > 1 else { return 330 }
+    if abs(width - heightCacheWidth) > 0.5 {
+      heightCache.removeAll()
+      heightCacheWidth = width
+    }
+    let item = items[indexPath.row]
+    let key = "\(indexPath.row)-\(item.id)-\(Int(width.rounded()))"
+    if let cached = heightCache[key] { return cached }
+
+    let cell = sizingCell
+    cell.measureOnly = true
+    cell.configure(item, showsTopSeparator: indexPath.row != 0)
+    cell.bounds = CGRect(x: 0, y: 0, width: width, height: 0)
+    cell.contentView.bounds = cell.bounds
+    cell.setNeedsLayout()
+    cell.layoutIfNeeded()
+    let size = cell.contentView.systemLayoutSizeFitting(
+      CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+      withHorizontalFittingPriority: .required,
+      verticalFittingPriority: .fittingSizeLevel)
+    let height = max(44, ceil(size.height))
+    heightCache[key] = height
+    return height
+  }
+
   func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
     let cell = tableView.dequeueReusableCell(
       withIdentifier: DynamicPostCell.reuseID, for: indexPath) as! DynamicPostCell
@@ -408,6 +441,7 @@ final class DynamicPostCell: UITableViewCell {
   var onArticle: ((Int64, String) -> Void)?
   var onLink: ((String, String) -> Void)?
   var onOpen: (() -> Void)?
+  var measureOnly = false
 
   private let avatar = UIImageView()
   private let author = UILabel()
@@ -721,7 +755,9 @@ final class DynamicPostCell: UITableViewCell {
     author.text = item.author
     time.text = NativeTheme.freshness(item.time)
     time.textColor = NativeTheme.freshnessColor(item.time)
-    ImageLoader.shared.load(item.avatar, into: avatar, placeholder: nil)
+    if !measureOnly {
+      ImageLoader.shared.load(item.avatar, into: avatar, placeholder: nil)
+    }
 
     if item.text.isEmpty {
       text.isHidden = true
@@ -745,7 +781,9 @@ final class DynamicPostCell: UITableViewCell {
     if let video = item.video {
       videoCard.isHidden = false
       videoCover.image = nil
-      ImageLoader.shared.load(video.pic, into: videoCover, placeholder: nil)
+      if !measureOnly {
+        ImageLoader.shared.load(video.pic, into: videoCover, placeholder: nil)
+      }
       videoTitle.text = video.title
       videoTitle.isHidden = video.title.isEmpty
       let hasDuration = video.duration != "00:00"
@@ -765,13 +803,17 @@ final class DynamicPostCell: UITableViewCell {
       articleTag.text = "专栏"
       articleTitle.text = item.articleTitle
       articleCover.image = nil
-      ImageLoader.shared.load(item.articleCover, into: articleCover, placeholder: nil)
+      if !measureOnly {
+        ImageLoader.shared.load(item.articleCover, into: articleCover, placeholder: nil)
+      }
     } else if !item.linkTitle.isEmpty {
       articleCard.isHidden = false
       articleTag.text = item.linkLabel.isEmpty ? "相关动态" : item.linkLabel
       articleTitle.text = item.linkTitle
       articleCover.image = nil
-      ImageLoader.shared.load(item.linkCover, into: articleCover, placeholder: nil)
+      if !measureOnly {
+        ImageLoader.shared.load(item.linkCover, into: articleCover, placeholder: nil)
+      }
     } else {
       articleCard.isHidden = true
     }
@@ -810,7 +852,9 @@ final class DynamicPostCell: UITableViewCell {
         preferred.priority = .defaultHigh
         preferred.isActive = true
       }
-      ImageLoader.shared.load(url, into: image, placeholder: nil)
+      if !measureOnly {
+        ImageLoader.shared.load(url, into: image, placeholder: nil)
+      }
     }
   }
 
