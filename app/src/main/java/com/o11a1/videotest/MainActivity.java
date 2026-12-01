@@ -30,7 +30,7 @@ public final class MainActivity extends Activity
     private ImageButton myButton;
     private FeedView feed;
     private VideoListView following;
-    private VideoListView dynamic;
+    private DynamicView dynamic;
     private FishView fish;
     private MyView myView;
     private ModuleView moduleView;
@@ -167,7 +167,7 @@ public final class MainActivity extends Activity
                 break;
             case 1:
                 if (dynamic == null) {
-                    dynamic = new VideoListView(this, extras, VideoListView.Mode.DYNAMIC, 0,
+                    dynamic = new DynamicView(this, extras,
                         (item, source) -> openPlayer(item, source), this::showLogin);
                 }
                 currentView = dynamic;
@@ -374,6 +374,11 @@ public final class MainActivity extends Activity
     }
 
     @Override public void openModule(ModuleView.Type type, long targetId, String title) {
+        if (type == ModuleView.Type.DYNAMIC) {
+            closeMyView();
+            showTab(1);
+            return;
+        }
         openModuleView(type, targetId, title);
     }
 

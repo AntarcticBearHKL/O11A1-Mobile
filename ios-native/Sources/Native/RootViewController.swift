@@ -1202,6 +1202,10 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
     my.onOpenModule = { [weak self, weak my] mode, target, title in
       guard let self = self, let my = my else { return }
+      if mode == .dynamic {
+        self.closeMy { [weak self] in self?.selectEntry("dynamic") }
+        return
+      }
       self.presentModule(from: my, mode: mode, target: target, title: title)
     }
     return my
