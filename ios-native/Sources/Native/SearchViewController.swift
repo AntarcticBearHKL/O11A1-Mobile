@@ -502,7 +502,8 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
         && SearchType.allCases[index] == searchType
       let style = index % Self.typeSoftColors.count
       button.backgroundColor = on ? Self.typeSoftColors[style] : .clear
-      button.setTitleColor(on ? Self.typeDeepColors[style] : NativeTheme.secondary,
+      button.setTitleColor(on ? Self.typeDeepColors[style]
+                           : NativeTheme.foreground.withAlphaComponent(0.82),
                            for: .normal)
       button.layer.borderWidth = 0
     }

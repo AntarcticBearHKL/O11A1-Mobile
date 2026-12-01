@@ -569,7 +569,7 @@ final class GlassTabBarView extends FrameLayout {
 
         private void updateStyle() {
             boolean dark = NativeTheme.isDark(getContext());
-            int inactive = dark ? soft : (deep & 0x00FFFFFF) | 0xE0000000;
+            int inactive = dark ? soft : deep;
             int color = active ? deep : inactive;
             icon.setColorFilter(color);
             label.setTextColor(color);

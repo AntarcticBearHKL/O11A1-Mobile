@@ -643,7 +643,7 @@ private final class TabItemView: UIControl {
     )
 
     let dark = traitCollection.userInterfaceStyle == .dark
-    let inactiveColor = dark ? softColor : deepColor.withAlphaComponent(0.88)
+    let inactiveColor = dark ? softColor : deepColor
     label.textColor = active ? deepColor : inactiveColor
     iconView.tintColor = active ? deepColor : inactiveColor
 

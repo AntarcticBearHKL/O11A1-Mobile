@@ -160,15 +160,15 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         headerTitle.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout.LayoutParams headerTitleParams = new FrameLayout.LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT);
-        headerTitleParams.leftMargin = NativeTheme.dp(context, 18);
+        headerTitleParams.leftMargin = NativeTheme.dp(context, 10);
         headerBar.addView(headerTitle, headerTitleParams);
         View headerLine = new View(context);
         headerLine.setBackgroundColor(NativeTheme.hairline(context));
         FrameLayout.LayoutParams headerLineParams = new FrameLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
         headerLineParams.gravity = Gravity.BOTTOM;
-        headerLineParams.leftMargin = NativeTheme.dp(context, 18);
-        headerLineParams.rightMargin = NativeTheme.dp(context, 18);
+        headerLineParams.leftMargin = NativeTheme.dp(context, 10);
+        headerLineParams.rightMargin = NativeTheme.dp(context, 10);
         headerBar.addView(headerLine, headerLineParams);
 
         stack = new LinearLayout(context);
@@ -248,7 +248,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         copy.setTextColor(NativeTheme.tertiary(context));
         copy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         copy.setGravity(Gravity.CENTER);
-        copy.setPadding(NativeTheme.dp(context, 4), 0, NativeTheme.dp(context, 2), 0);
+        copy.setPadding(NativeTheme.dp(context, 4), 0, NativeTheme.dp(context, 4), 0);
         copy.setOnClickListener(v -> copyBvid());
         metaRow.addView(copy, new LinearLayout.LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
@@ -311,8 +311,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         LinearLayout actions = new LinearLayout(context);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        actions.setPadding(NativeTheme.dp(context, 4), NativeTheme.dp(context, 7),
-            NativeTheme.dp(context, 4), NativeTheme.dp(context, 7));
+        actions.setPadding(NativeTheme.dp(context, 10), NativeTheme.dp(context, 7),
+            NativeTheme.dp(context, 10), NativeTheme.dp(context, 7));
         actions.setBackground(NativeTheme.rounded(NativeTheme.background(context),
             NativeTheme.dp(context, 10)));
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
@@ -388,8 +388,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
 
         LinearLayout descCard = new LinearLayout(context);
         descCard.setOrientation(LinearLayout.VERTICAL);
-        descCard.setPadding(NativeTheme.dp(context, 14), NativeTheme.dp(context, 14),
-            NativeTheme.dp(context, 14), NativeTheme.dp(context, 14));
+        descCard.setPadding(NativeTheme.dp(context, 10), NativeTheme.dp(context, 14),
+            NativeTheme.dp(context, 10), NativeTheme.dp(context, 14));
         descCard.setBackground(NativeTheme.rounded(NativeTheme.background(context),
             NativeTheme.dp(context, 10)));
         LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(
@@ -543,7 +543,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(NativeTheme.dp(context, 14), 0, NativeTheme.dp(context, 14), 0);
+        row.setPadding(NativeTheme.dp(context, 10), 0, NativeTheme.dp(context, 10), 0);
         row.setMinimumHeight(NativeTheme.dp(context, 44));
         row.setOnClickListener(click);
         TextView label = new TextView(context);
@@ -572,7 +572,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         line.setBackgroundColor(NativeTheme.hairline(context));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
-        params.leftMargin = NativeTheme.dp(context, 14);
+        params.leftMargin = NativeTheme.dp(context, 10);
+        params.rightMargin = NativeTheme.dp(context, 10);
         line.setLayoutParams(params);
         return line;
     }

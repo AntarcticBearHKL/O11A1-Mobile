@@ -149,8 +149,8 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       headerBar.addSubview(headerLine)
       headerLine.translatesAutoresizingMaskIntoConstraints = false
       NSLayoutConstraint.activate([
-        headerLine.leadingAnchor.constraint(equalTo: headerBar.leadingAnchor, constant: 18),
-        headerLine.trailingAnchor.constraint(equalTo: headerBar.trailingAnchor, constant: -18),
+        headerLine.leadingAnchor.constraint(equalTo: headerBar.leadingAnchor, constant: 10),
+        headerLine.trailingAnchor.constraint(equalTo: headerBar.trailingAnchor, constant: -10),
         headerLine.bottomAnchor.constraint(equalTo: headerBar.bottomAnchor),
         headerLine.heightAnchor.constraint(equalToConstant: 0.5),
       ])
@@ -160,7 +160,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       view.addSubview(headerTitle)
       headerTitle.translatesAutoresizingMaskIntoConstraints = false
       NSLayoutConstraint.activate([
-        headerTitle.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
+        headerTitle.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
         headerTitle.centerYAnchor.constraint(equalTo: view.topAnchor, constant: 28),
       ])
       view.bringSubviewToFront(headerTitle)
@@ -297,7 +297,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     actions.layer.cornerRadius = detailCardRadius
     actions.layer.cornerCurve = .continuous
     actions.isLayoutMarginsRelativeArrangement = true
-    actions.layoutMargins = UIEdgeInsets(top: 7, left: 4, bottom: 7, right: 4)
+    actions.layoutMargins = UIEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
     stack.addArrangedSubview(actions)
     actions.heightAnchor.constraint(equalToConstant: detailCardHeight).isActive = true
 
@@ -338,8 +338,8 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     descCard.addSubview(descLabel)
     descLabel.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
-      descLabel.leadingAnchor.constraint(equalTo: descCard.leadingAnchor, constant: 14),
-      descLabel.trailingAnchor.constraint(equalTo: descCard.trailingAnchor, constant: -14),
+      descLabel.leadingAnchor.constraint(equalTo: descCard.leadingAnchor, constant: 10),
+      descLabel.trailingAnchor.constraint(equalTo: descCard.trailingAnchor, constant: -10),
       descLabel.topAnchor.constraint(equalTo: descCard.topAnchor, constant: 14),
       descLabel.bottomAnchor.constraint(equalTo: descCard.bottomAnchor, constant: -14),
     ])

@@ -508,7 +508,7 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
     UIColor { trait in
       let base = trait.userInterfaceStyle == .dark
         ? Self.tabSoftColors[index] : Self.tabDeepColors[index]
-      return selected ? base : base.withAlphaComponent(0.62)
+      return selected ? base : base.withAlphaComponent(0.80)
     }
   }
 

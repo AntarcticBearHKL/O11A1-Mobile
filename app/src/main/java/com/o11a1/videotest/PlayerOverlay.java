@@ -1240,7 +1240,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             int soft = TAB_SOFT[i];
             int deep = TAB_DEEP[i];
             int base = dark ? soft : deep;
-            int fg = on ? base : (base & 0x00FFFFFF) | 0x9E000000;
+            int fg = on ? base : (base & 0x00FFFFFF) | 0xCC000000;
             tabButtons[i].setTextColor(fg);
             tabButtons[i].setTypeface(NativeTheme.titleTypeface());
             tabButtons[i].setCompoundDrawableTintList(ColorStateList.valueOf(fg));
