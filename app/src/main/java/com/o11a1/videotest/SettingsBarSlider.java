@@ -19,7 +19,6 @@ final class SettingsBarSlider extends View {
     private final Paint valuePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final float radius;
-    private final float inset;
     private int accentColor;
     private float value = 0f;
     private String title = "";
@@ -30,7 +29,6 @@ final class SettingsBarSlider extends View {
     SettingsBarSlider(Context context) {
         super(context);
         radius = NativeTheme.dp(context, 6);
-        inset = NativeTheme.dp(context, 8);
         accentColor = NativeTheme.navBlue(context);
         fillPaint.setColor(NativeTheme.navSoft(context));
         titlePaint.setTextSize(NativeTheme.dp(context, 13.5f));
@@ -39,7 +37,7 @@ final class SettingsBarSlider extends View {
         valuePaint.setTextSize(NativeTheme.dp(context, 12));
         valuePaint.setTypeface(NativeTheme.numberTypeface());
         valuePaint.setColor(NativeTheme.secondary(context));
-        valuePaint.setTextAlign(Paint.Align.RIGHT);
+        valuePaint.setTextAlign(Paint.Align.LEFT);
         setClickable(true);
         setFocusable(true);
     }
@@ -81,11 +79,13 @@ final class SettingsBarSlider extends View {
             (titlePaint.ascent() + titlePaint.descent()) / 2f;
         float valueBaseline = centerY -
             (valuePaint.ascent() + valuePaint.descent()) / 2f;
-        float valueX = getWidth() - inset;
+        float valueX = Math.max(1f,
+            getWidth() - NativeTheme.dp(getContext(), 96)
+                + NativeTheme.dp(getContext(), 1));
 
         titlePaint.setColor(accentColor);
         valuePaint.setColor(NativeTheme.secondary(getContext()));
-        canvas.drawText(title, 0f, titleBaseline, titlePaint);
+        canvas.drawText(title, NativeTheme.dp(getContext(), 1), titleBaseline, titlePaint);
         canvas.drawText(valueText, valueX, valueBaseline, valuePaint);
     }
 

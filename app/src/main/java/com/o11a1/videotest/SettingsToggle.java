@@ -22,7 +22,7 @@ final class SettingsToggle extends View {
         accentColor = NativeTheme.navBlue(context);
         textPaint.setTextSize(NativeTheme.dp(context, 12.5f));
         textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        textPaint.setTextAlign(Paint.Align.RIGHT);
+        textPaint.setTextAlign(Paint.Align.LEFT);
         setClickable(true);
         setFocusable(true);
         updateAppearance();
@@ -58,7 +58,7 @@ final class SettingsToggle extends View {
         if (getWidth() <= 0 || getHeight() <= 0) return;
         float baseline = getHeight() / 2f - (textPaint.ascent() + textPaint.descent()) / 2f;
         canvas.drawText(checked ? "ON" : "OFF",
-            getWidth(), baseline, textPaint);
+            0f, baseline, textPaint);
     }
 
     @Override protected void drawableStateChanged() {

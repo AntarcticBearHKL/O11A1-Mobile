@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -166,19 +167,27 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         TextView titleView = titleView(title);
         row.addView(titleView, new LinearLayout.LayoutParams(0,
             LayoutParams.WRAP_CONTENT, 1f));
+        FrameLayout trailing = new FrameLayout(context);
+        LinearLayout.LayoutParams trailingParams = new LinearLayout.LayoutParams(
+            dp(96), LayoutParams.MATCH_PARENT);
+        row.addView(trailing, trailingParams);
+
         TextView valueView = valueView(value);
-        row.addView(valueView, new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams valueParams = new FrameLayout.LayoutParams(
+            dp(80), LayoutParams.WRAP_CONTENT,
+            Gravity.START | Gravity.CENTER_VERTICAL);
+        trailing.addView(valueView, valueParams);
         TextView chevron = new TextView(context);
         chevron.setText("\u203A");
         chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         chevron.setTextColor(NativeTheme.tertiary(context));
-        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        chevronParams.leftMargin = dp(6);
-        row.addView(chevron, chevronParams);
+        FrameLayout.LayoutParams chevronParams = new FrameLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+            Gravity.END | Gravity.CENTER_VERTICAL);
+        trailing.addView(chevron, chevronParams);
         row.setOnClickListener(v -> action.run());
-        list.addView(row, rowParams());        return valueView;
+        list.addView(row, rowParams());
+        return valueView;
     }
 
     private SettingsToggle addToggle(String title, boolean isOn,
@@ -187,13 +196,20 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         TextView titleView = titleView(title);
         row.addView(titleView, new LinearLayout.LayoutParams(0,
             LayoutParams.WRAP_CONTENT, 1f));
+        FrameLayout trailing = new FrameLayout(context);
+        LinearLayout.LayoutParams trailingParams = new LinearLayout.LayoutParams(
+            dp(96), LayoutParams.MATCH_PARENT);
+        row.addView(trailing, trailingParams);
+
         SettingsToggle toggle = new SettingsToggle(context);
         toggle.setChecked(isOn);
         toggle.setContentDescription(title);
         toggle.setOnCheckedChangeListener(listener);
         row.setOnClickListener(v -> toggle.toggle());
-        row.addView(toggle, new LinearLayout.LayoutParams(dp(76), dp(52)));
-        list.addView(row, rowParams());        return toggle;
+        trailing.addView(toggle, new FrameLayout.LayoutParams(
+            dp(96), dp(52), Gravity.START | Gravity.CENTER_VERTICAL));
+        list.addView(row, rowParams());
+        return toggle;
     }
 
     private void addSpeedSlider() {
@@ -207,8 +223,8 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         });
         LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, dp(52));
-        barParams.leftMargin = dp(6);
-        barParams.rightMargin = dp(10);
+        barParams.leftMargin = dp(7);
+        barParams.rightMargin = dp(11);
         barParams.bottomMargin = dp(4);
         list.addView(bar, barParams);    }
 
@@ -283,8 +299,9 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         view.setText(text);
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         view.setTextColor(NativeTheme.secondary(context));
-        view.setGravity(Gravity.END);
+        view.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         view.setMaxLines(1);
+        view.setEllipsize(TextUtils.TruncateAt.END);
         return view;
     }
 

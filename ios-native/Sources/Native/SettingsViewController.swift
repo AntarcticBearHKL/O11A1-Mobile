@@ -455,7 +455,7 @@ private final class SettingsRowCell: UITableViewCell {
 
     valueLabel.font = UIFont.systemFont(ofSize: 12, weight: .regular)
     valueLabel.textColor = NativeTheme.secondary
-    valueLabel.textAlignment = .right
+    valueLabel.textAlignment = .left
     valueLabel.setContentHuggingPriority(.required, for: .horizontal)
 
     chevron.image = UIImage(systemName: "chevron.right",
@@ -467,13 +467,35 @@ private final class SettingsRowCell: UITableViewCell {
     toggle.setContentHuggingPriority(.required, for: .horizontal)
     toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
 
+    let trailing = UIView()
+    trailing.translatesAutoresizingMaskIntoConstraints = false
+    trailing.widthAnchor.constraint(equalToConstant: 96).isActive = true
+    trailing.heightAnchor.constraint(equalToConstant: 48).isActive = true
+    [valueLabel, chevron, toggle].forEach {
+      $0.translatesAutoresizingMaskIntoConstraints = false
+      trailing.addSubview($0)
+    }
+    NSLayoutConstraint.activate([
+      valueLabel.leadingAnchor.constraint(equalTo: trailing.leadingAnchor),
+      valueLabel.centerYAnchor.constraint(equalTo: trailing.centerYAnchor),
+      valueLabel.widthAnchor.constraint(equalToConstant: 76),
+
+      chevron.trailingAnchor.constraint(equalTo: trailing.trailingAnchor),
+      chevron.centerYAnchor.constraint(equalTo: trailing.centerYAnchor),
+      chevron.widthAnchor.constraint(equalToConstant: 12),
+      chevron.heightAnchor.constraint(equalToConstant: 12),
+
+      toggle.leadingAnchor.constraint(equalTo: trailing.leadingAnchor),
+      toggle.centerYAnchor.constraint(equalTo: trailing.centerYAnchor),
+    ])
+
     let spacer = UIView()
     spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
     spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     titleRow.axis = .horizontal
     titleRow.alignment = .center
     titleRow.spacing = 8
-    [titleLabel, spacer, valueLabel, chevron, toggle].forEach {
+    [titleLabel, spacer, trailing].forEach {
       titleRow.addArrangedSubview($0)
     }
     body.addArrangedSubview(titleRow)
@@ -496,7 +518,7 @@ private final class SettingsRowCell: UITableViewCell {
     sliderHeight.priority = UILayoutPriority(999)
     sliderHeight.isActive = true
 
-    let toggleWidth = toggle.widthAnchor.constraint(equalToConstant: 76)
+    let toggleWidth = toggle.widthAnchor.constraint(equalToConstant: 96)
     toggleWidth.priority = UILayoutPriority(999)
     toggleWidth.isActive = true
     let toggleHeight = toggle.heightAnchor.constraint(equalToConstant: 48)
@@ -573,7 +595,7 @@ private final class SettingsRowCell: UITableViewCell {
                        action: @escaping (Float) -> Void) {
     reset()
     titleRow.isHidden = true
-    body.layoutMargins = UIEdgeInsets(top: 2, left: 4, bottom: 2, right: 6)
+    body.layoutMargins = UIEdgeInsets(top: 2, left: 5, bottom: 2, right: 7)
     slider.isHidden = false
     slider.configure(title: title, valueText: format(fraction),
                      value: max(0, min(1, fraction)))
@@ -645,7 +667,7 @@ private final class SettingsBarSlider: UIControl {
     titleLabel.isUserInteractionEnabled = false
     valueLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     valueLabel.textColor = NativeTheme.secondary
-    valueLabel.textAlignment = .right
+    valueLabel.textAlignment = .left
     valueLabel.isUserInteractionEnabled = false
     addSubview(titleLabel)
     addSubview(valueLabel)
@@ -676,12 +698,13 @@ private final class SettingsBarSlider: UIControl {
     fill.layer.cornerCurve = .continuous
 
     let inset: CGFloat = 6
-    let valueWidth = min(bounds.width * 0.45,
-                         max(1, valueLabel.intrinsicContentSize.width))
-    valueLabel.frame = CGRect(x: bounds.width - inset - valueWidth,
-                              y: 0, width: valueWidth, height: bounds.height)
-    titleLabel.frame = CGRect(x: 0, y: 0,
-                              width: max(1, valueLabel.frame.minX - 8),
+    let valueColumn: CGFloat = 96
+    let valueX = max(1, bounds.width - valueColumn + 1)
+    valueLabel.frame = CGRect(x: valueX, y: 0,
+                              width: max(1, valueColumn - inset - 1),
+                              height: bounds.height)
+    titleLabel.frame = CGRect(x: 1, y: 0,
+                              width: max(1, valueLabel.frame.minX - 9),
                               height: bounds.height)
   }
 
@@ -723,7 +746,7 @@ private final class SettingsToggleControl: UIControl {
     accessibilityLabel = "开关"
 
     label.font = UIFont.systemFont(ofSize: 12.5, weight: .semibold)
-    label.textAlignment = .right
+    label.textAlignment = .left
     label.isUserInteractionEnabled = false
     addSubview(label)
 
@@ -736,7 +759,7 @@ private final class SettingsToggleControl: UIControl {
   }
 
   override var intrinsicContentSize: CGSize {
-    CGSize(width: 76, height: 48)
+    CGSize(width: 96, height: 48)
   }
 
   override func layoutSubviews() {
