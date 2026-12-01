@@ -41,10 +41,15 @@ final class CommentImageStrip: UIView {
       return
     }
     isHidden = false
-    let columns = self.urls.count <= 2 ? 2 : 3
-    let tileHeight: CGFloat = compact
-      ? (columns == 2 ? 92 : 76)
-      : (columns == 2 ? 136 : 104)
+    let columns = self.urls.count == 1 ? 1 : (self.urls.count == 2 ? 2 : 3)
+    let tileHeight: CGFloat
+    if columns == 1 {
+      tileHeight = compact ? 120 : 170
+    } else if columns == 2 {
+      tileHeight = compact ? 92 : 136
+    } else {
+      tileHeight = compact ? 76 : 104
+    }
     let rows = (self.urls.count + columns - 1) / columns
     heightConstraint?.constant = CGFloat(rows) * tileHeight
       + CGFloat(max(0, rows - 1)) * 6
@@ -85,7 +90,7 @@ final class CommentImageStrip: UIView {
     imageView.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
     if loadImage {
-      ImageLoader.shared.load(url, into: imageView)
+      ImageLoader.shared.load(url, into: imageView, allowAnimation: true)
     }
     return imageView
   }
@@ -271,7 +276,7 @@ private final class ZoomPageView: UIView, UIScrollViewDelegate {
     imageView.backgroundColor = .black
     imageView.isUserInteractionEnabled = true
     scroll.addSubview(imageView)
-    ImageLoader.shared.load(url, into: imageView)
+    ImageLoader.shared.load(url, into: imageView, allowAnimation: true)
 
     let doubleTap = UITapGestureRecognizer(
       target: self, action: #selector(handleDoubleTap(_:)))

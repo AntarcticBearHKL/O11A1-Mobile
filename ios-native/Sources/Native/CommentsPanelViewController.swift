@@ -588,6 +588,20 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     guard table.numberOfRows(inSection: 0) > index else { return }
     let expanded = expandedRoots.contains(root)
     let width = max(1, table.bounds.width)
+    // Freeze every row above the toggled comment before a row reload. Rows
+    // that were never measured could otherwise be sized through a different
+    // path during the same table pass, which made earlier comments and replies
+    // appear to shrink.
+    if index > 0 {
+      for row in 0..<index {
+        let entry = items[row]
+        guard rowHeightOverrides[entry.rpid] == nil else { continue }
+        rowHeightOverrides[entry.rpid] = measuredCommentHeight(
+          row: row,
+          expanded: expandedRoots.contains(entry.rpid),
+          width: width)
+      }
+    }
     // Pin the topmost visible row before the height change. Everything above
     // the toggled comment keeps its height, so pinning that row keeps the
     // tapped comment (and the rest of the visible list) at the same spot.
@@ -595,8 +609,12 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     let oldOffset = table.contentOffset.y
     let oldHeight = rowHeightOverrides[root]
       ?? table.rectForRow(at: indexPath).height
-    let targetHeight = measuredCommentHeight(row: index, expanded: expanded,
-                                             width: width)
+    let measuredHeight = measuredCommentHeight(row: index, expanded: expanded,
+                                               width: width)
+    // An expanded comment may grow while more replies arrive, but it must
+    // never shrink on a load-more reload. Collapsing is the only path that is
+    // allowed to reduce the height.
+    let targetHeight = expanded ? max(oldHeight, measuredHeight) : measuredHeight
     rowHeightOverrides[root] = targetHeight
     // One synchronous reload with an explicit height: the cell is never laid
     // out through an estimated/self-sized intermediate height. Disabling the
@@ -613,8 +631,9 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       // height than the sizing cell, apply it now, before anything is drawn.
       if let cell = self.table.cellForRow(at: indexPath) as? PanelCommentCell {
         let fitted = cell.fittingHeight(width: width)
-        if abs(fitted - targetHeight) > 0.5 {
-          self.rowHeightOverrides[root] = fitted
+        let applied = expanded ? max(targetHeight, fitted) : fitted
+        if abs(applied - targetHeight) > 0.5 {
+          self.rowHeightOverrides[root] = applied
           self.table.reloadRows(at: [indexPath], with: .none)
           self.table.layoutIfNeeded()
         }
@@ -1329,8 +1348,13 @@ private final class PanelCellTapDelegate: NSObject, UIGestureRecognizerDelegate 
                          shouldReceive touch: UITouch) -> Bool {
     var view = touch.view
     while let current = view {
-      if current is UIControl || current is CommentImageStrip {
+      if current is UIControl {
         return false
+      }
+      if current is CommentImageStrip {
+        // Only the picture tile owns the touch (it opens the viewer). Gaps,
+        // spacers and the strip background remain part of the reply toggle.
+        return !(touch.view is UIImageView)
       }
       view = current.superview
     }

@@ -727,8 +727,9 @@ final class CommentsPanelView extends FrameLayout {
                         outline.setCornerRadius(NativeTheme.dp(getContext(), 3.5f));
                         outline.setStroke(Math.max(1, NativeTheme.dp(getContext(), 1)), border);
                         more.setBackground(outline);
-                        more.setEnabled(showMore && !state.loading);
+                        more.setEnabled(true);
                         more.setOnClickListener(v -> {
+                            if (!showMore || state.loading) return;
                             if (onLoadMore != null) onLoadMore.run();
                         });
                         LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(
@@ -882,10 +883,10 @@ final class CommentsPanelView extends FrameLayout {
                 return;
             }
             setVisibility(VISIBLE);
-            int columns = urls.size() <= 2 ? 2 : 3;
+            int columns = urls.size() == 1 ? 1 : (urls.size() == 2 ? 2 : 3);
             int tileHeight = compact
-                ? NativeTheme.dp(getContext(), columns == 2 ? 92 : 76)
-                : NativeTheme.dp(getContext(), columns == 2 ? 136 : 104);
+                ? NativeTheme.dp(getContext(), columns == 1 ? 120 : (columns == 2 ? 92 : 76))
+                : NativeTheme.dp(getContext(), columns == 1 ? 170 : (columns == 2 ? 136 : 104));
             int rows = (urls.size() + columns - 1) / columns;
             for (int row = 0; row < rows; row++) {
                 LinearLayout line = new LinearLayout(getContext());

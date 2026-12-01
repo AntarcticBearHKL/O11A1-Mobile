@@ -1,4 +1,5 @@
 import UIKit
+import ImageIO
 
 final class ImageLoader {
   static let shared = ImageLoader()
@@ -51,25 +52,30 @@ final class ImageLoader {
     return result
   }
 
-  private func cacheKey(_ urlString: String, maxPixelSize: CGFloat) -> NSString {
-    "\(urlString)|\(Int(maxPixelSize.rounded()))" as NSString
+  private func cacheKey(_ urlString: String, maxPixelSize: CGFloat,
+                        animated: Bool = false) -> NSString {
+    "\(urlString)|\(Int(maxPixelSize.rounded()))|\(animated ? "a" : "s")" as NSString
   }
 
   private func pixelCost(_ image: UIImage) -> Int {
     let width = image.size.width * image.scale
     let height = image.size.height * image.scale
-    return max(1, Int(width * height * 4))
+    let frames = max(1, image.images?.count ?? 1)
+    return max(1, Int(width * height * 4) * frames)
   }
 
   func load(_ urlString: String, into imageView: UIImageView,
-            placeholder: UIImage? = nil, maxPixelSize: CGFloat = 1200) {
+            placeholder: UIImage? = nil, maxPixelSize: CGFloat = 1200,
+            allowAnimation: Bool = false) {
     load(urlString, into: imageView, placeholder: placeholder,
-         maxPixelSize: maxPixelSize, attempt: 0)
+         maxPixelSize: maxPixelSize, allowAnimation: allowAnimation, attempt: 0)
   }
 
   private func load(_ urlString: String, into imageView: UIImageView,
-                    placeholder: UIImage?, maxPixelSize: CGFloat, attempt: Int) {
-    let key = cacheKey(urlString, maxPixelSize: maxPixelSize)
+                    placeholder: UIImage?, maxPixelSize: CGFloat,
+                    allowAnimation: Bool, attempt: Int) {
+    let key = cacheKey(urlString, maxPixelSize: maxPixelSize,
+                       animated: allowAnimation)
     imageView.accessibilityIdentifier = key as String
     imageView.image = placeholder
     guard !urlString.isEmpty else { return }
@@ -81,8 +87,8 @@ final class ImageLoader {
       diskQueue.async { [weak self, weak imageView] in
         guard let self = self,
               let data = try? Data(contentsOf: diskURL),
-              let raw = UIImage(data: data) else { return }
-        let image = self.decoded(raw, maxPixelSize: maxPixelSize)
+              let image = self.image(from: data, maxPixelSize: maxPixelSize,
+                                     allowAnimation: allowAnimation) else { return }
         self.cache.setObject(image, forKey: key, cost: self.pixelCost(image))
         DispatchQueue.main.async {
           guard let imageView = imageView,
@@ -97,17 +103,18 @@ final class ImageLoader {
     request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
     session.dataTask(with: request) { [weak self, weak imageView] data, _, _ in
       guard let self = self, let data = data,
-            let raw = UIImage(data: data) else {
+            let image = self.image(from: data, maxPixelSize: maxPixelSize,
+                                   allowAnimation: allowAnimation) else {
         guard let self = self, attempt < 3 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
           guard let imageView = imageView,
                 imageView.accessibilityIdentifier == key as String else { return }
           self.load(urlString, into: imageView, placeholder: placeholder,
-                    maxPixelSize: maxPixelSize, attempt: attempt + 1)
+                    maxPixelSize: maxPixelSize, allowAnimation: allowAnimation,
+                    attempt: attempt + 1)
         }
         return
       }
-      let image = self.decoded(raw, maxPixelSize: maxPixelSize)
       self.cache.setObject(image, forKey: key, cost: self.pixelCost(image))
       if let diskURL = self.diskURL(for: urlString) {
         self.diskQueue.async {
@@ -120,6 +127,48 @@ final class ImageLoader {
         imageView.image = image
       }
     }.resume()
+  }
+
+  private func image(from data: Data, maxPixelSize: CGFloat,
+                     allowAnimation: Bool) -> UIImage? {
+    if allowAnimation, let animated = animatedImage(from: data,
+                                                    maxPixelSize: maxPixelSize) {
+      return animated
+    }
+    guard let raw = UIImage(data: data) else { return nil }
+    return decoded(raw, maxPixelSize: maxPixelSize)
+  }
+
+  /// Decode GIF/APNG data into a UIKit animated image so comment pictures can
+  /// move. Static images keep the existing single-frame fast path.
+  private func animatedImage(from data: Data, maxPixelSize: CGFloat) -> UIImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+      return nil
+    }
+    let count = CGImageSourceGetCount(source)
+    guard count > 1 else { return nil }
+    let frameLimit = min(count, 60)
+    var frames: [UIImage] = []
+    frames.reserveCapacity(frameLimit)
+    var duration: Double = 0
+    for index in 0..<frameLimit {
+      guard let cg = CGImageSourceCreateImageAtIndex(source, index, nil) else {
+        continue
+      }
+      let frame = UIImage(cgImage: cg)
+      frames.append(decoded(frame, maxPixelSize: min(maxPixelSize, 640)))
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil)
+        as NSDictionary?
+      let gif = properties?[kCGImagePropertyGIFDictionary] as? NSDictionary
+      let png = properties?[kCGImagePropertyAPNGDictionary] as? NSDictionary
+      let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? NSNumber)?.doubleValue
+        ?? (gif?[kCGImagePropertyGIFDelayTime] as? NSNumber)?.doubleValue
+        ?? (png?[kCGImagePropertyAPNGDelayTime] as? NSNumber)?.doubleValue
+        ?? 0.1
+      duration += min(0.5, max(0.02, delay))
+    }
+    guard !frames.isEmpty else { return nil }
+    return UIImage.animatedImage(with: frames, duration: max(0.02, duration))
   }
 
   func cachedImage(_ urlString: String, maxPixelSize: CGFloat = 1200) -> UIImage? {
