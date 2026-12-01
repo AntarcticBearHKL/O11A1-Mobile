@@ -29,6 +29,7 @@ final class DynamicItem {
     String linkCover = "";
     String linkLabel = "";
     String linkURL = "";
+    DynamicItem shared;
 
     static DynamicItem from(JSONObject json) {
         DynamicItem item = new DynamicItem();
@@ -69,6 +70,8 @@ final class DynamicItem {
             item.linkLabel = link.optString("label", "");
             item.linkURL = link.optString("url", "");
         }
+        JSONObject shared = json.optJSONObject("shared");
+        if (shared != null) item.shared = DynamicItem.from(shared);
         if (item.author.isEmpty()) item.author = "用户";
         return item;
     }

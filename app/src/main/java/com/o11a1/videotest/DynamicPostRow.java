@@ -26,6 +26,10 @@ final class DynamicPostRow extends FrameLayout {
         void open(DynamicItem item, View source);
     }
 
+    interface OnVideo {
+        void open(VideoItem item, View source);
+    }
+
     interface OnProfile {
         void open(long mid);
     }
@@ -52,10 +56,12 @@ final class DynamicPostRow extends FrameLayout {
     private final ImageView articleCover;
     private final TextView articleTitle;
     private final TextView articleTag;
+    private final DynamicSharedCard sharedCard;
     private final TextView likeCount;
     private final TextView commentCount;
     private final View separator;
     private final OnOpen onOpen;
+    private final OnVideo onVideo;
     private final OnProfile onProfile;
     private final OnArticle onArticle;
     private final OnLink onLink;
@@ -65,10 +71,11 @@ final class DynamicPostRow extends FrameLayout {
     private String linkURL = "";
     private String linkTitleText = "";
 
-    DynamicPostRow(Context context, OnOpen onOpen, OnProfile onProfile,
-                   OnArticle onArticle, OnLink onLink) {
+    DynamicPostRow(Context context, OnOpen onOpen, OnVideo onVideo,
+                   OnProfile onProfile, OnArticle onArticle, OnLink onLink) {
         super(context);
         this.onOpen = onOpen;
+        this.onVideo = onVideo;
         this.onProfile = onProfile;
         this.onArticle = onArticle;
         this.onLink = onLink;
@@ -277,6 +284,20 @@ final class DynamicPostRow extends FrameLayout {
         articleTitleParams.topMargin = dp(3);
         articleText.addView(articleTitle, articleTitleParams);
 
+        sharedCard = new DynamicSharedCard(context,
+            (video, source) -> {
+                if (onVideo != null) onVideo.open(video, source);
+            },
+            onArticle, onLink);
+        sharedCard.setVisibility(GONE);
+        LinearLayout.LayoutParams sharedParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT);
+        sharedParams.topMargin = dp(12);
+        sharedParams.leftMargin = dp(10);
+        sharedParams.rightMargin = dp(10);
+        content.addView(sharedCard, sharedParams);
+
         LinearLayout footer = new LinearLayout(context);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.CENTER_VERTICAL);
@@ -403,6 +424,16 @@ final class DynamicPostRow extends FrameLayout {
             articleCard.setVisibility(GONE);
             Glide.with(this).clear(articleCover);
             articleCover.setImageDrawable(null);
+        }
+
+        if (value.shared != null) {
+            sharedCard.setVisibility(VISIBLE);
+            sharedCard.bind(value.shared);
+        } else if ("forward".equals(value.kind)) {
+            sharedCard.setVisibility(VISIBLE);
+            sharedCard.bind(null);
+        } else {
+            sharedCard.setVisibility(GONE);
         }
 
         likeCount.setText(NativeTheme.count(value.likes));

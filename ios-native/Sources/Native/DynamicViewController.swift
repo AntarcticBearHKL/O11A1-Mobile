@@ -401,6 +401,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
   private let articleCover = UIImageView()
   private let articleTitle = UILabel()
   private let articleTag = UILabel()
+  private let sharedCard = DynamicSharedView()
   private let likeIcon = UIImageView()
   private let likeLabel = UILabel()
   private let commentIcon = UIImageView()
@@ -498,6 +499,10 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     videoCard.isHidden = true
     buildArticleCard()
     articleCard.isHidden = true
+    sharedCard.isHidden = true
+    sharedCard.onVideo = { [weak self] video in self?.onVideo?(video) }
+    sharedCard.onArticle = { [weak self] cvid, title in self?.onArticle?(cvid, title) }
+    sharedCard.onLink = { [weak self] url, title in self?.onLink?(url, title) }
     let footer = buildFooter()
 
     let top = UIStackView(arrangedSubviews: [header, text])
@@ -507,7 +512,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     top.directionalLayoutMargins = NSDirectionalEdgeInsets(
       top: 10, leading: 10, bottom: 0, trailing: 10)
 
-    let bottom = UIStackView(arrangedSubviews: [videoCard, articleCard, footer])
+    let bottom = UIStackView(arrangedSubviews: [videoCard, articleCard, sharedCard, footer])
     bottom.axis = .vertical
     bottom.spacing = 12
     bottom.isLayoutMarginsRelativeArrangement = true
@@ -747,6 +752,16 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
       articleCard.isHidden = true
     }
 
+    if let shared = item.shared {
+      sharedCard.isHidden = false
+      sharedCard.configure(shared)
+    } else if item.kind == "forward" {
+      sharedCard.isHidden = false
+      sharedCard.configureUnavailable()
+    } else {
+      sharedCard.isHidden = true
+    }
+
     likeLabel.text = o11a1Count(Int64(item.likes))
     commentLabel.text = o11a1Count(Int64(item.comments))
     separator.backgroundColor = NativeTheme.commentSeparator
@@ -814,6 +829,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
                          shouldReceive touch: UITouch) -> Bool {
     if touch.view?.isDescendant(of: videoCard) == true { return false }
     if touch.view?.isDescendant(of: articleCard) == true { return false }
+    if touch.view?.isDescendant(of: sharedCard) == true { return false }
     if touch.view?.isDescendant(of: avatar) == true { return false }
     var view = touch.view
     while let current = view {

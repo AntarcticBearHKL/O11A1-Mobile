@@ -1863,6 +1863,10 @@ final class BiliExtras {
     }
 
     private JSONObject dynamicRow(JSONObject item) {
+        return dynamicRow(item, 0);
+    }
+
+    private JSONObject dynamicRow(JSONObject item, int depth) {
         try {
             JSONObject modules = item.optJSONObject("modules");
             if (modules == null) return null;
@@ -1887,7 +1891,12 @@ final class BiliExtras {
             JSONObject article = major == null ? null : major.optJSONObject("article");
             JSONObject ugc = additional == null ? null : additional.optJSONObject("ugc");
             JSONObject common = additional == null ? null : additional.optJSONObject("common");
-            if (common != null) row.put("link", dynamicCommon(common));
+            JSONObject majorCommon = major == null ? null : major.optJSONObject("common");
+            if (common != null) {
+                row.put("link", dynamicCommon(common));
+            } else if (majorCommon != null && archive == null && article == null && ugc == null) {
+                row.put("link", dynamicCommon(majorCommon));
+            }
             if (archive != null) {
                 row.put("kind", "video");
                 row.put("video", dynamicVideo(item, archive));
@@ -1929,6 +1938,17 @@ final class BiliExtras {
             JSONObject comment = stat == null ? null : stat.optJSONObject("comment");
             row.put("likes", like == null ? 0 : like.optInt("count", 0));
             row.put("comments", comment == null ? 0 : comment.optInt("count", 0));
+            JSONObject orig = item.optJSONObject("orig");
+            if (orig != null && depth < 1) {
+                JSONObject shared = dynamicRow(orig, depth + 1);
+                if (shared != null) row.put("shared", shared);
+            }
+            if ("DYNAMIC_TYPE_FORWARD".equals(item.optString("type", ""))) {
+                String kind = row.optString("kind", "");
+                if (kind.isEmpty() || "text".equals(kind)) {
+                    row.put("kind", "forward");
+                }
+            }
             return row;
         } catch (Throwable ignored) {
             return null;

@@ -2490,7 +2490,7 @@ final class O11A1BiliClient {
     ]
   }
 
-  private func dynamicRow(_ item: [String: Any]) -> [String: Any]? {
+  private func dynamicRow(_ item: [String: Any], depth: Int = 0) -> [String: Any]? {
     let modules = item["modules"] as? [String: Any]
     guard let modules = modules else { return nil }
     let basic = item["basic"] as? [String: Any]
@@ -2517,6 +2517,11 @@ final class O11A1BiliClient {
     ]
     if let common = additional?["common"] as? [String: Any] {
       output["link"] = dynamicCommon(common)
+    } else if let majorCommon = major?["common"] as? [String: Any],
+              major?["archive"] as? [String: Any] == nil,
+              major?["article"] as? [String: Any] == nil,
+              additional?["ugc"] as? [String: Any] == nil {
+      output["link"] = dynamicCommon(majorCommon)
     }
     if let archive = major?["archive"] as? [String: Any] {
       output["kind"] = "video"
@@ -2545,6 +2550,16 @@ final class O11A1BiliClient {
     if let stats = modules["module_stat"] as? [String: Any] {
       output["likes"] = o11a1Int((stats["like"] as? [String: Any])?["count"])
       output["comments"] = o11a1Int((stats["comment"] as? [String: Any])?["count"])
+    }
+    if depth < 1, let orig = item["orig"] as? [String: Any],
+       let shared = dynamicRow(orig, depth: depth + 1) {
+      output["shared"] = shared
+    }
+    if o11a1String(item["type"]) == "DYNAMIC_TYPE_FORWARD" {
+      let kind = o11a1String(output["kind"])
+      if kind.isEmpty || kind == "text" {
+        output["kind"] = "forward"
+      }
     }
     return output
   }

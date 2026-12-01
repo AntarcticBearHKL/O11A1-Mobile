@@ -125,7 +125,11 @@ final class DynamicView extends FrameLayout {
 
     private void addRow(DynamicItem item) {
         DynamicPostRow row = new DynamicPostRow(
-            getContext(), this::openPost, onProfile, onArticle, onLink);
+            getContext(), this::openPost,
+            (video, source) -> {
+                if (onVideo != null) onVideo.open(video, source);
+            },
+            onProfile, onArticle, onLink);
         row.bind(item, rowsView.getChildCount() != 0);
         rowsView.addView(row, new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));

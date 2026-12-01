@@ -140,6 +140,7 @@ struct DynamicItem {
   var linkCover = ""
   var linkLabel = ""
   var linkURL = ""
+  var shared: DynamicShared?
 
   init() {}
 
@@ -157,6 +158,56 @@ struct DynamicItem {
     text = o11a1String(json["text"])
     likes = o11a1Int(json["likes"])
     comments = o11a1Int(json["comments"])
+    if let rows = json["images"] as? [String] {
+      images = rows.filter { !$0.isEmpty }
+    } else if let rows = json["images"] as? [Any] {
+      images = rows.compactMap { o11a1String($0) }.filter { !$0.isEmpty }
+    }
+    if let payload = json["video"] as? [String: Any] {
+      video = VideoItem(json: payload)
+    }
+    if let article = json["article"] as? [String: Any] {
+      articleId = o11a1Int64(article["id"])
+      articleTitle = o11a1String(article["title"])
+      articleCover = o11a1HTTPS(o11a1String(article["cover"]))
+      articleSummary = o11a1String(article["summary"])
+    }
+    if let link = json["link"] as? [String: Any] {
+      linkTitle = o11a1String(link["title"])
+      linkCover = o11a1HTTPS(o11a1String(link["cover"]))
+      linkLabel = o11a1String(link["label"])
+      linkURL = o11a1String(link["url"])
+    }
+    if let payload = json["shared"] as? [String: Any] {
+      shared = DynamicShared(json: payload)
+    }
+    if author.isEmpty { author = "用户" }
+  }
+}
+
+struct DynamicShared {
+  var kind = ""
+  var author = "用户"
+  var avatar = ""
+  var mid: Int64 = 0
+  var text = ""
+  var images: [String] = []
+  var video: VideoItem?
+  var articleId: Int64 = 0
+  var articleTitle = ""
+  var articleCover = ""
+  var articleSummary = ""
+  var linkTitle = ""
+  var linkCover = ""
+  var linkLabel = ""
+  var linkURL = ""
+
+  init(json: [String: Any]) {
+    kind = o11a1String(json["kind"])
+    author = o11a1String(json["author"])
+    avatar = o11a1HTTPS(o11a1String(json["avatar"]))
+    mid = o11a1Int64(json["mid"])
+    text = o11a1String(json["text"])
     if let rows = json["images"] as? [String] {
       images = rows.filter { !$0.isEmpty }
     } else if let rows = json["images"] as? [Any] {
