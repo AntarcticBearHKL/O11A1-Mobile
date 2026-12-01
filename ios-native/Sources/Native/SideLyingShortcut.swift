@@ -1,6 +1,7 @@
 import UIKit
 
-/// Global two-finger long press that flips side-lying mode from any screen.
+/// Global two-finger double tap or long press that flips side-lying mode
+/// from any screen.
 final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
   static let shared = SideLyingShortcut()
 
@@ -10,7 +11,13 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
   private var holdStarts: [CGPoint] = []
   private var suppressToken = 0
   private(set) var suppressSingleTap = false
+  private var lastTapAt: CFTimeInterval = 0
+  private var gestureStartedAt: CFTimeInterval = 0
+  private var gestureMoved = false
+  private var longPressFired = false
   private let holdDuration: TimeInterval = 0.55
+  private let tapWindow: CFTimeInterval = 0.36
+  private let doubleTapWindow: CFTimeInterval = 0.50
   private let holdSlop: CGFloat = 20
 
   func install(on window: UIWindow) {
@@ -23,7 +30,7 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
     }
     // Recognize the moment the second finger lands, not on lift. That lets
     // the gate cancel the touch in the card/button below before it can fire a
-    // single-tap action. Only a still two-finger hold toggles the mode.
+    // single-tap action. A two-finger double tap or a still hold toggles it.
     let press = UILongPressGestureRecognizer(
       target: self, action: #selector(twoFingerPress(_:)))
     press.numberOfTouchesRequired = 2
@@ -42,6 +49,9 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
       holdWork?.cancel()
       suppressToken += 1
       suppressSingleTap = true
+      gestureStartedAt = CACurrentMediaTime()
+      gestureMoved = false
+      longPressFired = false
       holdStarts = (0..<gesture.numberOfTouches).map {
         gesture.location(ofTouch: $0, in: gesture.view)
       }
@@ -49,6 +59,8 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
         guard let self = self, let gesture = gesture else { return }
         guard gesture.state == .began || gesture.state == .changed else { return }
         guard !self.holdMoved(gesture) else { return }
+        self.longPressFired = true
+        self.lastTapAt = 0
         self.holdWork = nil
         self.toggle()
       }
@@ -56,10 +68,28 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
       DispatchQueue.main.asyncAfter(deadline: .now() + holdDuration, execute: work)
     case .changed:
       if holdMoved(gesture) {
+        gestureMoved = true
         cancelHold()
       }
-    case .ended, .cancelled, .failed:
+    case .ended:
       cancelHold()
+      let wasLongPress = longPressFired
+      let duration = CACurrentMediaTime() - gestureStartedAt
+      if !wasLongPress && !gestureMoved && duration <= tapWindow {
+        let now = CACurrentMediaTime()
+        if now - lastTapAt <= doubleTapWindow {
+          lastTapAt = 0
+          toggle()
+        } else {
+          lastTapAt = now
+        }
+      } else if !wasLongPress {
+        lastTapAt = 0
+      }
+      scheduleSuppressReset(after: 0.35)
+    case .cancelled, .failed:
+      cancelHold()
+      lastTapAt = 0
       scheduleSuppressReset(after: 0.35)
     default:
       break

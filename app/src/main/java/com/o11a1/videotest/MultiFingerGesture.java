@@ -6,53 +6,63 @@ import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 
-/** Recognizes a still two-finger long press without consuming the first touch. */
-final class MultiFingerLongPress {
+/** Recognizes a two-finger double tap or a still two-finger long press. */
+final class MultiFingerGesture {
     interface Listener {
-        void onTwoFingerLongPress();
+        void onTwoFingerGesture();
     }
 
     private static final long LONG_PRESS_MS = 550;
+    private static final long MAX_TAP_MS = 350;
+    private static final long DOUBLE_TAP_WINDOW_MS = 520;
 
     private final int slop;
     private final Listener listener;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final float[] startX = new float[10];
     private final float[] startY = new float[10];
+    private final Runnable longPressRunnable;
 
     private boolean tracking;
     private boolean active;
     private boolean triggered;
     private boolean swallowing;
     private boolean cancelChildPending;
+    private boolean invalid;
+    private boolean moved;
+    private int maxPointers;
+    private long twoFingerDownAt;
+    private long lastTapAt;
 
-    private final Runnable longPressRunnable;
-
-    MultiFingerLongPress(Context context, Listener listener) {
+    MultiFingerGesture(Context context, Listener listener) {
         this.listener = listener;
         slop = ViewConfiguration.get(context).getScaledTouchSlop() * 2;
         longPressRunnable = () -> {
             if (!active || triggered) return;
             triggered = true;
-            if (listener != null) listener.onTwoFingerLongPress();
+            lastTapAt = 0;
+            if (listener != null) listener.onTwoFingerGesture();
         };
     }
 
     /**
      * Feeds one event to the detector. Returns true while a two-finger gesture
-     * is active; the caller should cancel the child touch so a quick two-finger
-     * tap cannot open a card, and only a still hold toggles the mode.
+     * is active; the caller should cancel the child touch so the gesture cannot
+     * open a card underneath. A quick double tap or a still hold both trigger.
      */
     boolean onTouch(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 reset();
                 tracking = true;
+                maxPointers = 1;
                 recordStarts(event);
                 return false;
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (!tracking) return false;
+                maxPointers = Math.max(maxPointers, event.getPointerCount());
                 if (event.getPointerCount() > 2) {
+                    invalid = true;
                     cancelHold();
                     return swallowing;
                 }
@@ -62,6 +72,7 @@ final class MultiFingerLongPress {
                     cancelChildPending = true;
                     if (!triggered) {
                         active = true;
+                        twoFingerDownAt = event.getEventTime();
                         handler.removeCallbacks(longPressRunnable);
                         handler.postDelayed(longPressRunnable, LONG_PRESS_MS);
                     }
@@ -71,12 +82,14 @@ final class MultiFingerLongPress {
             case MotionEvent.ACTION_MOVE:
                 if (!tracking) return false;
                 if (event.getPointerCount() > 2) {
+                    invalid = true;
                     cancelHold();
-                } else if (active) {
+                } else if (swallowing) {
                     int pointers = Math.min(event.getPointerCount(), 10);
                     for (int i = 0; i < pointers; i += 1) {
                         if (Math.abs(event.getX(i) - startX[i]) > slop
                             || Math.abs(event.getY(i) - startY[i]) > slop) {
+                            moved = true;
                             cancelHold();
                             break;
                         }
@@ -88,10 +101,26 @@ final class MultiFingerLongPress {
                 return swallowing;
             case MotionEvent.ACTION_UP:
                 if (!tracking) return false;
+                handler.removeCallbacks(longPressRunnable);
                 boolean consumed = swallowing;
+                long now = event.getEventTime();
+                boolean tap = !triggered && !invalid && !moved
+                    && maxPointers == 2 && twoFingerDownAt > 0
+                    && now - twoFingerDownAt <= MAX_TAP_MS;
+                if (tap) {
+                    if (lastTapAt > 0 && now - lastTapAt <= DOUBLE_TAP_WINDOW_MS) {
+                        lastTapAt = 0;
+                        if (listener != null) listener.onTwoFingerGesture();
+                    } else {
+                        lastTapAt = now;
+                    }
+                } else if (!triggered) {
+                    lastTapAt = 0;
+                }
                 reset();
                 return consumed;
             case MotionEvent.ACTION_CANCEL:
+                lastTapAt = 0;
                 reset();
                 break;
             default:
@@ -124,6 +153,10 @@ final class MultiFingerLongPress {
         triggered = false;
         swallowing = false;
         cancelChildPending = false;
+        invalid = false;
+        moved = false;
+        maxPointers = 0;
+        twoFingerDownAt = 0;
     }
 
     private void recordStarts(MotionEvent event) {
