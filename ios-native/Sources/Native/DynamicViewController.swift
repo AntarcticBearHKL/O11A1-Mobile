@@ -86,6 +86,11 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     table.separatorStyle = .none
     table.dataSource = self
     table.delegate = self
+    table.sectionHeaderHeight = 0
+    table.sectionFooterHeight = 0
+    if #available(iOS 15.0, *) {
+      table.sectionHeaderTopPadding = 0
+    }
     table.rowHeight = UITableView.automaticDimension
     table.estimatedRowHeight = 330
     table.register(DynamicPostCell.self, forCellReuseIdentifier: DynamicPostCell.reuseID)
@@ -434,6 +439,8 @@ final class DynamicPostCell: UITableViewCell {
     super.init(style: style, reuseIdentifier: reuseIdentifier)
     backgroundColor = .clear
     contentView.backgroundColor = .clear
+    contentView.clipsToBounds = true
+    clipsToBounds = true
     selectionStyle = .none
 
     avatar.contentMode = .scaleAspectFill

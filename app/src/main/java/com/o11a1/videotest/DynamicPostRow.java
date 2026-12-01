@@ -73,6 +73,7 @@ final class DynamicPostRow extends FrameLayout {
         this.onArticle = onArticle;
         this.onLink = onLink;
         setBackgroundColor(Color.TRANSPARENT);
+        setClipChildren(true);
         setClickable(true);
 
         LinearLayout content = new LinearLayout(context);
