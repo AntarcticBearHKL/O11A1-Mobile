@@ -355,6 +355,17 @@ final class BiliExtras {
         return out;
     }
 
+    private static double pictureRatio(JSONObject picture) {
+        double width = picture.optDouble("img_width", 0);
+        double height = picture.optDouble("img_height", 0);
+        if (width <= 0 || height <= 0) {
+            width = picture.optDouble("width", 0);
+            height = picture.optDouble("height", 0);
+        }
+        if (width <= 0 || height <= 0) return 4.0 / 3.0;
+        return Math.max(0.2, Math.min(5.0, width / height));
+    }
+
     private JSONObject replyRow(JSONObject reply) {
         JSONObject row = new JSONObject();
         try {
@@ -376,6 +387,7 @@ final class BiliExtras {
             row.put("time", reply.optLong("ctime", 0));
             row.put("location", location);
             JSONArray pictures = new JSONArray();
+            JSONArray ratios = new JSONArray();
             if (content != null) {
                 JSONArray rows = content.optJSONArray("pictures");
                 if (rows != null) {
@@ -385,17 +397,24 @@ final class BiliExtras {
                         String raw = picture.optString("img_src", "");
                         if (raw.isEmpty()) raw = picture.optString("img_url", "");
                         if (raw.isEmpty()) raw = picture.optString("url", "");
-                        if (!raw.isEmpty()) pictures.put(https(raw));
+                        if (!raw.isEmpty()) {
+                            pictures.put(https(raw));
+                            ratios.put(pictureRatio(picture));
+                        }
                     }
                 }
                 JSONObject single = content.optJSONObject("picture");
                 if (single != null) {
                     String raw = single.optString("img_src", "");
                     if (raw.isEmpty()) raw = single.optString("img_url", "");
-                    if (!raw.isEmpty()) pictures.put(https(raw));
+                    if (!raw.isEmpty()) {
+                        pictures.put(https(raw));
+                        ratios.put(pictureRatio(single));
+                    }
                 }
             }
             row.put("images", pictures);
+            row.put("imageRatios", ratios);
         } catch (Throwable ignored) {}
         return row;
     }

@@ -277,7 +277,7 @@ private final class CommentCell: UITableViewCell {
 
   func configure(_ item: CommentItem) {
     name.text = item.name
-    imageStrip.setImages(item.images)
+    imageStrip.setImages(item.images, ratios: item.imageRatios)
     message.configure(
       text: item.message,
       emotes: item.emotes,

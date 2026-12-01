@@ -248,6 +248,9 @@ struct CommentItem {
   var location = ""
   var emotes: [String: String] = [:]
   var images: [String] = []
+  /// Width / height for each entry in `images`, used to keep the comment
+  /// picture flow at a fixed height without forcing full-width tiles.
+  var imageRatios: [Double] = []
 }
 
 struct LiveSource {

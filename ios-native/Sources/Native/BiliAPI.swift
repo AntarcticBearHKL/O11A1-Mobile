@@ -672,7 +672,21 @@ final class BiliAPI {
       item.time = o11a1Int(row["time"])
       item.replies = o11a1Int(row["rcount"])
       if let images = row["images"] as? [String] {
-        item.images = images.filter { !$0.isEmpty }
+        let ratios = row["imageRatios"] as? [Any] ?? []
+        var validImages: [String] = []
+        var validRatios: [Double] = []
+        for (index, url) in images.enumerated() where !url.isEmpty {
+          validImages.append(url)
+          var value = 0.0
+          if index < ratios.count {
+            value = (ratios[index] as? NSNumber)?.doubleValue
+              ?? Double(o11a1String(ratios[index])) ?? 0
+          }
+          validRatios.append(value.isFinite && value > 0.05
+            ? max(0.2, min(5.0, value)) : 4.0 / 3.0)
+        }
+        item.images = validImages
+        item.imageRatios = validRatios
       }
       if item.name.isEmpty { item.name = "用户" }
       return item

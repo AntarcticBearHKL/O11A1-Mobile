@@ -33,7 +33,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-import androidx.recyclerview.widget.SimpleItemAnimator;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.bumptech.glide.Glide;
@@ -46,8 +45,10 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.IntConsumer;
@@ -166,13 +167,11 @@ final class CommentsPanelView extends FrameLayout {
         list = new RecyclerView(context);
         list.setLayoutManager(new LinearLayoutManager(context));
         list.setBackgroundColor(Color.TRANSPARENT);
-        // A reply toggle changes one row's height. Cross-fading the changed row
-        // makes the list look like it shrinks and grows again, so bind the new
-        // state directly and keep the visible anchor below.
-        RecyclerView.ItemAnimator animator = list.getItemAnimator();
-        if (animator instanceof SimpleItemAnimator) {
-            ((SimpleItemAnimator) animator).setSupportsChangeAnimations(false);
-        }
+        // Replies are separate rows. Disable every item animation so inserting
+        // or removing reply rows can never make existing content fade, move or
+        // appear to change height.
+        list.setItemAnimator(null);
+        adapter.setHasStableIds(true);
         list.setClipToPadding(false);
         list.setPadding(0, NativeTheme.dp(context, 58), 0,
             NativeTheme.dp(context, 120));
@@ -289,16 +288,18 @@ final class CommentsPanelView extends FrameLayout {
         }
         if (state.expanded) {
             state.expanded = false;
-            notifyRow(item.rpid);
+            commitRowChange(item.rpid);
             return;
         }
         if (state.pendingExpand) return;
         state.expanded = true;
         if (!state.loadedOnce && !state.loading) {
+            // Do not insert a loading row: the comment row never changes. The
+            // first real replies are inserted together when they arrive.
             state.pendingExpand = true;
             fetchReplyPage(item.rpid, 1, true);
         } else {
-            notifyRow(item.rpid);
+            commitRowChange(item.rpid);
         }
     }
 
@@ -306,6 +307,15 @@ final class CommentsPanelView extends FrameLayout {
         if (item == null) return;
         ReplyState state = replyStates.get(item.rpid);
         if (state == null || state.loading) return;
+        if (state.loadedOnce && state.visible < state.items.size()) {
+            // Reveal the page already in memory first. This only inserts new
+            // reply rows; the existing replies and the comment never change.
+            state.visible = Math.min(state.items.size(), state.visible + 5);
+            state.hasMore = state.visible < state.items.size() || state.serverMore;
+            state.exhausted = !state.hasMore;
+            commitRowChange(item.rpid);
+            return;
+        }
         if (state.loadedOnce && !state.hasMore) return;
         if (!state.loadedOnce) {
             fetchReplyPage(item.rpid, 1, true);
@@ -318,10 +328,9 @@ final class CommentsPanelView extends FrameLayout {
         ReplyState state = replyStates.get(rpid);
         if (state == null) return;
         state.loading = true;
-        // Expanding a row with cached replies changes its height once. Do not
-        // rebind the row when merely fetching more replies: an intermediate
-        // "loading" layout makes the whole list flash and shrink.
-        if (expand && !state.items.isEmpty()) notifyRow(rpid);
+        // The "load more" row has a fixed height, so changing its label to
+        // 加载中 cannot alter the layout. The comment row is never touched.
+        if (state.expanded) adapter.notifyMoreChanged(rpid);
         pool.execute(() -> {
             JSONObject result = extras.commentsReplies(aid, rpid, requestPage);
             final JSONObject value = result;
@@ -338,14 +347,19 @@ final class CommentsPanelView extends FrameLayout {
                     } else {
                         current.hasMore = true;
                     }
-                    notifyRow(rpid);
+                    commitRowChange(rpid);
                     return;
                 }
                 JSONArray array = value.optJSONArray("items");
                 if (array != null) {
+                    Set<Long> ids = new HashSet<>();
+                    for (CommentItem existing : current.items) ids.add(existing.rpid);
                     for (int i = 0; i < array.length(); i++) {
                         JSONObject row = array.optJSONObject(i);
-                        if (row != null) current.items.add(CommentItem.from(row));
+                        if (row == null) continue;
+                        CommentItem item = CommentItem.from(row);
+                        if (item.rpid <= 0 || !ids.add(item.rpid)) continue;
+                        current.items.add(item);
                     }
                 }
                 current.loadedOnce = true;
@@ -358,42 +372,48 @@ final class CommentsPanelView extends FrameLayout {
                 } else {
                     current.visible = Math.min(current.items.size(), previous + 5);
                 }
-                boolean serverMore = value.optBoolean("hasMore", false);
-                current.hasMore = current.visible < current.items.size() || serverMore;
+                current.serverMore = value.optBoolean("hasMore", false);
+                current.hasMore = current.visible < current.items.size()
+                    || current.serverMore;
                 if (!expand) current.exhausted = !current.hasMore;
                 if (current.visible == 0 && !current.items.isEmpty()) {
                     current.visible = Math.min(5, current.items.size());
                 }
-                notifyRow(rpid);
+                commitRowChange(rpid);
             });
         });
     }
 
-    private void notifyRow(long rpid) {
-        int index = adapter.indexOf(rpid);
-        if (index < 0) return;
+    /**
+     * Insert/remove reply rows for one comment without touching that comment
+     * row. Existing rows keep their measured height; only the visible scroll
+     * anchor is corrected by stable item id.
+     */
+    private void commitRowChange(long rpid) {
         LinearLayoutManager manager = (LinearLayoutManager) list.getLayoutManager();
         if (manager == null) {
-            adapter.notifyItemChanged(index);
+            adapter.rebuildRoot(rpid);
+            adapter.notifyMoreChanged(rpid);
             return;
         }
-        // Pin the first visible row. When the toggled comment is at or below
-        // it, its own top does not move; when it is above the viewport, the
-        // anchor correction keeps the current content from jumping.
         final int anchorPosition = manager.findFirstVisibleItemPosition();
-        final View anchorView = anchorPosition == RecyclerView.NO_POSITION
-            ? null : manager.findViewByPosition(anchorPosition);
-        final int anchorTop = anchorView == null ? 0 : anchorView.getTop();
-        adapter.notifyItemChanged(index);
-        if (anchorView == null) return;
+        final RecyclerView.ViewHolder anchorHolder = anchorPosition == RecyclerView.NO_POSITION
+            ? null : list.findViewHolderForAdapterPosition(anchorPosition);
+        final long anchorId = anchorHolder == null
+            ? RecyclerView.NO_ID : anchorHolder.getItemId();
+        final int anchorTop = anchorHolder == null ? 0 : anchorHolder.itemView.getTop();
+        adapter.rebuildRoot(rpid);
+        // The more row keeps its 66dp height; only its label/state may change.
+        adapter.notifyMoreChanged(rpid);
+        if (anchorHolder == null || anchorId == RecyclerView.NO_ID) return;
         list.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View v, int left, int top, int right,
                                                  int bottom, int oldLeft, int oldTop,
                                                  int oldRight, int oldBottom) {
                 list.removeOnLayoutChangeListener(this);
-                View again = manager.findViewByPosition(anchorPosition);
+                RecyclerView.ViewHolder again = list.findViewHolderForItemId(anchorId);
                 if (again == null) return;
-                int delta = again.getTop() - anchorTop;
+                int delta = again.itemView.getTop() - anchorTop;
                 if (delta != 0) list.scrollBy(0, delta);
             }
         });
@@ -453,58 +473,226 @@ final class CommentsPanelView extends FrameLayout {
         }
     }
 
-    private final class CommentAdapter extends RecyclerView.Adapter<CommentHolder> {
-        private final List<CommentItem> items = new ArrayList<>();
+    private static final int ROW_COMMENT = 0;
+    private static final int ROW_REPLY = 1;
+    private static final int ROW_MORE = 2;
+
+    private static final class Row {
+        final int type;
+        final CommentItem item;
+        final long root;
+
+        Row(int type, CommentItem item, long root) {
+            this.type = type;
+            this.item = item;
+            this.root = root;
+        }
+
+        static Row comment(CommentItem item) {
+            return new Row(ROW_COMMENT, item, item.rpid);
+        }
+
+        static Row reply(CommentItem item, long root) {
+            return new Row(ROW_REPLY, item, root);
+        }
+
+        static Row more(CommentItem root) {
+            return new Row(ROW_MORE, root, root.rpid);
+        }
+    }
+
+    /**
+     * Comments and replies are separate RecyclerView rows. This is deliberate:
+     * adding more replies only inserts new rows, so an existing comment or
+     * reply row is never re-measured and can never change height.
+     */
+    private final class CommentAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+        private final List<CommentItem> comments = new ArrayList<>();
+        private final List<Row> rows = new ArrayList<>();
 
         void clear() {
-            items.clear();
+            comments.clear();
+            rows.clear();
             notifyDataSetChanged();
         }
 
         void setItems(List<CommentItem> values) {
-            items.clear();
-            if (values != null) items.addAll(values);
+            comments.clear();
+            if (values != null) comments.addAll(values);
+            rebuildAll();
             notifyDataSetChanged();
         }
 
         void append(List<CommentItem> values) {
             if (values == null || values.isEmpty()) return;
-            int start = items.size();
-            items.addAll(values);
+            int start = rows.size();
+            for (CommentItem item : values) {
+                comments.add(item);
+                rows.add(Row.comment(item));
+            }
             notifyItemRangeInserted(start, values.size());
         }
 
-        int indexOf(long rpid) {
-            for (int i = 0; i < items.size(); i++) {
-                if (items.get(i).rpid == rpid) return i;
+        private void rebuildAll() {
+            rows.clear();
+            for (CommentItem item : comments) {
+                rows.add(Row.comment(item));
+                appendReplyRows(rows, item);
+            }
+        }
+
+        private void appendReplyRows(List<Row> target, CommentItem root) {
+            ReplyState state = replyStates.get(root.rpid);
+            if (state == null || !state.expanded) return;
+            int shown = Math.min(state.visible, state.items.size());
+            for (int i = 0; i < shown; i++) {
+                target.add(Row.reply(state.items.get(i), root.rpid));
+            }
+            if (state.hasMore || state.exhausted || state.loading) {
+                target.add(Row.more(root));
+            }
+        }
+
+        private int indexOfCommentRow(long rpid) {
+            for (int i = 0; i < rows.size(); i++) {
+                Row row = rows.get(i);
+                if (row.type == ROW_COMMENT && row.item.rpid == rpid) return i;
             }
             return -1;
         }
 
+        private int indexOfMoreRow(long rpid) {
+            for (int i = 0; i < rows.size(); i++) {
+                Row row = rows.get(i);
+                if (row.type == ROW_MORE && row.root == rpid) return i;
+            }
+            return -1;
+        }
+
+        /**
+         * Diff only the reply slice that belongs to one comment row. Existing
+         * reply Row objects and their holders are kept, so no existing reply
+         * is rebound or re-measured when more replies arrive.
+         */
+        void rebuildRoot(long rpid) {
+            int commentIndex = indexOfCommentRow(rpid);
+            if (commentIndex < 0) return;
+            int start = commentIndex + 1;
+            int end = start;
+            while (end < rows.size() && rows.get(end).type != ROW_COMMENT) end++;
+            List<Row> current = new ArrayList<>(rows.subList(start, end));
+            List<Row> desired = new ArrayList<>();
+            appendReplyRows(desired, rows.get(commentIndex).item);
+            Map<Long, Row> existing = new HashMap<>();
+            for (Row row : current) existing.put(rowKey(row), row);
+            List<Row> merged = new ArrayList<>(desired.size());
+            for (Row row : desired) {
+                Row old = existing.remove(rowKey(row));
+                merged.add(old == null ? row : old);
+            }
+            int prefix = 0;
+            int maxPrefix = Math.min(current.size(), merged.size());
+            while (prefix < maxPrefix && current.get(prefix) == merged.get(prefix)) {
+                prefix++;
+            }
+            int suffix = 0;
+            int maxSuffix = Math.min(current.size() - prefix, merged.size() - prefix);
+            while (suffix < maxSuffix
+                && current.get(current.size() - 1 - suffix)
+                    == merged.get(merged.size() - 1 - suffix)) {
+                suffix++;
+            }
+            int removed = current.size() - prefix - suffix;
+            int inserted = merged.size() - prefix - suffix;
+            if (removed > 0) {
+                rows.subList(start + prefix, start + prefix + removed).clear();
+                notifyItemRangeRemoved(start + prefix, removed);
+            }
+            if (inserted > 0) {
+                rows.addAll(start + prefix,
+                    merged.subList(prefix, prefix + inserted));
+                notifyItemRangeInserted(start + prefix, inserted);
+            }
+        }
+
+        private long rowKey(Row row) {
+            return row.type == ROW_MORE ? -row.root : row.item.rpid;
+        }
+
+        void notifyMoreChanged(long rpid) {
+            int index = indexOfMoreRow(rpid);
+            if (index >= 0) notifyItemChanged(index);
+        }
+
+        @Override public long getItemId(int position) {
+            Row row = rows.get(position);
+            if (row.type == ROW_MORE) return -row.root;
+            return row.item.rpid;
+        }
+
+        @Override public int getItemViewType(int position) {
+            return rows.get(position).type;
+        }
+
         @NonNull @Override
-        public CommentHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            if (viewType == ROW_REPLY) {
+                ReplyRow row = new ReplyRow(context);
+                row.setLayoutParams(new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                return new ReplyHolder(row);
+            }
+            if (viewType == ROW_MORE) {
+                MoreRow row = new MoreRow(context);
+                row.setLayoutParams(new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                return new MoreHolder(row);
+            }
             CommentRow row = new CommentRow(context);
             row.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             return new CommentHolder(row);
         }
 
-        @Override public void onBindViewHolder(@NonNull CommentHolder holder, int position) {
-            CommentItem item = items.get(position);
-            holder.row.setItem(item, replyStates.get(item.rpid),
-                () -> toggleReplies(item),
-                () -> loadMoreReplies(item),
-                (urls, start) -> CommentImageViewer.show(context, urls, start));
+        @Override public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+            Row row = rows.get(position);
+            ImageAction image = (urls, start) -> CommentImageViewer.show(context, urls, start);
+            if (row.type == ROW_REPLY) {
+                ((ReplyHolder) holder).row.setItem(row.item, image);
+            } else if (row.type == ROW_MORE) {
+                ((MoreHolder) holder).row.setItem(row.item,
+                    replyStates.get(row.root), () -> loadMoreReplies(row.item));
+            } else {
+                ((CommentHolder) holder).row.setItem(row.item,
+                    replyStates.get(row.item.rpid),
+                    () -> toggleReplies(row.item), image);
+            }
         }
 
         @Override public int getItemCount() {
-            return items.size();
+            return rows.size();
         }
     }
 
     private static final class CommentHolder extends RecyclerView.ViewHolder {
         final CommentRow row;
         CommentHolder(CommentRow row) {
+            super(row);
+            this.row = row;
+        }
+    }
+
+    private static final class ReplyHolder extends RecyclerView.ViewHolder {
+        final ReplyRow row;
+        ReplyHolder(ReplyRow row) {
+            super(row);
+            this.row = row;
+        }
+    }
+
+    private static final class MoreHolder extends RecyclerView.ViewHolder {
+        final MoreRow row;
+        MoreHolder(MoreRow row) {
             super(row);
             this.row = row;
         }
@@ -521,6 +709,7 @@ final class CommentsPanelView extends FrameLayout {
         boolean loadedOnce = false;
         boolean pendingExpand = false;
         boolean exhausted = false;
+        boolean serverMore = false;
     }
 
     static final class CommentItem {
@@ -533,6 +722,8 @@ final class CommentsPanelView extends FrameLayout {
         long time = 0;
         String location = "";
         final List<String> images = new ArrayList<>();
+        /** Width / height for each image, aligned with {@link #images}. */
+        final List<Float> imageRatios = new ArrayList<>();
 
         static CommentItem from(JSONObject json) {
             CommentItem item = new CommentItem();
@@ -545,13 +736,23 @@ final class CommentsPanelView extends FrameLayout {
             item.time = json.optLong("time", 0);
             item.location = json.optString("location", "");
             JSONArray array = json.optJSONArray("images");
+            JSONArray ratios = json.optJSONArray("imageRatios");
             if (array != null) {
                 for (int i = 0; i < array.length(); i++) {
                     String url = array.optString(i, "");
-                    if (!url.isEmpty()) item.images.add(VideoItem.https(url));
+                    if (!url.isEmpty()) {
+                        item.images.add(VideoItem.https(url));
+                        float ratio = ratios == null ? 0f : (float) ratios.optDouble(i, 0);
+                        item.imageRatios.add(saneRatio(ratio));
+                    }
                 }
             }
             return item;
+        }
+
+        private static float saneRatio(float value) {
+            if (!Float.isFinite(value) || value <= 0.05f) return 4f / 3f;
+            return Math.max(0.2f, Math.min(5f, value));
         }
     }
 
@@ -575,8 +776,6 @@ final class CommentsPanelView extends FrameLayout {
         private final LinearLayout repliesStack;
         private final View separator;
         private RunnableAction onToggle;
-        private RunnableAction onLoadMore;
-        private ImageAction onImage;
 
         CommentRow(Context context) {
             super(context);
@@ -667,13 +866,12 @@ final class CommentsPanelView extends FrameLayout {
             stripParams.topMargin = NativeTheme.dp(context, 14);
             body.addView(imageStrip, stripParams);
 
+            // Replies are separate RecyclerView rows now. Keeping this view
+            // out of the hierarchy guarantees that loading more replies can
+            // never change this comment row's measured height.
             repliesStack = new LinearLayout(context);
             repliesStack.setOrientation(VERTICAL);
-            repliesStack.setPadding(NativeTheme.dp(context, 40), 0, 0, 0);
-            LinearLayout.LayoutParams repliesParams = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            repliesParams.topMargin = NativeTheme.dp(context, 14);
-            body.addView(repliesStack, repliesParams);
+            repliesStack.setVisibility(GONE);
 
             separator = new View(context);
             separator.setBackgroundColor(NativeTheme.commentSeparator(context));
@@ -683,7 +881,7 @@ final class CommentsPanelView extends FrameLayout {
             addView(separator, separatorParams);
         }
 
-        private static TextView metric(Context context) {
+        static TextView metric(Context context) {
             TextView view = new TextView(context);
             view.setTextColor(NativeTheme.tertiary(context));
             view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
@@ -696,10 +894,8 @@ final class CommentsPanelView extends FrameLayout {
         }
 
         void setItem(CommentItem item, ReplyState state, RunnableAction toggle,
-                     RunnableAction loadMore, ImageAction image) {
+                     ImageAction image) {
             onToggle = toggle;
-            onLoadMore = loadMore;
-            onImage = image;
             name.setText(item.user == null || item.user.isEmpty() ? "用户" : item.user);
             location.setText(normalizeLocation(item.location));
             message.setText(item.message == null ? "" : item.message);
@@ -728,71 +924,15 @@ final class CommentsPanelView extends FrameLayout {
                 Glide.with(this).load(item.avatar).transform(new CircleCrop()).into(avatar);
             }
 
-            imageStrip.setImages(item.images, false, image);
-
-            repliesStack.removeAllViews();
-            boolean expanded = state != null && state.expanded;
-            repliesStack.setVisibility(expanded ? VISIBLE : GONE);
-            if (expanded) {
-                if (state.loading && state.items.isEmpty()) {
-                    TextView loading = new TextView(getContext());
-                    loading.setText("正在加载回复…");
-                    loading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                    loading.setTextColor(NativeTheme.tertiary(getContext()));
-                    repliesStack.addView(loading);
-                } else {
-                    int shown = Math.min(state.visible, state.items.size());
-                    for (int i = 0; i < shown; i++) {
-                        View row = replyRow(getContext(), state.items.get(i), image);
-                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-                        if (i > 0) params.topMargin = NativeTheme.dp(getContext(), 22);
-                        repliesStack.addView(row, params);
-                    }
-                    if (state.hasMore || state.exhausted) {
-                        boolean showMore = state.hasMore;
-                        TextView more = new TextView(getContext());
-                        more.setText(showMore
-                            ? (state.loading ? "加载中…" : "加载更多回复")
-                            : "没有更多回复");
-                        more.setTextColor(showMore
-                            ? NativeTheme.navBlue(getContext())
-                            : NativeTheme.tertiary(getContext()));
-                        more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                        more.setTypeface(NativeTheme.titleTypeface());
-                        more.setGravity(Gravity.CENTER);
-                        int base = showMore ? NativeTheme.navBlue(getContext())
-                            : NativeTheme.tertiary(getContext());
-                        int border = (base & 0x00FFFFFF) | 0x8C000000;
-                        GradientDrawable outline = new GradientDrawable();
-                        outline.setColor(Color.TRANSPARENT);
-                        outline.setCornerRadius(NativeTheme.dp(getContext(), 3.5f));
-                        outline.setStroke(Math.max(1, NativeTheme.dp(getContext(), 1)), border);
-                        more.setBackground(outline);
-                        more.setEnabled(true);
-                        more.setOnClickListener(v -> {
-                            if (!showMore || state.loading) return;
-                            if (onLoadMore != null) onLoadMore.run();
-                        });
-                        LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(
-                            LayoutParams.MATCH_PARENT, NativeTheme.dp(getContext(), 48));
-                        if (shown > 0) moreParams.topMargin = NativeTheme.dp(getContext(), 18);
-                        repliesStack.addView(more, moreParams);
-                    }
-                }
-            }
+            imageStrip.setImages(item.images, item.imageRatios, false, image);
+            repliesStack.setVisibility(GONE);
             setOnClickListener(v -> {
                 if (onToggle != null) onToggle.run();
             });
             separator.setVisibility(VISIBLE);
-            // The expanded replies change this row's height. Ask the
-            // RecyclerView to measure the row again so the replies never draw
-            // over the comment below it.
-            repliesStack.requestLayout();
-            requestLayout();
         }
 
-        private static String normalizeLocation(String raw) {
+        static String normalizeLocation(String raw) {
             String value = raw == null ? "" : raw.trim();
             for (String prefix : new String[]{"IP属地：", "IP属地:", "IP：", "IP:"}) {
                 if (value.startsWith(prefix)) {
@@ -803,24 +943,36 @@ final class CommentsPanelView extends FrameLayout {
             return value.isEmpty() ? "IP未知" : value;
         }
 
-        private static View replyRow(Context context, CommentItem item, ImageAction image) {
-            LinearLayout row = new LinearLayout(context);
-            row.setOrientation(VERTICAL);
+    }
+
+    private static final class ReplyRow extends LinearLayout {
+        private final ImageView avatar;
+        private final TextView name;
+        private final TextView location;
+        private final TextView likes;
+        private final TextView time;
+        private final TextView message;
+        private final ImageStrip imageStrip;
+
+        ReplyRow(Context context) {
+            super(context);
+            setOrientation(VERTICAL);
+            setPadding(NativeTheme.dp(context, 54), NativeTheme.dp(context, 14),
+                NativeTheme.dp(context, 14), 0);
 
             LinearLayout header = new LinearLayout(context);
             header.setOrientation(HORIZONTAL);
             header.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(header, new LinearLayout.LayoutParams(
+            addView(header, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-            ImageView avatar = new ImageView(context);
+            avatar = new ImageView(context);
             avatar.setBackgroundColor(NativeTheme.tertiary(context));
             avatar.setClipToOutline(true);
             header.addView(avatar, new LinearLayout.LayoutParams(
                 NativeTheme.dp(context, 28), NativeTheme.dp(context, 28)));
 
-            TextView name = new TextView(context);
-            name.setText(item.user == null || item.user.isEmpty() ? "用户" : item.user);
+            name = new TextView(context);
             name.setTextColor(NativeTheme.secondary(context));
             name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             name.setSingleLine(true);
@@ -831,69 +983,110 @@ final class CommentsPanelView extends FrameLayout {
             nameParams.leftMargin = NativeTheme.dp(context, 14);
             header.addView(name, nameParams);
 
-            TextView location = new TextView(context);
+            location = new TextView(context);
             location.setTextColor(NativeTheme.tertiary(context));
             location.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
             location.setSingleLine(true);
             location.setEllipsize(TextUtils.TruncateAt.END);
             location.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             location.setCompoundDrawablePadding(NativeTheme.dp(context, 3));
-            location.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                tinted(context, R.drawable.ic_location, NativeTheme.tertiary(context)),
-                null, null, null);
-            location.setText(normalizeLocation(item.location));
             LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
                 NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
             locationParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(location, locationParams);
 
-            TextView likes = metric(context);
+            likes = CommentRow.metric(context);
             likes.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            likes.setText(" " + NativeTheme.count(item.like));
-            likes.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                tinted(context, R.drawable.ic_heart, NativeTheme.ACCENT),
-                null, null, null);
             LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
                 NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
             likeParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(likes, likeParams);
 
-            TextView time = metric(context);
+            time = CommentRow.metric(context);
             time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            time.setText(NativeTheme.freshness(item.time));
-            time.setTextColor(NativeTheme.freshnessColor(item.time));
             time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            time.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                tinted(context, R.drawable.ic_clock,
-                    NativeTheme.freshnessColor(item.time)), null, null, null);
             LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
                 NativeTheme.dp(context, 56), LayoutParams.WRAP_CONTENT);
             timeParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(time, timeParams);
 
-            TextView message = new TextView(context);
-            message.setText(item.message == null ? "" : item.message);
+            message = new TextView(context);
             message.setTextColor((NativeTheme.foreground(context) & 0x00FFFFFF) | 0xDB000000);
             message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
             message.setLineSpacing(0, 1.22f);
             LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
             messageParams.topMargin = NativeTheme.dp(context, 8);
-            row.addView(message, messageParams);
+            addView(message, messageParams);
 
-            ImageStrip strip = new ImageStrip(context);
-            strip.setImages(item.images, true, image);
+            imageStrip = new ImageStrip(context);
             LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
             stripParams.topMargin = NativeTheme.dp(context, 8);
-            row.addView(strip, stripParams);
+            addView(imageStrip, stripParams);
+        }
 
+        void setItem(CommentItem item, ImageAction image) {
+            name.setText(item.user == null || item.user.isEmpty() ? "用户" : item.user);
+            location.setText(CommentRow.normalizeLocation(item.location));
+            location.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                tinted(getContext(), R.drawable.ic_location,
+                    NativeTheme.tertiary(getContext())), null, null, null);
+            likes.setText(" " + NativeTheme.count(item.like));
+            likes.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                tinted(getContext(), R.drawable.ic_heart, NativeTheme.ACCENT),
+                null, null, null);
+            time.setText(NativeTheme.freshness(item.time));
+            time.setTextColor(NativeTheme.freshnessColor(item.time));
+            time.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                tinted(getContext(), R.drawable.ic_clock,
+                    NativeTheme.freshnessColor(item.time)), null, null, null);
+            message.setText(item.message == null ? "" : item.message);
+            imageStrip.setImages(item.images, item.imageRatios, true, image);
             if (item.avatar == null || item.avatar.isEmpty()) {
                 avatar.setImageResource(android.R.drawable.sym_def_app_icon);
             } else {
-                Glide.with(avatar).load(item.avatar).transform(new CircleCrop()).into(avatar);
+                Glide.with(this).load(item.avatar).transform(new CircleCrop()).into(avatar);
             }
-            return row;
+        }
+    }
+
+    private static final class MoreRow extends LinearLayout {
+        private final TextView button;
+
+        MoreRow(Context context) {
+            super(context);
+            setOrientation(VERTICAL);
+            setPadding(NativeTheme.dp(context, 54), NativeTheme.dp(context, 18),
+                NativeTheme.dp(context, 14), 0);
+            button = new TextView(context);
+            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            button.setTypeface(NativeTheme.titleTypeface());
+            button.setGravity(Gravity.CENTER);
+            addView(button, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 48)));
+        }
+
+        void setItem(CommentItem root, ReplyState state, RunnableAction loadMore) {
+            boolean showMore = state != null && state.hasMore;
+            boolean loading = state != null && state.loading;
+            button.setText(showMore
+                ? (loading ? "加载中…" : "加载更多回复")
+                : "没有更多回复");
+            int base = showMore ? NativeTheme.navBlue(getContext())
+                : NativeTheme.tertiary(getContext());
+            button.setTextColor(base);
+            int border = (base & 0x00FFFFFF) | 0x8C000000;
+            GradientDrawable outline = new GradientDrawable();
+            outline.setColor(Color.TRANSPARENT);
+            outline.setCornerRadius(NativeTheme.dp(getContext(), 3.5f));
+            outline.setStroke(Math.max(1, NativeTheme.dp(getContext(), 1)), border);
+            button.setBackground(outline);
+            button.setEnabled(showMore && !loading);
+            button.setOnClickListener(v -> {
+                if (!showMore || loading) return;
+                if (loadMore != null) loadMore.run();
+            });
         }
     }
 
@@ -910,65 +1103,119 @@ final class CommentsPanelView extends FrameLayout {
         return new android.graphics.drawable.BitmapDrawable(context.getResources(), bitmap);
     }
 
-    /** Compact comment picture grid. */
-    private static final class ImageStrip extends LinearLayout {
+    /**
+     * Fixed-height, aspect-ratio picture flow. Tiles keep the picture's own
+     * width/height ratio, wrap only when the next tile would not fit, and are
+     * never stretched to fill an equal-width column.
+     */
+    private static final class ImageStrip extends ViewGroup {
+        private final List<ImageView> tiles = new ArrayList<>();
+        private final List<String> urls = new ArrayList<>();
+        private final List<Float> ratios = new ArrayList<>();
+        private ImageAction action;
+        private int tileHeight;
+        private int gap;
+        private int[] childX = new int[0];
+        private int[] childY = new int[0];
+        private int[] childW = new int[0];
+        private int plannedHeight = 0;
+
         ImageStrip(Context context) {
             super(context);
-            setOrientation(VERTICAL);
+            gap = NativeTheme.dp(context, 6);
             setVisibility(GONE);
         }
 
-        void setImages(List<String> urls, boolean compact, ImageAction action) {
+        void setImages(List<String> values, List<Float> sourceRatios,
+                       boolean compact, ImageAction imageAction) {
             removeAllViews();
-            if (urls == null || urls.isEmpty()) {
+            tiles.clear();
+            urls.clear();
+            ratios.clear();
+            action = imageAction;
+            if (values != null) {
+                for (int i = 0; i < values.size(); i++) {
+                    String url = values.get(i);
+                    if (url == null || url.isEmpty()) continue;
+                    float ratio = sourceRatios != null && i < sourceRatios.size()
+                        ? sourceRatios.get(i) : 0f;
+                    if (!Float.isFinite(ratio) || ratio <= 0.05f) ratio = 4f / 3f;
+                    ratio = Math.max(0.2f, Math.min(5f, ratio));
+                    urls.add(url);
+                    ratios.add(ratio);
+                }
+            }
+            if (urls.isEmpty()) {
                 setVisibility(GONE);
+                plannedHeight = 0;
+                requestLayout();
                 return;
             }
             setVisibility(VISIBLE);
-            int columns = urls.size() == 1 ? 1 : (urls.size() == 2 ? 2 : 3);
-            int tileHeight = compact
-                ? NativeTheme.dp(getContext(), columns == 1 ? 120 : (columns == 2 ? 92 : 76))
-                : NativeTheme.dp(getContext(), columns == 1 ? 170 : (columns == 2 ? 136 : 104));
-            int rows = (urls.size() + columns - 1) / columns;
-            for (int row = 0; row < rows; row++) {
-                LinearLayout line = new LinearLayout(getContext());
-                line.setOrientation(HORIZONTAL);
-                for (int column = 0; column < columns; column++) {
-                    int index = row * columns + column;
-                    if (index >= urls.size()) {
-                        View spacer = new View(getContext());
-                        line.addView(spacer, new LinearLayout.LayoutParams(0, tileHeight, 1f));
-                    } else {
-                        FrameLayout tile = new FrameLayout(getContext());
-                        ImageView image = new ImageView(getContext());
-                        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        image.setBackgroundColor(NativeTheme.tertiary(getContext()));
-                        image.setClipToOutline(true);
-                        tile.addView(image, new FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.MATCH_PARENT));
-                        GradientDrawable outline = NativeTheme.rounded(0xFFEEEEEE,
-                            NativeTheme.dp(getContext(), 9));
-                        tile.setBackground(outline);
-                        tile.setClipToOutline(true);
-                        final int start = index;
-                        final List<String> all = urls;
-                        tile.setOnClickListener(v -> {
-                            if (action != null) action.open(all, start);
-                        });
-                        Glide.with(tile).load(urls.get(index)).centerCrop().into(image);
-                        line.addView(tile, new LinearLayout.LayoutParams(0, tileHeight, 1f));
-                    }
-                    if (column < columns - 1) {
-                        View gap = new View(getContext());
-                        line.addView(gap, new LinearLayout.LayoutParams(
-                            NativeTheme.dp(getContext(), 6), 1));
-                    }
+            tileHeight = NativeTheme.dp(getContext(), compact ? 92 : 136);
+            for (int i = 0; i < urls.size(); i++) {
+                ImageView image = new ImageView(getContext());
+                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                image.setBackground(NativeTheme.rounded(0xFFEEEEEE,
+                    NativeTheme.dp(getContext(), 9)));
+                image.setClipToOutline(true);
+                final int index = i;
+                image.setOnClickListener(v -> {
+                    if (action != null) action.open(urls, index);
+                });
+                Glide.with(this).load(urls.get(i)).into(image);
+                addView(image);
+                tiles.add(image);
+            }
+            requestLayout();
+            invalidate();
+        }
+
+        private int tileWidth(int index, int available) {
+            float ratio = index < ratios.size() ? ratios.get(index) : 4f / 3f;
+            float width = Math.max(1f, tileHeight * ratio);
+            return Math.max(1, Math.min(available, Math.round(width)));
+        }
+
+        private void plan(int width) {
+            int count = tiles.size();
+            childX = new int[count];
+            childY = new int[count];
+            childW = new int[count];
+            int x = 0;
+            int y = 0;
+            for (int i = 0; i < count; i++) {
+                int w = tileWidth(i, Math.max(1, width));
+                if (x > 0 && x + gap + w > width) {
+                    x = 0;
+                    y += tileHeight + gap;
                 }
-                LinearLayout.LayoutParams lineParams = new LinearLayout.LayoutParams(
-                    LayoutParams.MATCH_PARENT, tileHeight);
-                if (row > 0) lineParams.topMargin = NativeTheme.dp(getContext(), 6);
-                addView(line, lineParams);
+                childX[i] = x;
+                childY[i] = y;
+                childW[i] = w;
+                x += w + gap;
+            }
+            plannedHeight = count == 0 ? 0 : y + tileHeight;
+        }
+
+        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int width = MeasureSpec.getSize(widthMeasureSpec);
+            if (width <= 0) width = getSuggestedMinimumWidth();
+            plan(width);
+            for (int i = 0; i < getChildCount(); i++) {
+                getChildAt(i).measure(
+                    MeasureSpec.makeMeasureSpec(childW[i], MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(tileHeight, MeasureSpec.EXACTLY));
+            }
+            setMeasuredDimension(width, plannedHeight);
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            plan(Math.max(1, r - l));
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                child.layout(childX[i], childY[i],
+                    childX[i] + childW[i], childY[i] + tileHeight);
             }
         }
     }

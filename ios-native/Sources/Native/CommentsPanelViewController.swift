@@ -25,6 +25,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   private let latestButton = UIButton(type: .custom)
   private let hotButton = UIButton(type: .custom)
   private var items: [CommentItem] = []
+  private var rows: [Row] = []
   private var page = 1
   private var sort = 1
   private var loading = false
@@ -47,9 +48,34 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   private var loadingReplies: Set<Int64> = []
   private var suppressCommentSelection = false
   private var lastDockScrollPosition: CGFloat?
-  private var rowHeightOverrides: [Int64: CGFloat] = [:]
+  private var rowHeightOverrides: [RowKey: CGFloat] = [:]
   private var lastTableWidth: CGFloat = 0
   private lazy var sizingCell = PanelCommentCell(style: .default, reuseIdentifier: nil)
+  private lazy var sizingReplyCell = PanelReplyCell(style: .default, reuseIdentifier: nil)
+
+  private enum Row {
+    case comment(CommentItem)
+    case reply(CommentItem)
+    case more(CommentItem)
+
+    var key: RowKey {
+      switch self {
+      case .comment(let item): return RowKey(type: 0, id: item.rpid)
+      case .reply(let item): return RowKey(type: 1, id: item.rpid)
+      case .more(let root): return RowKey(type: 2, id: root.rpid)
+      }
+    }
+
+    var comment: CommentItem? {
+      if case .comment(let item) = self { return item }
+      return nil
+    }
+  }
+
+  private struct RowKey: Hashable {
+    let type: Int
+    let id: Int64
+  }
 
   init(aid: Int64) {
     self.aid = aid
@@ -103,6 +129,8 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     table.dataSource = self
     table.delegate = self
     table.register(PanelCommentCell.self, forCellReuseIdentifier: PanelCommentCell.reuseID)
+    table.register(PanelReplyCell.self, forCellReuseIdentifier: PanelReplyCell.reuseID)
+    table.register(PanelMoreCell.self, forCellReuseIdentifier: PanelMoreCell.reuseID)
     // Every row has one exact height (measured once and cached). No estimated
     // heights means a reload can never show a wrong intermediate row height.
     table.estimatedRowHeight = 0
@@ -278,15 +306,18 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     tint.layer.cornerRadius = embedded ? 0 : NativeTheme.cornerRadius
     let width = table.bounds.width
     if width > 1, abs(width - lastTableWidth) > 0.5 {
-      let anchor = scrollAnchor()
+      let anchor = rowAnchor()
       lastTableWidth = width
       rowHeightOverrides.removeAll()
+      for row in rows {
+        rowHeightOverrides[row.key] = measuredRowHeight(row, width: width)
+      }
       CATransaction.begin()
       CATransaction.setDisableActions(true)
       UIView.performWithoutAnimation {
         self.table.reloadData()
         self.table.layoutIfNeeded()
-        self.restoreScrollAnchor(anchor)
+        self.restoreRowAnchor(anchor)
       }
       CATransaction.commit()
     }
@@ -359,6 +390,25 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     load(reset: true)
   }
 
+  private func rebuildRows() {
+    var next: [Row] = []
+    for item in items {
+      next.append(.comment(item))
+      guard expandedRoots.contains(item.rpid) else { continue }
+      let all = repliesCache[item.rpid] ?? []
+      let count = min(max(0, replyVisibleCount[item.rpid] ?? 0), all.count)
+      for reply in all.prefix(count) {
+        next.append(.reply(reply))
+      }
+      let hasMore = replyHasMore[item.rpid] ?? (item.replies > count)
+      if hasMore || replyExhausted.contains(item.rpid)
+        || loadingReplies.contains(item.rpid) {
+        next.append(.more(item))
+      }
+    }
+    rows = next
+  }
+
   private func load(reset: Bool) {
     guard !loading else { return }
     if reset {
@@ -366,7 +416,16 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       items = []
       hasMore = true
       rowHeightOverrides.removeAll()
+      repliesCache.removeAll()
+      replyVisibleCount.removeAll()
+      replyNextPage.removeAll()
+      replyHasMore.removeAll()
+      replyServerMore.removeAll()
+      replyExhausted.removeAll()
+      expandedRoots.removeAll()
       pendingExpansionRoots.removeAll()
+      loadingReplies.removeAll()
+      rebuildRows()
       table.reloadData()
       status.text = "正在加载评论…"
       status.isHidden = false
@@ -400,62 +459,82 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
           self.status.text = nil
           self.status.isHidden = true
         }
+        self.rebuildRows()
         self.table.reloadData()
       }
     }
   }
 
   func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-    return items.count
+    return rows.count
   }
 
   func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-    guard items.indices.contains(indexPath.row) else { return 44 }
-    let item = items[indexPath.row]
-    if let height = rowHeightOverrides[item.rpid] {
+    guard rows.indices.contains(indexPath.row) else { return 44 }
+    let row = rows[indexPath.row]
+    let key = row.key
+    if let height = rowHeightOverrides[key] {
       return height
     }
     let width = table.bounds.width > 1 ? table.bounds.width : view.bounds.width
     guard width > 1 else { return 120 }
-    let height = measuredCommentHeight(
-      row: indexPath.row,
-      expanded: expandedRoots.contains(item.rpid),
-      width: width)
-    rowHeightOverrides[item.rpid] = height
+    let height: CGFloat
+    switch row {
+    case .comment(let item):
+      height = measuredCommentHeight(item: item, width: width)
+    case .reply(let item):
+      height = measuredReplyHeight(item: item, width: width)
+    case .more:
+      height = 66
+    }
+    rowHeightOverrides[key] = height
     return height
   }
 
   func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-    let cell = tableView.dequeueReusableCell(
-      withIdentifier: PanelCommentCell.reuseID, for: indexPath) as! PanelCommentCell
-    let item = items[indexPath.row]
-    let expanded = expandedRoots.contains(item.rpid)
-    let all = repliesCache[item.rpid] ?? []
-    let count = min(max(0, replyVisibleCount[item.rpid] ?? 0), all.count)
-    let visible = Array(all.prefix(count))
-    let hasMore = replyHasMore[item.rpid] ?? (item.replies > count)
-    cell.configure(
-      item,
-      replies: visible,
-      expanded: expanded,
-      loading: loadingReplies.contains(item.rpid),
-      hasMoreReplies: hasMore,
-      replyExhausted: replyExhausted.contains(item.rpid))
-    cell.onToggleReplies = { [weak self] in
-      guard let self = self else { return }
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
-      self.toggleReplies(item)
+    guard rows.indices.contains(indexPath.row) else { return UITableViewCell() }
+    let row = rows[indexPath.row]
+    switch row {
+    case .comment(let item):
+      let cell = tableView.dequeueReusableCell(
+        withIdentifier: PanelCommentCell.reuseID, for: indexPath) as! PanelCommentCell
+      cell.configure(
+        item,
+        replies: [],
+        expanded: false,
+        loading: loadingReplies.contains(item.rpid),
+        hasMoreReplies: false,
+        replyExhausted: false)
+      cell.onToggleReplies = { [weak self] in
+        guard let self = self else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        self.toggleReplies(item)
+      }
+      cell.onLoadMoreReplies = nil
+      return cell
+    case .reply(let item):
+      let cell = tableView.dequeueReusableCell(
+        withIdentifier: PanelReplyCell.reuseID, for: indexPath) as! PanelReplyCell
+      cell.configure(item, loadImages: true)
+      return cell
+    case .more(let root):
+      let cell = tableView.dequeueReusableCell(
+        withIdentifier: PanelMoreCell.reuseID, for: indexPath) as! PanelMoreCell
+      let all = repliesCache[root.rpid] ?? []
+      let count = min(max(0, replyVisibleCount[root.rpid] ?? 0), all.count)
+      let hasMore = replyHasMore[root.rpid] ?? (root.replies > count)
+      cell.configure(loading: loadingReplies.contains(root.rpid),
+                     hasMore: hasMore,
+                     exhausted: replyExhausted.contains(root.rpid)) { [weak self] in
+        self?.loadMoreReplies(root)
+      }
+      return cell
     }
-    cell.onLoadMoreReplies = { [weak self] in
-      guard let self = self else { return }
-      self.loadMoreReplies(item)
-    }
-    return cell
   }
 
   func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
-    guard items.indices.contains(indexPath.row) else { return nil }
-    let item = items[indexPath.row]
+    guard rows.indices.contains(indexPath.row),
+          let item = rows[indexPath.row].comment else { return nil }
     let hasReplies = item.replies > 0
       || !(repliesCache[item.rpid]?.isEmpty ?? true)
     return hasReplies ? indexPath : nil
@@ -463,11 +542,10 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
 
   func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
     tableView.deselectRow(at: indexPath, animated: false)
-    guard !suppressCommentSelection, items.indices.contains(indexPath.row) else {
-      return
-    }
+    guard !suppressCommentSelection, rows.indices.contains(indexPath.row),
+          let item = rows[indexPath.row].comment else { return }
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    toggleReplies(items[indexPath.row])
+    toggleReplies(item)
   }
 
   private func toggleReplies(_ item: CommentItem) {
@@ -477,7 +555,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     guard item.replies > 0 || !(cached?.isEmpty ?? true) else { return }
     if expandedRoots.contains(root) {
       expandedRoots.remove(root)
-      reloadComment(root)
+      reloadReplySection(root)
       return
     }
     if pendingExpansionRoots.contains(root) {
@@ -505,14 +583,17 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       replyHasMore[root] = count < all.count || replyServerMore[root] == true
         || (all.isEmpty && item.replies > 0)
     }
-    reloadComment(root)
+    reloadReplySection(root)
   }
 
   private func setReplyLoading(_ loading: Bool, root: Int64) {
-    guard let index = items.firstIndex(where: { $0.rpid == root }),
+    let key = RowKey(type: 0, id: root)
+    guard let index = rows.firstIndex(where: { $0.key == key }),
           let cell = table.cellForRow(
             at: IndexPath(row: index, section: 0)) as? PanelCommentCell
     else { return }
+    // This only toggles the spinner over the reply counter; the comment row
+    // height is not affected.
     cell.setReplyLoading(loading)
   }
 
@@ -531,7 +612,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
         replyExhausted.insert(root)
       }
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
-      reloadComment(root)
+      reloadReplySection(root)
       return
     }
     guard replyHasMore[root] == true else { return }
@@ -540,8 +621,22 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     fetchReplyPage(root: root, page: replyNextPage[root] ?? 1)
   }
 
+  private func reloadMoreRow(_ root: Int64) {
+    let key = RowKey(type: 2, id: root)
+    guard let index = rows.firstIndex(where: { $0.key == key }),
+          table.numberOfRows(inSection: 0) > index else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    UIView.performWithoutAnimation {
+      self.table.reloadRows(at: [IndexPath(row: index, section: 0)], with: .none)
+      self.table.layoutIfNeeded()
+    }
+    CATransaction.commit()
+  }
+
   private func fetchReplyPage(root: Int64, page: Int,
                               expandWhenLoaded: Bool = false) {
+    reloadMoreRow(root)
     BiliAPI.shared.commentReplies(aid: aid, root: root, page: page) { [weak self] result in
       guard let self = self else { return }
       self.loadingReplies.remove(root)
@@ -553,7 +648,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
           self.repliesCache[root] = []
         }
         self.replyHasMore[root] = self.replyHasMore[root] ?? false
-        self.reloadComment(root)
+        self.reloadReplySection(root)
       case .success(let values):
         var existing = self.repliesCache[root] ?? []
         var ids = Set(existing.map { $0.rpid })
@@ -577,143 +672,119 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
           // known. Nothing changes height a second time after this.
           self.expandedRoots.insert(root)
         }
-        self.reloadComment(root)
+        self.reloadReplySection(root)
       }
     }
   }
 
-  private func reloadComment(_ root: Int64) {
-    guard let index = items.firstIndex(where: { $0.rpid == root }) else { return }
-    let indexPath = IndexPath(row: index, section: 0)
-    guard table.numberOfRows(inSection: 0) > index else { return }
-    let expanded = expandedRoots.contains(root)
-    let width = max(1, table.bounds.width)
-    // Freeze every row above the toggled comment before a row reload. Rows
-    // that were never measured could otherwise be sized through a different
-    // path during the same table pass, which made earlier comments and replies
-    // appear to shrink.
-    if index > 0 {
-      for row in 0..<index {
-        let entry = items[row]
-        guard rowHeightOverrides[entry.rpid] == nil else { continue }
-        rowHeightOverrides[entry.rpid] = measuredCommentHeight(
-          row: row,
-          expanded: expandedRoots.contains(entry.rpid),
-          width: width)
-      }
+  /// Rebuild the flat reply rows for one comment. Every comment/reply keeps
+  /// its own fixed measured height; only new reply rows are inserted.
+  private func reloadReplySection(_ root: Int64) {
+    let anchor = rowAnchor()
+    let width = max(1, table.bounds.width > 1 ? table.bounds.width : view.bounds.width)
+    rebuildRows()
+    for row in rows where rowHeightOverrides[row.key] == nil {
+      rowHeightOverrides[row.key] = measuredRowHeight(row, width: width)
     }
-    // Pin the topmost visible row before the height change. Everything above
-    // the toggled comment keeps its height, so pinning that row keeps the
-    // tapped comment (and the rest of the visible list) at the same spot.
-    let anchor = scrollAnchor()
-    let oldOffset = table.contentOffset.y
-    let oldHeight = rowHeightOverrides[root]
-      ?? table.rectForRow(at: indexPath).height
-    let measuredHeight = measuredCommentHeight(row: index, expanded: expanded,
-                                               width: width)
-    // An expanded comment may grow while more replies arrive, but it must
-    // never shrink on a load-more reload. Collapsing is the only path that is
-    // allowed to reduce the height.
-    let targetHeight = expanded ? max(oldHeight, measuredHeight) : measuredHeight
-    rowHeightOverrides[root] = targetHeight
-    // One synchronous reload with an explicit height: the cell is never laid
-    // out through an estimated/self-sized intermediate height. Disabling the
-    // Core Animation actions as well stops UIKit from implicitly animating the
-    // row bounds, which used to look like the row's spacing grew and snapped
-    // back before the list settled.
-    var desiredOffset: CGFloat?
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     UIView.performWithoutAnimation {
-      self.table.reloadRows(at: [indexPath], with: .none)
+      self.table.reloadData()
       self.table.layoutIfNeeded()
-      // Safety net: if the reused cell reports a slightly different fitting
-      // height than the sizing cell, apply it now, before anything is drawn.
-      if let cell = self.table.cellForRow(at: indexPath) as? PanelCommentCell {
-        let fitted = cell.fittingHeight(width: width)
-        let applied = expanded ? max(targetHeight, fitted) : fitted
-        if abs(applied - targetHeight) > 0.5 {
-          self.rowHeightOverrides[root] = applied
-          self.table.reloadRows(at: [indexPath], with: .none)
-          self.table.layoutIfNeeded()
-        }
-      }
-      if let anchor = anchor {
-        let minY = -self.table.adjustedContentInset.top
-        let maxY = max(minY, self.table.contentSize.height
-          - self.table.bounds.height + self.table.adjustedContentInset.bottom)
-        if index >= anchor.index {
-          // The tapped row is visible, so every row above it keeps its height.
-          // Restore the exact offset instead of letting UIKit chase the new
-          // content size; this is what made the list jump on load more.
-          desiredOffset = min(maxY, max(minY, oldOffset))
-        } else {
-          let rowTop = self.table.rectForRow(
-            at: IndexPath(row: anchor.index, section: 0)).minY
-          desiredOffset = min(maxY, max(minY, rowTop - anchor.screenY))
-        }
-      } else {
-        desiredOffset = oldOffset
-      }
+      self.restoreRowAnchor(anchor)
     }
     CATransaction.commit()
-    if let target = desiredOffset {
-      // Apply after the transaction: UIKit can otherwise adjust the offset
-      // again when the row's committed height lands.
-      table.setContentOffset(CGPoint(x: 0, y: target), animated: false)
-      table.layoutIfNeeded()
+  }
+
+  private func rowHeight(_ row: Row, width: CGFloat) -> CGFloat {
+    if let height = rowHeightOverrides[row.key] {
+      return height
     }
-    if table.numberOfRows(inSection: 0) > index {
-      O11A1Trace.mark(
-        "comments",
-        "reload root=\(root) expanded=\(expanded) row=\(index) h=\(Int(oldHeight))->\(Int(targetHeight)) offset=\(Int(table.contentOffset.y))")
+    let height = measuredRowHeight(row, width: width)
+    rowHeightOverrides[row.key] = height
+    return height
+  }
+
+  private func measuredRowHeight(_ row: Row, width: CGFloat) -> CGFloat {
+    switch row {
+    case .comment(let item):
+      return measuredCommentHeight(item: item, width: width)
+    case .reply(let item):
+      return measuredReplyHeight(item: item, width: width)
+    case .more:
+      return 66
     }
   }
 
-  private struct ScrollAnchor {
-    let index: Int
+  private struct RowAnchor {
+    let key: RowKey
     let screenY: CGFloat
+    let fallbackKey: RowKey?
+    let fallbackScreenY: CGFloat
   }
 
-  private func scrollAnchor() -> ScrollAnchor? {
-    guard let index = table.indexPathsForVisibleRows?
-      .map({ $0.row }).min(),
-      items.indices.contains(index) else { return nil }
-    let rowTop = table.rectForRow(at: IndexPath(row: index, section: 0)).minY
-    return ScrollAnchor(index: index, screenY: rowTop - table.contentOffset.y)
+  private func rowAnchor() -> RowAnchor? {
+    guard let indexPath = table.indexPathsForVisibleRows?
+      .min(by: { $0.row < $1.row }),
+      rows.indices.contains(indexPath.row) else { return nil }
+    let top = table.rectForRow(at: indexPath).minY
+    var fallbackKey: RowKey?
+    var fallbackTop = top
+    if let fallbackIndex = (0...indexPath.row).reversed().first(where: {
+      if case .comment = rows[$0] { return true }
+      return false
+    }) {
+      fallbackKey = rows[fallbackIndex].key
+      fallbackTop = table.rectForRow(
+        at: IndexPath(row: fallbackIndex, section: 0)).minY
+    }
+    return RowAnchor(key: rows[indexPath.row].key,
+                     screenY: top - table.contentOffset.y,
+                     fallbackKey: fallbackKey,
+                     fallbackScreenY: fallbackTop - table.contentOffset.y)
   }
 
-  private func restoreScrollAnchor(_ anchor: ScrollAnchor?) {
-    guard let anchor = anchor,
-          table.numberOfRows(inSection: 0) > anchor.index else { return }
-    let rowTop = table.rectForRow(
-      at: IndexPath(row: anchor.index, section: 0)).minY
+  private func restoreRowAnchor(_ anchor: RowAnchor?) {
+    guard let anchor = anchor else { return }
+    var index = rows.firstIndex(where: { $0.key == anchor.key })
+    var screenY = anchor.screenY
+    if index == nil, let fallback = anchor.fallbackKey {
+      index = rows.firstIndex(where: { $0.key == fallback })
+      screenY = anchor.fallbackScreenY
+    }
+    guard let index = index else { return }
+    let top = table.rectForRow(at: IndexPath(row: index, section: 0)).minY
     let minY = -table.adjustedContentInset.top
     let maxY = max(minY, table.contentSize.height
       - table.bounds.height + table.adjustedContentInset.bottom)
-    let target = min(maxY, max(minY, rowTop - anchor.screenY))
+    let target = min(maxY, max(minY, top - screenY))
     if abs(table.contentOffset.y - target) > 0.5 {
       table.setContentOffset(CGPoint(x: 0, y: target), animated: false)
     }
   }
-
-  private func measuredCommentHeight(row: Int, expanded: Bool,
-                                     width: CGFloat) -> CGFloat {
-    let item = items[row]
-    let all = repliesCache[item.rpid] ?? []
-    let count = min(max(0, replyVisibleCount[item.rpid] ?? 0), all.count)
+  private func measuredCommentHeight(item: CommentItem, width: CGFloat) -> CGFloat {
     let cell = sizingCell
     cell.measureOnly = true
     cell.prepareForReuse()
-    cell.configure(item, replies: Array(all.prefix(count)),
-                   expanded: expanded,
-                   loading: loadingReplies.contains(item.rpid),
-                   hasMoreReplies: replyHasMore[item.rpid]
-                     ?? (item.replies > count),
-                   replyExhausted: replyExhausted.contains(item.rpid))
+    cell.configure(item, replies: [], expanded: false, loading: false,
+                   hasMoreReplies: false, replyExhausted: false)
     cell.frame = CGRect(x: 0, y: 0, width: width, height: 10)
     cell.contentView.frame = CGRect(x: 0, y: 0, width: width, height: 10)
     cell.setNeedsLayout()
+    cell.layoutIfNeeded()
+    cell.layoutIfNeeded()
+    return max(1, cell.fittingHeight(width: width))
+  }
+
+  private func measuredReplyHeight(item: CommentItem, width: CGFloat) -> CGFloat {
+    let cell = sizingReplyCell
+    cell.measureOnly = true
+    cell.prepareForReuse()
+    cell.configure(item, loadImages: false)
+    cell.frame = CGRect(x: 0, y: 0, width: width, height: 10)
+    cell.contentView.frame = CGRect(x: 0, y: 0, width: width, height: 10)
+    cell.setNeedsLayout()
+    cell.layoutIfNeeded()
     cell.layoutIfNeeded()
     return max(1, cell.fittingHeight(width: width))
   }
@@ -1056,7 +1127,8 @@ private final class PanelCommentCell: UITableViewCell {
     let timeTint = NativeTheme.freshnessColor(Int64(item.time))
     time.attributedText = timeMetric(timeText, tint: timeTint, size: 10.5)
     setMessage(item.message, emotes: item.emotes)
-    imageStrip.setImages(item.images, loadImages: !measureOnly)
+    imageStrip.setImages(item.images, ratios: item.imageRatios,
+                         loadImages: !measureOnly)
 
     likes.attributedText = metric(icon: "heart.fill",
                                   tint: NativeTheme.accent,
@@ -1305,7 +1377,8 @@ private final class PanelCommentCell: UITableViewCell {
     )
 
     let replyImages = CommentImageStrip()
-    replyImages.setImages(item.images, compact: true, loadImages: !measureOnly)
+    replyImages.setImages(item.images, ratios: item.imageRatios,
+                         compact: true, loadImages: !measureOnly)
 
     let row = UIStackView(arrangedSubviews: [header, replyMessage, replyImages])
     row.axis = .vertical
@@ -1313,6 +1386,269 @@ private final class PanelCommentCell: UITableViewCell {
     row.spacing = 8
 
     return row
+  }
+}
+
+/// One reply as its own table row. Loading more replies inserts rows; it never
+/// reconfigures the parent comment or any reply that was already on screen.
+private final class PanelReplyCell: UITableViewCell {
+  static let reuseID = "PanelReplyCell"
+
+  private let avatar = UIImageView()
+  private let name = UILabel()
+  private let location = UILabel()
+  private let likes = UILabel()
+  private let time = UILabel()
+  private let message = CommentMessageLabel()
+  private let imageStrip = CommentImageStrip()
+  private var onLoad: (() -> Void)?
+  var measureOnly = false
+
+  override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+    super.init(style: style, reuseIdentifier: reuseIdentifier)
+    backgroundColor = .clear
+    contentView.backgroundColor = .clear
+    selectionStyle = .none
+
+    avatar.contentMode = .scaleAspectFill
+    avatar.clipsToBounds = true
+    avatar.layer.cornerRadius = 14
+    avatar.layer.cornerCurve = .continuous
+    avatar.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.16)
+    avatar.widthAnchor.constraint(equalToConstant: 28).isActive = true
+    avatar.heightAnchor.constraint(equalToConstant: 28).isActive = true
+
+    name.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
+    name.textColor = NativeTheme.secondary
+    name.numberOfLines = 1
+    name.lineBreakMode = .byTruncatingTail
+    name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    location.font = UIFont.systemFont(ofSize: 9.5, weight: .regular)
+    location.textColor = NativeTheme.tertiary
+    location.numberOfLines = 1
+    location.lineBreakMode = .byTruncatingTail
+
+    likes.font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+    likes.textAlignment = .left
+    likes.numberOfLines = 1
+    likes.lineBreakMode = .byTruncatingTail
+
+    time.font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+    time.textAlignment = .right
+    time.numberOfLines = 1
+    time.lineBreakMode = .byTruncatingTail
+
+    location.widthAnchor.constraint(equalToConstant: 46).isActive = true
+    likes.widthAnchor.constraint(equalToConstant: 46).isActive = true
+    time.widthAnchor.constraint(equalToConstant: 56).isActive = true
+    let nameFloor = name.widthAnchor.constraint(greaterThanOrEqualToConstant: 24)
+    nameFloor.priority = .defaultHigh
+    nameFloor.isActive = true
+
+    let header = UIStackView(
+      arrangedSubviews: [avatar, name, location, likes, time])
+    header.axis = .horizontal
+    header.alignment = .center
+    header.spacing = 8
+    header.distribution = .fill
+
+    message.textAlignment = .left
+    message.numberOfLines = 0
+    message.lineBreakMode = .byWordWrapping
+
+    let stack = UIStackView(arrangedSubviews: [header, message, imageStrip])
+    stack.axis = .vertical
+    stack.alignment = .fill
+    stack.spacing = 8
+    contentView.addSubview(stack)
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 54),
+      stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
+      stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14),
+      stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+    ])
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func prepareForReuse() {
+    super.prepareForReuse()
+    avatar.image = nil
+    name.text = nil
+    location.text = nil
+    likes.text = nil
+    time.text = nil
+    message.text = nil
+    imageStrip.setImages([])
+    onLoad = nil
+  }
+
+  func configure(_ item: CommentItem, loadImages: Bool) {
+    name.text = item.name.isEmpty ? "用户" : item.name
+    location.attributedText = locationMetric(item.location, size: 9.5)
+    let timeText = NativeTheme.freshness(Int64(item.time))
+    let timeTint = NativeTheme.freshnessColor(Int64(item.time))
+    time.attributedText = timeMetric(timeText, tint: timeTint, size: 10)
+    likes.attributedText = metric(icon: "heart.fill",
+                                  tint: NativeTheme.accent,
+                                  value: item.likes, size: 10)
+    message.configure(
+      text: item.message,
+      emotes: item.emotes,
+      font: UIFont.systemFont(ofSize: 15.5, weight: .regular),
+      color: NativeTheme.foreground.withAlphaComponent(0.86),
+      lineHeight: 26,
+      tracking: 0.08,
+      emoteSize: 19,
+      paragraphSpacing: 0,
+      loadEmotes: loadImages)
+    imageStrip.setImages(item.images, ratios: item.imageRatios,
+                         compact: true, loadImages: loadImages)
+    if loadImages {
+      ImageLoader.shared.load(item.face, into: avatar)
+    }
+    setNeedsLayout()
+  }
+
+  func fittingHeight(width: CGFloat) -> CGFloat {
+    let size = contentView.systemLayoutSizeFitting(
+      CGSize(width: max(1, width), height: 0),
+      withHorizontalFittingPriority: .required,
+      verticalFittingPriority: .fittingSizeLevel)
+    return ceil(size.height)
+  }
+
+  private func locationMetric(_ raw: String, size: CGFloat) -> NSAttributedString {
+    var location = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    for prefix in ["IP属地：", "IP属地:", "IP：", "IP:"] {
+      if location.hasPrefix(prefix) {
+        location = String(location.dropFirst(prefix.count))
+        break
+      }
+    }
+    if location.isEmpty { location = "IP未知" }
+    let result = NSMutableAttributedString(string: "")
+    let configuration = UIImage.SymbolConfiguration(pointSize: 8.5, weight: .semibold)
+    if let base = UIImage(systemName: "location.fill", withConfiguration: configuration) {
+      let symbol = base.withTintColor(NativeTheme.tertiary, renderingMode: .alwaysOriginal)
+      let attachment = NSTextAttachment()
+      attachment.image = symbol
+      attachment.bounds = CGRect(x: 0, y: -1.2,
+                                 width: symbol.size.width,
+                                 height: symbol.size.height)
+      result.append(NSAttributedString(attachment: attachment))
+    }
+    result.append(NSAttributedString(
+      string: " \(location)",
+      attributes: [
+        .font: UIFont.systemFont(ofSize: size, weight: .regular),
+        .foregroundColor: NativeTheme.tertiary,
+        .kern: 0.1,
+      ]))
+    return result
+  }
+
+  private func timeMetric(_ text: String, tint: UIColor,
+                          size: CGFloat = 10.5) -> NSAttributedString {
+    let result = NSMutableAttributedString(string: "")
+    let configuration = UIImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
+    if let base = UIImage(systemName: "clock", withConfiguration: configuration) {
+      let symbol = base.withTintColor(tint, renderingMode: .alwaysOriginal)
+      let attachment = NSTextAttachment()
+      attachment.image = symbol
+      attachment.bounds = CGRect(x: 0, y: -1.2,
+                                 width: symbol.size.width,
+                                 height: symbol.size.height)
+      result.append(NSAttributedString(attachment: attachment))
+    }
+    result.append(NSAttributedString(
+      string: " \(text)",
+      attributes: [
+        .font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: .medium),
+        .foregroundColor: tint,
+        .kern: 0.2,
+      ]))
+    return result
+  }
+
+  private func metric(icon: String, tint: UIColor, value: Int,
+                      size: CGFloat = 10.5) -> NSAttributedString {
+    let result = NSMutableAttributedString(string: "")
+    let configuration = UIImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
+    if let base = UIImage(systemName: icon, withConfiguration: configuration) {
+      let symbol = base.withTintColor(tint, renderingMode: .alwaysOriginal)
+      let attachment = NSTextAttachment()
+      attachment.image = symbol
+      attachment.bounds = CGRect(x: 0, y: -1.2,
+                                 width: symbol.size.width,
+                                 height: symbol.size.height)
+      result.append(NSAttributedString(attachment: attachment))
+    }
+    result.append(NSAttributedString(
+      string: " \(o11a1Count(Int64(value)))",
+      attributes: [
+        .font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: .medium),
+        .foregroundColor: NativeTheme.tertiary,
+        .kern: 0.1,
+      ]))
+    return result
+  }
+}
+
+private final class PanelMoreCell: UITableViewCell {
+  static let reuseID = "PanelMoreCell"
+
+  private let button = OutlineBorderButton(type: .system)
+  private var onLoad: (() -> Void)?
+
+  override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+    super.init(style: style, reuseIdentifier: reuseIdentifier)
+    backgroundColor = .clear
+    contentView.backgroundColor = .clear
+    selectionStyle = .none
+    button.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+    button.layer.cornerRadius = 3.5
+    button.layer.cornerCurve = .continuous
+    button.addTarget(self, action: #selector(tapped), for: .touchUpInside)
+    contentView.addSubview(button)
+    button.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      button.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 54),
+      button.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
+      button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 18),
+      button.heightAnchor.constraint(equalToConstant: 48),
+      button.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+    ])
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func prepareForReuse() {
+    super.prepareForReuse()
+    onLoad = nil
+  }
+
+  func configure(loading: Bool, hasMore: Bool, exhausted: Bool,
+                 action: @escaping () -> Void) {
+    onLoad = action
+    let showMore = hasMore
+    button.setTitle(
+      showMore ? (loading ? "加载中…" : "加载更多回复") : "没有更多回复",
+      for: .normal)
+    let color = showMore ? NativeTheme.navBlue : NativeTheme.tertiary
+    button.setTitleColor(color, for: .normal)
+    button.setTitleColor(color, for: .disabled)
+    button.isEnabled = showMore && !loading
+  }
+
+  @objc private func tapped() {
+    onLoad?()
   }
 }
 

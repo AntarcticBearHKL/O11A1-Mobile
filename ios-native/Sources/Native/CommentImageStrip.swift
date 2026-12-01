@@ -1,27 +1,21 @@
 import UIKit
 
-/// A compact comment picture grid. One or two pictures use half-width tiles;
-/// three or more use three columns. Tapping any tile opens the full-screen
-/// pager.
+/// A compact comment picture flow. Every tile has the same fixed height but
+/// keeps the source picture's width/height ratio; rows wrap only when the next
+/// tile does not fit. Tapping any tile opens the full-screen pager.
 final class CommentImageStrip: UIView {
-  private let stack = UIStackView()
   private var urls: [String] = []
+  private var ratios: [Double] = []
+  private var tiles: [UIImageView] = []
+  private var compact = false
+  private var loadImages = true
+  private var lastLayoutWidth: CGFloat = -1
   private var heightConstraint: NSLayoutConstraint?
+  private let gap: CGFloat = 6
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     backgroundColor = .clear
-    stack.axis = .vertical
-    stack.spacing = 6
-    stack.alignment = .fill
-    addSubview(stack)
-    stack.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-      stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-      stack.topAnchor.constraint(equalTo: topAnchor),
-      stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-    ])
     heightConstraint = heightAnchor.constraint(equalToConstant: 0)
     heightConstraint?.isActive = true
     isHidden = true
@@ -31,68 +25,114 @@ final class CommentImageStrip: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 
-  func setImages(_ urls: [String], compact: Bool = false,
-                 loadImages: Bool = true) {
-    self.urls = urls.filter { !$0.isEmpty }
-    stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    guard !self.urls.isEmpty else {
+  /// Fixed-height, aspect-ratio flow. Every tile keeps the source picture's
+  /// width/height ratio, wraps when the next width does not fit, and never
+  /// stretches a picture to fill a row.
+  func setImages(_ urls: [String], ratios sourceRatios: [Double] = [],
+                 compact: Bool = false, loadImages: Bool = true) {
+    var pairs: [(String, Double)] = []
+    for (index, url) in urls.enumerated() where !url.isEmpty {
+      let raw = index < sourceRatios.count ? sourceRatios[index] : 0
+      let ratio = raw.isFinite && raw > 0.05
+        ? max(0.2, min(5.0, raw)) : 4.0 / 3.0
+      pairs.append((url, ratio))
+    }
+    self.urls = pairs.map { $0.0 }
+    self.ratios = pairs.map { $0.1 }
+    self.compact = compact
+    self.loadImages = loadImages
+    rebuildTiles()
+  }
+
+  private func rebuildTiles() {
+    for tile in tiles {
+      tile.removeFromSuperview()
+    }
+    tiles.removeAll()
+    lastLayoutWidth = -1
+    guard !urls.isEmpty else {
       heightConstraint?.constant = 0
       isHidden = true
       return
     }
     isHidden = false
-    let columns = self.urls.count == 1 ? 1 : (self.urls.count == 2 ? 2 : 3)
-    let tileHeight: CGFloat
-    if columns == 1 {
-      tileHeight = compact ? 120 : 170
-    } else if columns == 2 {
-      tileHeight = compact ? 92 : 136
-    } else {
-      tileHeight = compact ? 76 : 104
-    }
-    let rows = (self.urls.count + columns - 1) / columns
-    heightConstraint?.constant = CGFloat(rows) * tileHeight
-      + CGFloat(max(0, rows - 1)) * 6
-    var index = 0
-    while index < self.urls.count {
-      let row = UIStackView()
-      row.axis = .horizontal
-      row.spacing = 6
-      row.distribution = .fillEqually
-      row.alignment = .fill
-      row.translatesAutoresizingMaskIntoConstraints = false
-      row.heightAnchor.constraint(equalToConstant: tileHeight).isActive = true
-      for _ in 0..<columns {
-        if index < self.urls.count {
-          row.addArrangedSubview(tile(url: self.urls[index], index: index,
-                                      loadImage: loadImages))
-          index += 1
-        } else {
-          let spacer = UIView()
-          spacer.backgroundColor = .clear
-          row.addArrangedSubview(spacer)
-        }
+    for (index, url) in urls.enumerated() {
+      let imageView = UIImageView()
+      imageView.contentMode = .scaleAspectFit
+      imageView.clipsToBounds = true
+      imageView.layer.cornerRadius = 9
+      imageView.layer.cornerCurve = .continuous
+      imageView.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.14)
+      imageView.isUserInteractionEnabled = true
+      imageView.tag = index
+      imageView.addGestureRecognizer(
+        UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+      if loadImages {
+        ImageLoader.shared.load(url, into: imageView, allowAnimation: true)
       }
-      stack.addArrangedSubview(row)
+      addSubview(imageView)
+      tiles.append(imageView)
+    }
+    setNeedsLayout()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let width = bounds.width
+    guard width > 1 else { return }
+    if abs(width - lastLayoutWidth) > 0.5 {
+      lastLayoutWidth = width
+      layoutTiles(width: width)
     }
   }
 
-  private func tile(url: String, index: Int, loadImage: Bool) -> UIView {
-    let imageView = UIImageView()
-    imageView.contentMode = .scaleAspectFill
-    imageView.clipsToBounds = true
-    imageView.translatesAutoresizingMaskIntoConstraints = false
-    imageView.layer.cornerRadius = 9
-    imageView.layer.cornerCurve = .continuous
-    imageView.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.14)
-    imageView.isUserInteractionEnabled = true
-    imageView.tag = index
-    imageView.addGestureRecognizer(
-      UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
-    if loadImage {
-      ImageLoader.shared.load(url, into: imageView, allowAnimation: true)
+  private func tileWidth(_ index: Int, height: CGFloat) -> CGFloat {
+    let ratio = index < ratios.count ? CGFloat(ratios[index]) : 4.0 / 3.0
+    return max(1, height * ratio)
+  }
+
+  private func layoutTiles(width: CGFloat) {
+    guard !tiles.isEmpty else { return }
+    let tileHeight: CGFloat = compact ? 92 : 136
+    var rows: [[Int]] = []
+    var current: [Int] = []
+    var used: CGFloat = 0
+    for index in tiles.indices {
+      var tileWidthValue = tileWidth(index, height: tileHeight)
+      if tileWidthValue > width { tileWidthValue = width }
+      let needed = current.isEmpty ? tileWidthValue : used + gap + tileWidthValue
+      if !current.isEmpty && needed > width + 0.5 {
+        rows.append(current)
+        current = []
+        used = 0
+      }
+      if current.isEmpty {
+        used = tileWidthValue
+      } else {
+        used += gap + tileWidthValue
+      }
+      current.append(index)
     }
-    return imageView
+    if !current.isEmpty { rows.append(current) }
+
+    var y: CGFloat = 0
+    for row in rows {
+      var x: CGFloat = 0
+      for index in row {
+        var tileWidthValue = tileWidth(index, height: tileHeight)
+        if tileWidthValue > width { tileWidthValue = width }
+        tiles[index].frame = CGRect(x: x, y: y,
+                                    width: tileWidthValue, height: tileHeight)
+        x += tileWidthValue + gap
+      }
+      y += tileHeight + gap
+    }
+    let total = rows.isEmpty ? 0 : CGFloat(rows.count) * tileHeight
+      + CGFloat(rows.count - 1) * gap
+    if let heightConstraint = heightConstraint,
+       abs(heightConstraint.constant - total) > 0.5 {
+      heightConstraint.constant = total
+    }
   }
 
   @objc private func tapped(_ gesture: UITapGestureRecognizer) {

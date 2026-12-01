@@ -876,6 +876,17 @@ final class O11A1BiliClient {
     ])
   }
 
+  private func pictureRatio(_ picture: [String: Any]) -> Double {
+    var width = Double(o11a1Int(picture["img_width"]))
+    var height = Double(o11a1Int(picture["img_height"]))
+    if width <= 0 || height <= 0 {
+      width = Double(o11a1Int(picture["width"]))
+      height = Double(o11a1Int(picture["height"]))
+    }
+    guard width > 0, height > 0 else { return 4.0 / 3.0 }
+    return max(0.2, min(5.0, width / height))
+  }
+
   private func replyRow(_ reply: [String: Any]) -> [String: Any] {
     let member = reply["member"] as? [String: Any]
     let content = reply["content"] as? [String: Any]
@@ -892,19 +903,26 @@ final class O11A1BiliClient {
       }
     }
     var pictures: [String] = []
+    var pictureRatios: [Double] = []
     if let rows = content?["pictures"] as? [[String: Any]] {
       for row in rows {
         let raw = o11a1String(row["img_src"]).isEmpty
           ? (o11a1String(row["img_url"]).isEmpty
             ? o11a1String(row["url"]) : o11a1String(row["img_url"]))
           : o11a1String(row["img_src"])
-        if !raw.isEmpty { pictures.append(o11a1HTTPS(raw)) }
+        if !raw.isEmpty {
+          pictures.append(o11a1HTTPS(raw))
+          pictureRatios.append(pictureRatio(row))
+        }
       }
     }
     if let single = content?["picture"] as? [String: Any] {
       let raw = o11a1String(single["img_src"]).isEmpty
         ? o11a1String(single["img_url"]) : o11a1String(single["img_src"])
-      if !raw.isEmpty { pictures.append(o11a1HTTPS(raw)) }
+      if !raw.isEmpty {
+        pictures.append(o11a1HTTPS(raw))
+        pictureRatios.append(pictureRatio(single))
+      }
     }
     return [
       "rpid": o11a1Int64(reply["rpid"]),
@@ -916,6 +934,7 @@ final class O11A1BiliClient {
       "message": o11a1DecodeEntities(o11a1String(content?["message"])),
       "emotes": emotes,
       "images": pictures,
+      "imageRatios": pictureRatios,
       "location": location,
       "like": o11a1Int(reply["like"]),
       "time": o11a1Int64(reply["ctime"])
