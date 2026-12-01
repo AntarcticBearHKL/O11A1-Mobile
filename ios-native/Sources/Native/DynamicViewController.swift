@@ -3,8 +3,7 @@ import UIKit
 /// Followed creators' timeline. Chrome is deliberately absent: the list runs
 /// under one soft top blur, and the whole page is a flat stack of posts split
 /// by the same dividers used by comments.
-final class DynamicViewController: UIViewController, UITableViewDataSource,
-  UITableViewDelegate {
+final class DynamicViewController: UIViewController, UIScrollViewDelegate {
   var onOpenVideo: ((VideoItem) -> Void)?
   var onOpenComments: ((DynamicItem) -> Void)?
   var onProfile: ((Int64) -> Void)?
@@ -13,7 +12,8 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   var onLogin: (() -> Void)?
   var onToolbar: ((Bool) -> Void)?
 
-  private let table = UITableView(frame: .zero, style: .plain)
+  private let scroll = UIScrollView()
+  private let list = UIStackView()
   private let refreshControl = UIRefreshControl()
 
   private let loadingStack = UIStackView()
@@ -39,10 +39,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   private var requestToken = 0
   private var pendingRefresh = false
 
-  private let sizingCell = DynamicPostCell(style: .default, reuseIdentifier: nil)
-  private var heightCache: [String: CGFloat] = [:]
-  private var heightCacheWidth: CGFloat = 0
-
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = NativeTheme.background
@@ -62,9 +58,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     updateInsets()
-    if table.tableFooterView === footer {
-      footer.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 44)
-    }
   }
 
   override func viewSafeAreaInsetsDidChange() {
@@ -73,40 +66,42 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   }
 
   private func updateInsets() {
-    table.contentInset = UIEdgeInsets(top: view.safeAreaInsets.top + 12,
-                                      left: 0,
-                                      bottom: 112 + view.safeAreaInsets.bottom,
-                                      right: 0)
-    table.verticalScrollIndicatorInsets.top = view.safeAreaInsets.top
+    scroll.contentInset = UIEdgeInsets(top: view.safeAreaInsets.top + 12,
+                                       left: 0,
+                                       bottom: 112 + view.safeAreaInsets.bottom,
+                                       right: 0)
+    scroll.verticalScrollIndicatorInsets.top = view.safeAreaInsets.top
   }
 
   private func buildList() {
-    table.backgroundColor = .clear
-    table.separatorStyle = .none
-    table.dataSource = self
-    table.delegate = self
-    table.sectionHeaderHeight = 0
-    table.sectionFooterHeight = 0
-    if #available(iOS 15.0, *) {
-      table.sectionHeaderTopPadding = 0
-    }
-    table.rowHeight = 44
-    table.estimatedRowHeight = 44
-    table.register(DynamicPostCell.self, forCellReuseIdentifier: DynamicPostCell.reuseID)
-    table.showsVerticalScrollIndicator = false
-    table.contentInsetAdjustmentBehavior = .never
-    table.allowsSelection = false
-    table.backgroundView = nil
+    scroll.backgroundColor = .clear
+    scroll.alwaysBounceVertical = true
+    scroll.showsVerticalScrollIndicator = false
+    scroll.contentInsetAdjustmentBehavior = .never
+    scroll.delegate = self
     refreshControl.tintColor = NativeTheme.navBlue
     refreshControl.addTarget(self, action: #selector(refreshPulled), for: .valueChanged)
-    table.refreshControl = refreshControl
-    view.addSubview(table)
-    table.translatesAutoresizingMaskIntoConstraints = false
+    scroll.refreshControl = refreshControl
+    view.addSubview(scroll)
+    scroll.translatesAutoresizingMaskIntoConstraints = false
+
+    list.axis = .vertical
+    list.spacing = 0
+    list.alignment = .fill
+    scroll.addSubview(list)
+    list.translatesAutoresizingMaskIntoConstraints = false
+
     NSLayoutConstraint.activate([
-      table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      table.topAnchor.constraint(equalTo: view.topAnchor),
-      table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      scroll.topAnchor.constraint(equalTo: view.topAnchor),
+      scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+      list.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+      list.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+      list.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+      list.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+      list.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
     ])
   }
 
@@ -185,12 +180,14 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   }
 
   private func buildFooter() {
+    footer.translatesAutoresizingMaskIntoConstraints = false
     footerSpinner.color = NativeTheme.secondary
     footer.addSubview(footerSpinner)
     footerSpinner.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
       footerSpinner.centerXAnchor.constraint(equalTo: footer.centerXAnchor),
       footerSpinner.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+      footer.heightAnchor.constraint(equalToConstant: 44),
     ])
   }
 
@@ -224,8 +221,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     hasMore = true
     failed = false
     needsLogin = false
-    heightCache.removeAll()
-    table.reloadData()
+    rebuildRows()
     load(reset: true)
   }
 
@@ -236,7 +232,6 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     if reset {
       offset = ""
       hasMore = true
-      heightCache.removeAll()
     }
     let requestOffset = reset ? "" : offset
     loading = true
@@ -272,7 +267,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
         }
         self.offset = value.2
         self.hasMore = value.1 && !value.2.isEmpty && value.2 != requestOffset
-        self.table.reloadData()
+        self.rebuildRows()
         self.updateState()
       }
       if self.pendingRefresh {
@@ -286,7 +281,7 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   private func updateState() {
     let empty = items.isEmpty
     loadingStack.isHidden = !(empty && loading)
-    table.isHidden = empty && !loading
+    scroll.isHidden = empty && !loading
     if empty && loading {
       stateStack.isHidden = true
       loadingSpinner.startAnimating()
@@ -315,16 +310,17 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     stateStack.isHidden = false
     loadingStack.isHidden = true
     loadingSpinner.stopAnimating()
-    table.isHidden = true
+    scroll.isHidden = true
   }
 
   private func updateFooter() {
     if loading && !items.isEmpty {
-      footer.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 44)
-      table.tableFooterView = footer
+      if footer.superview == nil {
+        list.addArrangedSubview(footer)
+      }
       footerSpinner.startAnimating()
     } else {
-      table.tableFooterView = nil
+      footer.removeFromSuperview()
       footerSpinner.stopAnimating()
     }
   }
@@ -339,78 +335,41 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
     }
   }
 
-  // MARK: - Table
+  // MARK: - List
 
-  func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-    return items.count
-  }
-
-  func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-    measuredRowHeight(at: indexPath)
-  }
-
-  func tableView(_ tableView: UITableView,
-                 estimatedHeightForRowAt indexPath: IndexPath) -> CGFloat {
-    measuredRowHeight(at: indexPath)
-  }
-
-  private func measuredRowHeight(at indexPath: IndexPath) -> CGFloat {
-    guard items.indices.contains(indexPath.row) else { return 44 }
-    let width = table.bounds.width > 1 ? table.bounds.width : view.bounds.width
-    guard width > 1 else { return 330 }
-    if abs(width - heightCacheWidth) > 0.5 {
-      heightCache.removeAll()
-      heightCacheWidth = width
-    }
-    let item = items[indexPath.row]
-    let key = "\(indexPath.row)-\(item.id)-\(Int(width.rounded()))"
-    if let cached = heightCache[key] { return cached }
-
-    let cell = sizingCell
-    cell.measureOnly = true
-    cell.configure(item, showsTopSeparator: indexPath.row != 0)
-    cell.bounds = CGRect(x: 0, y: 0, width: width, height: 0)
-    cell.contentView.bounds = cell.bounds
-    cell.setNeedsLayout()
-    cell.layoutIfNeeded()
-    let size = cell.contentView.systemLayoutSizeFitting(
-      CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
-      withHorizontalFittingPriority: .required,
-      verticalFittingPriority: .fittingSizeLevel)
-    let height = max(44, ceil(size.height))
-    heightCache[key] = height
-    return height
-  }
-
-  func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-    let cell = tableView.dequeueReusableCell(
-      withIdentifier: DynamicPostCell.reuseID, for: indexPath) as! DynamicPostCell
-    let item = items[indexPath.row]
-    cell.configure(item, showsTopSeparator: indexPath.row != 0)
-    cell.onVideo = { [weak self] video in
-      self?.onOpenVideo?(video)
-    }
-    cell.onProfile = { [weak self] mid in
-      self?.onProfile?(mid)
-    }
-    cell.onArticle = { [weak self] cvid, title in
-      self?.onOpenArticle?(cvid, title)
-    }
-    cell.onLink = { [weak self] url, title in
-      self?.onOpenLink?(url, title)
-    }
-    cell.onOpen = { [weak self] in
-      guard let self = self else { return }
-      if let video = item.video {
-        self.onOpenVideo?(video)
-      } else {
-        self.onOpenComments?(item)
+  private func rebuildRows() {
+    list.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    for (index, item) in items.enumerated() {
+      let row = DynamicPostView(frame: .zero)
+      row.translatesAutoresizingMaskIntoConstraints = false
+      row.configure(item, showsTopSeparator: index != 0)
+      row.onVideo = { [weak self] video in
+        self?.onOpenVideo?(video)
       }
+      row.onProfile = { [weak self] mid in
+        self?.onProfile?(mid)
+      }
+      row.onArticle = { [weak self] cvid, title in
+        self?.onOpenArticle?(cvid, title)
+      }
+      row.onLink = { [weak self] url, title in
+        self?.onOpenLink?(url, title)
+      }
+      row.onOpen = { [weak self] in
+        guard let self = self else { return }
+        if let video = item.video {
+          self.onOpenVideo?(video)
+        } else {
+          self.onOpenComments?(item)
+        }
+      }
+      list.addArrangedSubview(row)
     }
-    return cell
+    updateFooter()
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    guard scrollView === scroll else { return }
     guard !loading, hasMore, !items.isEmpty else { return }
     guard scrollView.contentSize.height > 0 else { return }
     if scrollView.contentOffset.y > scrollView.contentSize.height - scrollView.bounds.height * 1.6 {
@@ -419,15 +378,15 @@ final class DynamicViewController: UIViewController, UITableViewDataSource,
   }
 }
 
-final class DynamicPostCell: UITableViewCell {
-  static let reuseID = "DynamicPostCell"
-
+final class DynamicPostView: UIView {
   var onVideo: ((VideoItem) -> Void)?
   var onProfile: ((Int64) -> Void)?
   var onArticle: ((Int64, String) -> Void)?
   var onLink: ((String, String) -> Void)?
   var onOpen: (() -> Void)?
   var measureOnly = false
+
+  private let contentView = UIView()
 
   private let avatar = UIImageView()
   private let author = UILabel()
@@ -455,13 +414,20 @@ final class DynamicPostCell: UITableViewCell {
   private var linkURL = ""
   private var linkTitleText = ""
 
-  override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-    super.init(style: style, reuseIdentifier: reuseIdentifier)
+  override init(frame: CGRect) {
+    super.init(frame: frame)
     backgroundColor = .clear
+    clipsToBounds = true
     contentView.backgroundColor = .clear
     contentView.clipsToBounds = true
-    clipsToBounds = true
-    selectionStyle = .none
+    addSubview(contentView)
+    contentView.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      contentView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      contentView.trailingAnchor.constraint(equalTo: trailingAnchor),
+      contentView.topAnchor.constraint(equalTo: topAnchor),
+      contentView.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
 
     avatar.contentMode = .scaleAspectFill
     avatar.clipsToBounds = true
@@ -712,28 +678,6 @@ final class DynamicPostCell: UITableViewCell {
     group.alignment = .center
     group.spacing = 5
     return group
-  }
-
-  override func prepareForReuse() {
-    super.prepareForReuse()
-    video = nil
-    onVideo = nil
-    onOpen = nil
-    onProfile = nil
-    onArticle = nil
-    onLink = nil
-    profileMid = 0
-    articleId = 0
-    articleTitleText = ""
-    linkURL = ""
-    linkTitleText = ""
-    videoTitle.text = nil
-    articleCard.isHidden = true
-    articleCover.image = nil
-    avatar.image = nil
-    videoCover.image = nil
-    mediaScroll.contentOffset = CGPoint(x: -6, y: 0)
-    mediaStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
   }
 
   func configure(_ item: DynamicItem, showsTopSeparator: Bool) {

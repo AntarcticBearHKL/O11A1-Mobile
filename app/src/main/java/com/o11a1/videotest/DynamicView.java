@@ -2,7 +2,6 @@ package com.o11a1.videotest;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
@@ -12,10 +11,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
-
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -46,8 +43,12 @@ final class DynamicView extends FrameLayout {
     private final Runnable onLogin;
     private final OnVideo onVideo;
     private final OnComments onComments;
-    private final DynamicPostAdapter adapter;
-    private final RecyclerView list;
+    private final DynamicPostRow.OnProfile onProfile;
+    private final DynamicPostRow.OnArticle onArticle;
+    private final DynamicPostRow.OnLink onLink;
+    private final ScrollView scroll;
+    private final LinearLayout rowsView;
+    private final List<DynamicItem> items = new ArrayList<>();
     private final LinearLayout loadingView;
     private final LinearLayout stateView;
     private ImageView stateIcon;
@@ -73,27 +74,28 @@ final class DynamicView extends FrameLayout {
         this.extras = extras;
         this.onVideo = onVideo;
         this.onComments = onComments;
+        this.onProfile = onProfile;
+        this.onArticle = onArticle;
+        this.onLink = onLink;
         this.onLogin = onLogin;
         setBackgroundColor(NativeTheme.background(context));
 
-        list = new RecyclerView(context);
-        list.setLayoutManager(new LinearLayoutManager(context));
-        list.setClipToPadding(false);
-        list.setBackgroundColor(Color.TRANSPARENT);
-        adapter = new DynamicPostAdapter(
-            this::openPost, onProfile, onArticle, onLink);
-        list.setAdapter(adapter);
-        list.setPadding(0, statusBar(context) + dp(12), 0,
+        scroll = new ScrollView(context);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
+        rowsView = new LinearLayout(context);
+        rowsView.setOrientation(LinearLayout.VERTICAL);
+        rowsView.setPadding(0, statusBar(context) + dp(12), 0,
             dp(112) + navigationBar(context));
-        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override public void onScrolled(RecyclerView view, int dx, int dy) {
-                if (!loading && hasMore && adapter.size() > 0
-                    && !view.canScrollVertically(1)) {
-                    load(false);
-                }
-            }
+        scroll.addView(rowsView, new ScrollView.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        scroll.setOnScrollChangeListener((v, sx, sy, oldX, oldY) -> {
+            if (loading || !hasMore || items.isEmpty()) return;
+            int remaining = rowsView.getHeight() - (sy + scroll.getHeight());
+            if (remaining < dp(600)) load(false);
         });
-        addView(list, new LayoutParams(
+        addView(scroll, new LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         loadingView = buildLoading(context);
@@ -105,6 +107,15 @@ final class DynamicView extends FrameLayout {
 
         showLoading();
         load(true);
+    }
+
+    private void addRow(DynamicItem item) {
+        DynamicPostRow row = new DynamicPostRow(
+            getContext(), this::openPost, onProfile, onArticle, onLink);
+        row.bind(item, rowsView.getChildCount() != 0);
+        rowsView.addView(row, new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        items.add(item);
     }
 
     private void openPost(DynamicItem item, View source) {
@@ -212,7 +223,8 @@ final class DynamicView extends FrameLayout {
         hasMore = true;
         failed = false;
         needsLogin = false;
-        adapter.setItems(new ArrayList<>());
+        items.clear();
+        rowsView.removeAllViews();
         showLoading();
         load(true);
     }
@@ -239,7 +251,7 @@ final class DynamicView extends FrameLayout {
 
         if (value == null || !value.optBoolean("ok", false)) {
             failed = true;
-            if (adapter.size() == 0) {
+            if (items.isEmpty()) {
                 needsLogin = value != null && value.optBoolean("needLogin", false);
                 String message = value == null ? "加载失败"
                     : value.optString("error", "加载失败");
@@ -259,35 +271,32 @@ final class DynamicView extends FrameLayout {
         needsLogin = false;
         Set<String> seen = new HashSet<>();
         if (!reset) {
-            for (DynamicItem existing : adapter.items()) {
+            for (DynamicItem existing : items) {
                 if (existing.id != null && !existing.id.isEmpty()) seen.add(existing.id);
             }
+        } else {
+            items.clear();
+            rowsView.removeAllViews();
         }
-        List<DynamicItem> rows = new ArrayList<>();
-        JSONArray items = value.optJSONArray("items");
-        if (items != null) {
-            for (int i = 0; i < items.length(); i += 1) {
-                JSONObject row = items.optJSONObject(i);
+        JSONArray itemsArray = value.optJSONArray("items");
+        if (itemsArray != null) {
+            for (int i = 0; i < itemsArray.length(); i += 1) {
+                JSONObject row = itemsArray.optJSONObject(i);
                 if (row == null) continue;
                 DynamicItem next = DynamicItem.from(row);
                 if (next.id == null || next.id.isEmpty() || seen.contains(next.id)) {
                     continue;
                 }
                 seen.add(next.id);
-                rows.add(next);
+                addRow(next);
             }
-        }
-        if (reset) {
-            adapter.setItems(rows);
-        } else {
-            adapter.append(rows);
         }
         String nextOffset = value.optString("offset", "");
         hasMore = value.optBoolean("hasMore", false)
             && !nextOffset.isEmpty() && !nextOffset.equals(offset);
         offset = nextOffset;
 
-        if (adapter.size() == 0) {
+        if (items.isEmpty()) {
             showState("还没有新动态",
                 "关注 UP 主更新后，新视频和动态会按时间出现在这里。",
                 "刷新", R.drawable.ic_nav_dynamic, ACTION_REFRESH);
@@ -299,13 +308,13 @@ final class DynamicView extends FrameLayout {
     private void showLoading() {
         loadingView.setVisibility(VISIBLE);
         stateView.setVisibility(GONE);
-        list.setVisibility(INVISIBLE);
+        scroll.setVisibility(INVISIBLE);
     }
 
     private void hideTransient() {
         loadingView.setVisibility(GONE);
         stateView.setVisibility(GONE);
-        list.setVisibility(VISIBLE);
+        scroll.setVisibility(VISIBLE);
     }
 
     private void showState(String title, String detail, String action,
@@ -319,7 +328,7 @@ final class DynamicView extends FrameLayout {
         stateAction = actionKind;
         stateView.setVisibility(VISIBLE);
         loadingView.setVisibility(GONE);
-        list.setVisibility(INVISIBLE);
+        scroll.setVisibility(INVISIBLE);
     }
 
     private void handleStateAction() {
