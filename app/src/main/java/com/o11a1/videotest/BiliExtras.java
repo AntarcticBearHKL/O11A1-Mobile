@@ -1768,12 +1768,15 @@ final class BiliExtras {
         try {
             JSONObject modules = item.optJSONObject("modules");
             if (modules == null) return null;
+            JSONObject basic = item.optJSONObject("basic");
             JSONObject author = modules.optJSONObject("module_author");
             JSONObject dynamic = modules.optJSONObject("module_dynamic");
             JSONObject desc = dynamic == null ? null : dynamic.optJSONObject("desc");
             JSONObject major = dynamic == null ? null : dynamic.optJSONObject("major");
             JSONObject row = new JSONObject();
             row.put("id", item.optString("id_str", ""));
+            row.put("commentId", basic == null ? "" : basic.optString("comment_id_str", ""));
+            row.put("commentType", basic == null ? 17 : basic.optInt("comment_type", 17));
             row.put("type", item.optString("type", ""));
             row.put("author", author == null ? "用户" : strip(author.optString("name", "用户")));
             row.put("avatar", https(author == null ? "" : author.optString("face", "")));

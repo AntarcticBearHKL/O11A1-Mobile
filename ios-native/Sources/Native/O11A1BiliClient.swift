@@ -2401,6 +2401,7 @@ final class O11A1BiliClient {
   private func dynamicRow(_ item: [String: Any]) -> [String: Any]? {
     let modules = item["modules"] as? [String: Any]
     guard let modules = modules else { return nil }
+    let basic = item["basic"] as? [String: Any]
     let author = modules["module_author"] as? [String: Any]
     let dynamic = modules["module_dynamic"] as? [String: Any]
     let desc = dynamic?["desc"] as? [String: Any]
@@ -2409,6 +2410,8 @@ final class O11A1BiliClient {
     var images: [String] = []
     var output: [String: Any] = [
       "id": o11a1String(item["id_str"]),
+      "commentId": o11a1String(basic?["comment_id_str"]),
+      "commentType": o11a1Int(basic?["comment_type"]),
       "type": o11a1String(item["type"]),
       "author": author == nil ? "用户" : o11a1StripHTML(o11a1String(author?["name"])),
       "avatar": o11a1HTTPS(o11a1String(author?["face"])),

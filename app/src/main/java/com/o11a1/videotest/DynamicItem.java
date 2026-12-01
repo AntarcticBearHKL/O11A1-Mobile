@@ -9,6 +9,8 @@ import java.util.List;
 /** One followed-creator post from the dynamic timeline. */
 final class DynamicItem {
     String id = "";
+    String commentId = "";
+    int commentType = 17;
     String kind = "";
     String author = "用户";
     String avatar = "";
@@ -24,6 +26,10 @@ final class DynamicItem {
         DynamicItem item = new DynamicItem();
         if (json == null) return item;
         item.id = json.optString("id", "");
+        item.commentId = json.optString("commentId", item.id);
+        if (item.commentId.isEmpty()) item.commentId = item.id;
+        item.commentType = json.optInt("commentType", 17);
+        if (item.commentType <= 0) item.commentType = 17;
         item.kind = json.optString("kind", "");
         item.author = json.optString("author", "用户");
         item.avatar = VideoItem.https(json.optString("avatar", ""));

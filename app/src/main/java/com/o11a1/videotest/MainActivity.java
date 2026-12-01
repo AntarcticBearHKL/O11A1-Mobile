@@ -319,15 +319,19 @@ public final class MainActivity extends Activity
     }
 
     private void openDynamicComments(DynamicItem item) {
-        if (item == null || item.id == null) return;
+        if (item == null) return;
+        String raw = item.commentId == null || item.commentId.isEmpty()
+            ? item.id : item.commentId;
+        if (raw == null) return;
         long oid;
         try {
-            oid = Long.parseLong(item.id.trim());
+            oid = Long.parseLong(raw.trim());
         } catch (Throwable error) {
             return;
         }
         if (oid <= 0) return;
-        CommentsPanelView panel = new CommentsPanelView(this, api, extras, oid, 17);
+        CommentsPanelView panel = new CommentsPanelView(
+            this, api, extras, oid, Math.max(1, item.commentType));
         FrameLayout holder = new FrameLayout(this);
         holder.setBackgroundColor(NativeTheme.surface(this));
         holder.addView(panel, new FrameLayout.LayoutParams(

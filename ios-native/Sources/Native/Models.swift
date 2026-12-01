@@ -120,6 +120,8 @@ struct FeedResult {
 
 struct DynamicItem {
   var id = ""
+  var commentId = ""
+  var commentType = 17
   var kind = ""
   var author = "用户"
   var avatar = ""
@@ -135,6 +137,10 @@ struct DynamicItem {
 
   init(json: [String: Any]) {
     id = o11a1String(json["id"])
+    commentId = o11a1String(json["commentId"])
+    if commentId.isEmpty { commentId = id }
+    let typeValue = o11a1Int(json["commentType"])
+    commentType = typeValue > 0 ? typeValue : 17
     kind = o11a1String(json["kind"])
     author = o11a1String(json["author"])
     avatar = o11a1HTTPS(o11a1String(json["avatar"]))
