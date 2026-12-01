@@ -276,6 +276,8 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     switch sections[indexPath.section].rows[indexPath.row] {
     case .navigation(_, _, let action):
       action()
+    case .toggle:
+      (tableView.cellForRow(at: indexPath) as? SettingsRowCell)?.toggleFromRow()
     case .logout:
       logoutTapped()
     default:
@@ -588,6 +590,12 @@ private final class SettingsRowCell: UITableViewCell {
     logoutHandler = action
   }
 
+  func toggleFromRow() {
+    guard !toggle.isHidden else { return }
+    toggle.isOn.toggle()
+    toggleHandler?(toggle.isOn)
+  }
+
   @objc private func toggleChanged() {
     toggleHandler?(toggle.isOn)
   }
@@ -746,8 +754,6 @@ private final class SettingsToggleControl: UIControl {
     label.text = isOn ? "ON" : "OFF"
     label.textColor = isOn ? accentColor : NativeTheme.secondary
     backgroundColor = isOn ? softColor : .clear
-    layer.borderWidth = 1
-    layer.borderColor = accentColor.withAlphaComponent(isOn ? 0.55 : 0.25).cgColor
     accessibilityValue = isOn ? "开" : "关"
     accessibilityTraits = isOn ? [.button, .selected] : [.button]
   }
