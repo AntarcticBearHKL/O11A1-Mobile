@@ -1826,6 +1826,50 @@ final class BiliExtras {
         return out;
     }
 
+    private JSONObject dynamicCommonVideo(JSONObject item, JSONObject common) {
+        try {
+            String jump = common.optString("jump_url", "");
+            String bvid = "";
+            int bv = jump.indexOf("BV");
+            if (bv >= 0) {
+                StringBuilder value = new StringBuilder();
+                for (int i = bv; i < jump.length(); i += 1) {
+                    char ch = jump.charAt(i);
+                    if (!Character.isLetterOrDigit(ch)) break;
+                    value.append(ch);
+                }
+                bvid = value.toString();
+            }
+            long aid = 0;
+            int av = jump.indexOf("/av");
+            if (av >= 0) {
+                StringBuilder digits = new StringBuilder();
+                for (int i = av + 3; i < jump.length(); i += 1) {
+                    char ch = jump.charAt(i);
+                    if (!Character.isDigit(ch)) break;
+                    digits.append(ch);
+                }
+                try {
+                    aid = Long.parseLong(digits.toString());
+                } catch (Throwable ignored) {
+                    aid = 0;
+                }
+            }
+            if (bvid.isEmpty() && aid <= 0) return null;
+            String title = strip(common.optString("title", ""));
+            if (title.isEmpty()) title = strip(common.optString("desc1", ""));
+            JSONObject archive = new JSONObject();
+            archive.put("bvid", bvid);
+            archive.put("aid", aid);
+            archive.put("title", title.isEmpty() ? "视频" : title);
+            archive.put("cover", common.optString("cover", ""));
+            archive.put("duration_text", "");
+            return dynamicVideo(item, archive);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private JSONObject dynamicArticle(JSONObject article) {
         JSONObject out = new JSONObject();
         try {
@@ -1892,10 +1936,23 @@ final class BiliExtras {
             JSONObject ugc = additional == null ? null : additional.optJSONObject("ugc");
             JSONObject common = additional == null ? null : additional.optJSONObject("common");
             JSONObject majorCommon = major == null ? null : major.optJSONObject("common");
+            boolean hasMajorCard = archive != null || article != null || ugc != null;
             if (common != null) {
-                row.put("link", dynamicCommon(common));
-            } else if (majorCommon != null && archive == null && article == null && ugc == null) {
-                row.put("link", dynamicCommon(majorCommon));
+                JSONObject sharedVideo = hasMajorCard ? null : dynamicCommonVideo(item, common);
+                if (sharedVideo != null) {
+                    row.put("kind", "video");
+                    row.put("video", sharedVideo);
+                } else {
+                    row.put("link", dynamicCommon(common));
+                }
+            } else if (majorCommon != null && !hasMajorCard) {
+                JSONObject sharedVideo = dynamicCommonVideo(item, majorCommon);
+                if (sharedVideo != null) {
+                    row.put("kind", "video");
+                    row.put("video", sharedVideo);
+                } else {
+                    row.put("link", dynamicCommon(majorCommon));
+                }
             }
             if (archive != null) {
                 row.put("kind", "video");

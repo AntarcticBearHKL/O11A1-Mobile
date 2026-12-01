@@ -2473,6 +2473,32 @@ final class O11A1BiliClient {
     ]
   }
 
+  private func dynamicCommonVideo(_ item: [String: Any],
+                                  common: [String: Any]) -> [String: Any]? {
+    let jump = o11a1String(common["jump_url"])
+    var bvid = ""
+    if let range = jump.range(of: "BV") {
+      bvid = String(jump[range.lowerBound...].prefix {
+        $0.isLetter || $0.isNumber
+      })
+    }
+    var aid: Int64 = 0
+    if let range = jump.range(of: "/av") {
+      aid = Int64(jump[range.upperBound...].prefix { $0.isNumber }) ?? 0
+    }
+    if bvid.isEmpty && aid <= 0 { return nil }
+    var title = o11a1StripHTML(o11a1String(common["title"]))
+    if title.isEmpty { title = o11a1StripHTML(o11a1String(common["desc1"])) }
+    let archive: [String: Any] = [
+      "bvid": bvid,
+      "aid": aid,
+      "title": title.isEmpty ? "视频" : title,
+      "cover": o11a1String(common["cover"]),
+      "duration_text": ""
+    ]
+    return dynamicVideo(item, archive: archive)
+  }
+
   private func dynamicArticle(_ article: [String: Any]) -> [String: Any] {
     var cvid = o11a1Int64(article["id"])
     let jump = o11a1String(article["jump_url"])
@@ -2515,13 +2541,23 @@ final class O11A1BiliClient {
       "likes": 0,
       "comments": 0
     ]
+    let hasMajorCard = (major?["archive"] as? [String: Any]) != nil ||
+      (major?["article"] as? [String: Any]) != nil ||
+      (additional?["ugc"] as? [String: Any]) != nil
     if let common = additional?["common"] as? [String: Any] {
-      output["link"] = dynamicCommon(common)
-    } else if let majorCommon = major?["common"] as? [String: Any],
-              major?["archive"] as? [String: Any] == nil,
-              major?["article"] as? [String: Any] == nil,
-              additional?["ugc"] as? [String: Any] == nil {
-      output["link"] = dynamicCommon(majorCommon)
+      if !hasMajorCard, let video = dynamicCommonVideo(item, common: common) {
+        output["kind"] = "video"
+        output["video"] = video
+      } else {
+        output["link"] = dynamicCommon(common)
+      }
+    } else if let majorCommon = major?["common"] as? [String: Any], !hasMajorCard {
+      if let video = dynamicCommonVideo(item, common: majorCommon) {
+        output["kind"] = "video"
+        output["video"] = video
+      } else {
+        output["link"] = dynamicCommon(majorCommon)
+      }
     }
     if let archive = major?["archive"] as? [String: Any] {
       output["kind"] = "video"
