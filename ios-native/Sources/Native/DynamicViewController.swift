@@ -403,7 +403,8 @@ final class DynamicPostCell: UITableViewCell {
   private let author = UILabel()
   private let time = UILabel()
   private let text = UILabel()
-  private let media = UIStackView()
+  private let mediaScroll = UIScrollView()
+  private let mediaStack = UIStackView()
   private let videoCard = UIView()
   private let videoCover = UIImageView()
   private let videoDuration = UILabel()
@@ -459,20 +460,54 @@ final class DynamicPostCell: UITableViewCell {
     text.numberOfLines = 0
     text.isHidden = true
 
-    media.axis = .vertical
-    media.spacing = 5
-    media.alignment = .fill
-    media.isHidden = true
+    // Full-bleed horizontal image rail. Cards are taller than the old grid
+    // and can slide past both screen edges.
+    mediaScroll.showsHorizontalScrollIndicator = false
+    mediaScroll.alwaysBounceHorizontal = true
+    mediaScroll.clipsToBounds = true
+    mediaScroll.isHidden = true
+    mediaScroll.contentInset = UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 18)
+    mediaScroll.heightAnchor.constraint(equalToConstant: 380).isActive = true
+    mediaScroll.addSubview(mediaStack)
+    mediaStack.axis = .horizontal
+    mediaStack.spacing = 10
+    mediaStack.alignment = .fill
+    mediaStack.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      mediaStack.leadingAnchor.constraint(
+        equalTo: mediaScroll.contentLayoutGuide.leadingAnchor),
+      mediaStack.trailingAnchor.constraint(
+        equalTo: mediaScroll.contentLayoutGuide.trailingAnchor),
+      mediaStack.topAnchor.constraint(
+        equalTo: mediaScroll.contentLayoutGuide.topAnchor),
+      mediaStack.bottomAnchor.constraint(
+        equalTo: mediaScroll.contentLayoutGuide.bottomAnchor),
+      mediaStack.heightAnchor.constraint(
+        equalTo: mediaScroll.frameLayoutGuide.heightAnchor),
+    ])
 
     buildVideoCard()
     videoCard.isHidden = true
     let footer = buildFooter()
 
-    let content = UIStackView(arrangedSubviews: [header, text, media, videoCard, footer])
+    let top = UIStackView(arrangedSubviews: [header, text])
+    top.axis = .vertical
+    top.spacing = 12
+    top.isLayoutMarginsRelativeArrangement = true
+    top.directionalLayoutMargins = NSDirectionalEdgeInsets(
+      top: 18, leading: 18, bottom: 0, trailing: 18)
+
+    let bottom = UIStackView(arrangedSubviews: [videoCard, footer])
+    bottom.axis = .vertical
+    bottom.spacing = 12
+    bottom.isLayoutMarginsRelativeArrangement = true
+    bottom.directionalLayoutMargins = NSDirectionalEdgeInsets(
+      top: 0, leading: 18, bottom: 22, trailing: 18)
+
+    let content = UIStackView(arrangedSubviews: [top, mediaScroll, bottom])
     content.axis = .vertical
     content.spacing = 12
     content.alignment = .fill
-    content.setCustomSpacing(12, after: header)
     contentView.addSubview(content)
     content.translatesAutoresizingMaskIntoConstraints = false
 
@@ -481,10 +516,10 @@ final class DynamicPostCell: UITableViewCell {
     separator.translatesAutoresizingMaskIntoConstraints = false
 
     NSLayoutConstraint.activate([
-      content.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
-      content.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
-      content.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 18),
-      content.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -22),
+      content.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+      content.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      content.topAnchor.constraint(equalTo: contentView.topAnchor),
+      content.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
 
       // Divider belongs to the top of every post; the first row hides it.
       separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 18),
@@ -606,7 +641,8 @@ final class DynamicPostCell: UITableViewCell {
     onOpen = nil
     avatar.image = nil
     videoCover.image = nil
-    media.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    mediaScroll.contentOffset = CGPoint(x: -18, y: 0)
+    mediaStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
   }
 
   func configure(_ item: DynamicItem, showsTopSeparator: Bool) {
@@ -658,48 +694,34 @@ final class DynamicPostCell: UITableViewCell {
   }
 
   private func buildMedia(_ images: [String]) {
-    media.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    mediaStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
     let urls = Array(images.prefix(9)).filter { !$0.isEmpty }
-    media.isHidden = urls.isEmpty
+    mediaScroll.isHidden = urls.isEmpty
     guard !urls.isEmpty else { return }
+    mediaScroll.alwaysBounceHorizontal = urls.count > 1
+    mediaScroll.contentOffset = CGPoint(x: -18, y: 0)
 
-    let columns: Int
-    if urls.count == 1 {
-      columns = 1
-    } else if urls.count == 2 || urls.count == 4 {
-      columns = 2
-    } else {
-      columns = 3
-    }
-    var index = 0
-    while index < urls.count {
-      let row = UIStackView()
-      row.axis = .horizontal
-      row.spacing = 5
-      row.distribution = .fillEqually
-      row.alignment = .fill
-      for _ in 0..<columns {
-        if index < urls.count {
-          let image = UIImageView()
-          image.contentMode = .scaleAspectFill
-          image.clipsToBounds = true
-          image.layer.cornerRadius = 10
-          image.layer.cornerCurve = .continuous
-          image.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.12)
-          if columns == 1 {
-            image.heightAnchor.constraint(equalToConstant: 230).isActive = true
-          } else {
-            image.heightAnchor.constraint(
-              equalTo: image.widthAnchor, multiplier: 1).isActive = true
-          }
-          ImageLoader.shared.load(urls[index], into: image, placeholder: nil)
-          row.addArrangedSubview(image)
-          index += 1
-        } else {
-          row.addArrangedSubview(UIView())
-        }
+    for url in urls {
+      let image = UIImageView()
+      image.contentMode = .scaleAspectFill
+      image.clipsToBounds = true
+      image.layer.cornerRadius = 12
+      image.layer.cornerCurve = .continuous
+      image.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.12)
+
+      if urls.count == 1 {
+        image.widthAnchor.constraint(
+          equalTo: contentView.widthAnchor, constant: -36).isActive = true
+      } else {
+        image.widthAnchor.constraint(
+          lessThanOrEqualTo: contentView.widthAnchor, constant: -52).isActive = true
+        image.widthAnchor.constraint(lessThanOrEqualToConstant: 360).isActive = true
+        let preferred = image.widthAnchor.constraint(equalToConstant: 360)
+        preferred.priority = .defaultHigh
+        preferred.isActive = true
       }
-      media.addArrangedSubview(row)
+      ImageLoader.shared.load(url, into: image, placeholder: nil)
+      mediaStack.addArrangedSubview(image)
     }
   }
 

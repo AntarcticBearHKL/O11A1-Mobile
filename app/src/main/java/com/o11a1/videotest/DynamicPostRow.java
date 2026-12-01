@@ -9,6 +9,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -28,7 +29,8 @@ final class DynamicPostRow extends FrameLayout {
     private final TextView author;
     private final TextView time;
     private final TextView text;
-    private final LinearLayout media;
+    private final HorizontalScrollView media;
+    private final LinearLayout mediaRow;
     private final LinearLayout videoCard;
     private final ImageView videoCover;
     private final TextView videoDuration;
@@ -48,7 +50,7 @@ final class DynamicPostRow extends FrameLayout {
 
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(18), dp(18), dp(18), dp(22));
+        content.setPadding(0, dp(18), 0, dp(22));
         addView(content, new LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
@@ -65,8 +67,11 @@ final class DynamicPostRow extends FrameLayout {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setMinimumHeight(dp(54));
-        content.addView(header, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        headerParams.leftMargin = dp(18);
+        headerParams.rightMargin = dp(18);
+        content.addView(header, headerParams);
 
         avatar = new ImageView(context);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -106,15 +111,28 @@ final class DynamicPostRow extends FrameLayout {
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         textParams.topMargin = dp(12);
+        textParams.leftMargin = dp(18);
+        textParams.rightMargin = dp(18);
         content.addView(text, textParams);
 
-        media = new LinearLayout(context);
-        media.setOrientation(LinearLayout.VERTICAL);
+        // Full-bleed image rail with tall cards and horizontal fling.
+        media = new HorizontalScrollView(context);
+        media.setHorizontalScrollBarEnabled(false);
+        media.setOverScrollMode(OVER_SCROLL_NEVER);
+        media.setClipToPadding(false);
+        media.setPadding(dp(18), 0, dp(18), 0);
         media.setVisibility(GONE);
         LinearLayout.LayoutParams mediaParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         mediaParams.topMargin = dp(12);
         content.addView(media, mediaParams);
+
+        mediaRow = new LinearLayout(context);
+        mediaRow.setOrientation(LinearLayout.HORIZONTAL);
+        mediaRow.setBaselineAligned(false);
+        media.addView(mediaRow, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT));
 
         videoCard = new LinearLayout(context);
         videoCard.setOrientation(LinearLayout.HORIZONTAL);
@@ -125,6 +143,8 @@ final class DynamicPostRow extends FrameLayout {
         LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(96));
         videoParams.topMargin = dp(12);
+        videoParams.leftMargin = dp(18);
+        videoParams.rightMargin = dp(18);
         content.addView(videoCard, videoParams);
 
         FrameLayout coverHost = new FrameLayout(context);
@@ -186,6 +206,8 @@ final class DynamicPostRow extends FrameLayout {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT);
         footerParams.topMargin = dp(14);
+        footerParams.leftMargin = dp(18);
+        footerParams.rightMargin = dp(18);
         content.addView(footer, footerParams);
 
         likeCount = new TextView(context);
@@ -284,57 +306,30 @@ final class DynamicPostRow extends FrameLayout {
     }
 
     private void buildMedia(List<String> images) {
-        media.removeAllViews();
+        mediaRow.removeAllViews();
         if (images == null || images.isEmpty()) {
             media.setVisibility(GONE);
             return;
         }
         media.setVisibility(VISIBLE);
+        media.scrollTo(0, 0);
+
         int count = Math.min(9, images.size());
-        if (count == 1) {
+        int screen = getResources().getDisplayMetrics().widthPixels;
+        int singleWidth = screen - dp(36);
+        int cardWidth = Math.max(dp(220), Math.min(dp(360), screen - dp(52)));
+        int cardHeight = dp(380);
+        for (int i = 0; i < count; i += 1) {
             ImageView image = new ImageView(getContext());
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             image.setBackground(NativeTheme.rounded(
-                NativeTheme.surface(getContext()), dp(10)));
+                NativeTheme.surface(getContext()), dp(12)));
             image.setClipToOutline(true);
-            Glide.with(this).load(images.get(0)).centerCrop().into(image);
-            media.addView(image, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(230)));
-            return;
-        }
-        int columns = (count == 2 || count == 4) ? 2 : 3;
-        int index = 0;
-        while (index < count) {
-            LinearLayout row = new LinearLayout(getContext());
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setBaselineAligned(false);
-            for (int column = 0; column < columns; column += 1) {
-                if (index < count) {
-                    AspectImageView square = new AspectImageView(getContext());
-                    square.setAspect(1f);
-                    square.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    square.setBackground(NativeTheme.rounded(
-                        NativeTheme.surface(getContext()), dp(10)));
-                    square.setClipToOutline(true);
-                    Glide.with(this).load(images.get(index)).centerCrop().into(square);
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                    if (column > 0) params.leftMargin = dp(5);
-                    row.addView(square, params);
-                    index += 1;
-                } else {
-                    View spacer = new View(getContext());
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        0, 1, 1f);
-                    if (column > 0) params.leftMargin = dp(5);
-                    row.addView(spacer, params);
-                }
-            }
-            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-            if (media.getChildCount() > 0) rowParams.topMargin = dp(5);
-            media.addView(row, rowParams);
+            Glide.with(this).load(images.get(i)).centerCrop().into(image);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                count == 1 ? singleWidth : cardWidth, cardHeight);
+            if (i > 0) params.leftMargin = dp(10);
+            mediaRow.addView(image, params);
         }
     }
 
