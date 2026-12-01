@@ -473,7 +473,7 @@ private final class SettingsRowCell: UITableViewCell {
 
     let trailing = UIView()
     trailing.translatesAutoresizingMaskIntoConstraints = false
-    trailing.widthAnchor.constraint(equalToConstant: 96).isActive = true
+    trailing.widthAnchor.constraint(equalToConstant: 72).isActive = true
     trailing.heightAnchor.constraint(equalToConstant: 48).isActive = true
     [valueLabel, chevron, toggle].forEach {
       $0.translatesAutoresizingMaskIntoConstraints = false
@@ -482,7 +482,7 @@ private final class SettingsRowCell: UITableViewCell {
     NSLayoutConstraint.activate([
       valueLabel.leadingAnchor.constraint(equalTo: trailing.leadingAnchor),
       valueLabel.centerYAnchor.constraint(equalTo: trailing.centerYAnchor),
-      valueLabel.widthAnchor.constraint(equalToConstant: 76),
+      valueLabel.widthAnchor.constraint(equalToConstant: 56),
 
       chevron.trailingAnchor.constraint(equalTo: trailing.trailingAnchor),
       chevron.centerYAnchor.constraint(equalTo: trailing.centerYAnchor),
@@ -522,7 +522,7 @@ private final class SettingsRowCell: UITableViewCell {
     sliderHeight.priority = UILayoutPriority(999)
     sliderHeight.isActive = true
 
-    let toggleWidth = toggle.widthAnchor.constraint(equalToConstant: 96)
+    let toggleWidth = toggle.widthAnchor.constraint(equalToConstant: 72)
     toggleWidth.priority = UILayoutPriority(999)
     toggleWidth.isActive = true
     let toggleHeight = toggle.heightAnchor.constraint(equalToConstant: 48)
@@ -702,7 +702,7 @@ private final class SettingsBarSlider: UIControl {
     fill.layer.cornerCurve = .continuous
 
     let inset: CGFloat = 6
-    let valueColumn: CGFloat = 96
+    let valueColumn: CGFloat = 72
     let valueX = max(1, bounds.width - valueColumn + 1)
     valueLabel.frame = CGRect(x: valueX, y: 0,
                               width: max(1, valueColumn - inset - 1),
@@ -763,7 +763,7 @@ private final class SettingsToggleControl: UIControl {
   }
 
   override var intrinsicContentSize: CGSize {
-    CGSize(width: 96, height: 48)
+    CGSize(width: 72, height: 48)
   }
 
   override func layoutSubviews() {

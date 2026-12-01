@@ -169,12 +169,12 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             LayoutParams.WRAP_CONTENT, 1f));
         FrameLayout trailing = new FrameLayout(context);
         LinearLayout.LayoutParams trailingParams = new LinearLayout.LayoutParams(
-            dp(96), LayoutParams.MATCH_PARENT);
+            dp(72), LayoutParams.MATCH_PARENT);
         row.addView(trailing, trailingParams);
 
         TextView valueView = valueView(value);
         FrameLayout.LayoutParams valueParams = new FrameLayout.LayoutParams(
-            dp(80), LayoutParams.WRAP_CONTENT,
+            dp(56), LayoutParams.WRAP_CONTENT,
             Gravity.START | Gravity.CENTER_VERTICAL);
         trailing.addView(valueView, valueParams);
         TextView chevron = new TextView(context);
@@ -198,7 +198,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             LayoutParams.WRAP_CONTENT, 1f));
         FrameLayout trailing = new FrameLayout(context);
         LinearLayout.LayoutParams trailingParams = new LinearLayout.LayoutParams(
-            dp(96), LayoutParams.MATCH_PARENT);
+            dp(72), LayoutParams.MATCH_PARENT);
         row.addView(trailing, trailingParams);
 
         SettingsToggle toggle = new SettingsToggle(context);
@@ -207,7 +207,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         toggle.setOnCheckedChangeListener(listener);
         row.setOnClickListener(v -> toggle.toggle());
         trailing.addView(toggle, new FrameLayout.LayoutParams(
-            dp(96), dp(52), Gravity.START | Gravity.CENTER_VERTICAL));
+            dp(72), dp(52), Gravity.START | Gravity.CENTER_VERTICAL));
         list.addView(row, rowParams());
         return toggle;
     }

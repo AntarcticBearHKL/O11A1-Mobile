@@ -80,7 +80,7 @@ final class SettingsBarSlider extends View {
         float valueBaseline = centerY -
             (valuePaint.ascent() + valuePaint.descent()) / 2f;
         float valueX = Math.max(1f,
-            getWidth() - NativeTheme.dp(getContext(), 96)
+            getWidth() - NativeTheme.dp(getContext(), 72)
                 + NativeTheme.dp(getContext(), 1));
 
         titlePaint.setColor(accentColor);
