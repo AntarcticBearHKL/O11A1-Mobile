@@ -5,10 +5,11 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** Settings progress row: title and value sit inside a small-radius bar. */
+/** Settings progress row: title and value sit inside a soft-blue bar. */
 final class SettingsBarSlider extends View {
     interface OnValueChanged {
         void onChanged(float value);
@@ -16,11 +17,13 @@ final class SettingsBarSlider extends View {
 
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint valuePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final float radius;
     private final float inset;
+    private final float borderWidth;
     private float value = 0f;
     private String title = "";
     private String valueText = "";
@@ -30,16 +33,18 @@ final class SettingsBarSlider extends View {
     SettingsBarSlider(Context context) {
         super(context);
         radius = NativeTheme.dp(context, 6);
-        inset = NativeTheme.dp(context, 12);
-        int foreground = NativeTheme.foreground(context);
-        trackPaint.setColor((foreground & 0x00FFFFFF) | 0x1A000000);
+        inset = NativeTheme.dp(context, 8);
+        borderWidth = Math.max(1, NativeTheme.dp(context, 1));
+        trackPaint.setColor(NativeTheme.navSoft(context));
         fillPaint.setColor(NativeTheme.navBlue(context));
-        titlePaint.setColor(foreground);
+        borderPaint.setStyle(Paint.Style.STROKE);
+        borderPaint.setStrokeWidth(borderWidth);
         titlePaint.setTextSize(NativeTheme.dp(context, 13.5f));
-        titlePaint.setTypeface(NativeTheme.titleTypeface());
-        valuePaint.setColor(NativeTheme.secondary(context));
+        titlePaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        titlePaint.setColor(NativeTheme.secondary(context));
         valuePaint.setTextSize(NativeTheme.dp(context, 12));
         valuePaint.setTypeface(NativeTheme.numberTypeface());
+        valuePaint.setColor(NativeTheme.secondary(context));
         valuePaint.setTextAlign(Paint.Align.RIGHT);
         setClickable(true);
         setFocusable(true);
@@ -80,20 +85,33 @@ final class SettingsBarSlider extends View {
             canvas.drawRoundRect(rect, radius, radius, fillPaint);
         }
 
+        float half = borderWidth / 2f;
+        rect.set(half, half, getWidth() - half, getHeight() - half);
+        borderPaint.setColor(
+            (NativeTheme.navBlue(getContext()) & 0x00FFFFFF) | 0x66000000);
+        canvas.drawRoundRect(rect, radius, radius, borderPaint);
+
         float centerY = getHeight() / 2f;
         float titleBaseline = centerY -
             (titlePaint.ascent() + titlePaint.descent()) / 2f;
         float valueBaseline = centerY -
             (valuePaint.ascent() + valuePaint.descent()) / 2f;
-        float titleWidth = titlePaint.measureText(title);
-        float valueWidth = valuePaint.measureText(valueText);
         float valueX = getWidth() - inset;
-        titlePaint.setColor(filled >= inset + titleWidth
-            ? Color.WHITE : NativeTheme.foreground(getContext()));
-        valuePaint.setColor(filled >= valueX - valueWidth
-            ? Color.WHITE : NativeTheme.secondary(getContext()));
+
+        titlePaint.setColor(NativeTheme.secondary(getContext()));
+        valuePaint.setColor(NativeTheme.secondary(getContext()));
         canvas.drawText(title, inset, titleBaseline, titlePaint);
         canvas.drawText(valueText, valueX, valueBaseline, valuePaint);
+
+        if (filled > 0.5f) {
+            canvas.save();
+            canvas.clipRect(0f, 0f, filled, getHeight());
+            titlePaint.setColor(Color.WHITE);
+            valuePaint.setColor(Color.WHITE);
+            canvas.drawText(title, inset, titleBaseline, titlePaint);
+            canvas.drawText(valueText, valueX, valueBaseline, valuePaint);
+            canvas.restore();
+        }
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {

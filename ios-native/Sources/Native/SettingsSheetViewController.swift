@@ -150,6 +150,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     view.layoutIfNeeded()
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
     card.transform = CGAffineTransform(translationX: 0, y: card.bounds.height)
     scrim.alpha = 0
     UIView.animate(withDuration: 0.34, delay: 0,
@@ -431,14 +432,17 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
       button.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
       button.layer.cornerRadius = 6
       button.layer.cornerCurve = .continuous
+      button.layer.borderWidth = 1
       button.heightAnchor.constraint(equalToConstant: 50).isActive = true
       button.addAction(UIAction { [weak self] _ in
         for (index, other) in buttons.enumerated() {
           let active = options[index] == option
-          other.backgroundColor = active ? NativeTheme.navSoft
-            : NativeTheme.foreground.withAlphaComponent(0.05)
-          other.setTitleColor(active ? NativeTheme.navBlue : NativeTheme.foreground,
+          other.backgroundColor = active ? NativeTheme.navSoft : .clear
+          other.setTitleColor(active ? NativeTheme.navBlue : NativeTheme.secondary,
                               for: .normal)
+          other.layer.borderColor = active
+            ? NativeTheme.navBlue.withAlphaComponent(0.4).cgColor
+            : NativeTheme.hairline.cgColor
         }
         onChange(option)
         self?.close()
@@ -448,10 +452,12 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
     }
     for (index, button) in buttons.enumerated() {
       let active = options[index] == selected
-      button.backgroundColor = active ? NativeTheme.navSoft
-        : NativeTheme.foreground.withAlphaComponent(0.05)
-      button.setTitleColor(active ? NativeTheme.navBlue : NativeTheme.foreground,
+      button.backgroundColor = active ? NativeTheme.navSoft : .clear
+      button.setTitleColor(active ? NativeTheme.navBlue : NativeTheme.secondary,
                            for: .normal)
+      button.layer.borderColor = active
+        ? NativeTheme.navBlue.withAlphaComponent(0.4).cgColor
+        : NativeTheme.hairline.cgColor
     }
     return stack
   }

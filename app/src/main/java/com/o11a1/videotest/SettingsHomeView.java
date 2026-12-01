@@ -8,6 +8,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
@@ -39,6 +40,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     private final Context context;
     private final Host host;
     private final LinearLayout list;
+    private final ScrollView scroll;
     private final String[] themeLabels = {"跟随系统", "浅色", "深色"};
     private final String[] themeValues = {"system", "light", "dark"};
     private final String[] qualityLabels = {"4K", "1080P60", "1080P+", "1080P",
@@ -51,6 +53,9 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     private TextView timeValue;
     private SettingsToggle sideLyingToggle;
     private Dialog drawer;
+    private int lastScrollY = 0;
+    private boolean barHidden = false;
+    private boolean rebuilding = false;
 
     SettingsHomeView(Context context, Host host) {
         super(context);
@@ -59,22 +64,27 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         SideLyingMode.addListener(this);
         setBackgroundColor(NativeTheme.background(context));
 
-        ScrollView scroll = new ScrollView(context);
+        scroll = new ScrollView(context);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT,
             LayoutParams.MATCH_PARENT));
-        final boolean[] barHidden = {false};
         scroll.setOnScrollChangeListener((v, sx, sy, oldX, oldY) -> {
-            int dy = sy - oldY;
-            if (Math.abs(dy) < 3) return;
-            boolean hide = dy > 0 && sy > dp(20);
-            if (sy <= 8) hide = false;
-            if (hide != barHidden[0] || dy < 0) {
-                barHidden[0] = hide;
-                if (context instanceof MainActivity) {
-                    ((MainActivity) context).setBottomBarHidden(hide);
-                }
+            if (rebuilding) {
+                lastScrollY = sy;
+                return;
+            }
+            int dy = sy - lastScrollY;
+            lastScrollY = sy;
+            if (sy <= dp(4)) {
+                setBarHidden(false);
+                return;
+            }
+            if (Math.abs(dy) < dp(8)) return;
+            if (dy > 0 && sy > dp(24)) {
+                setBarHidden(true);
+            } else if (dy < 0 && barHidden) {
+                setBarHidden(false);
             }
         });
 
@@ -90,6 +100,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        barHidden = false;
         if (list.getChildCount() > 0) rebuild();
     }
 
@@ -100,6 +111,8 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     }
 
     private void rebuild() {
+        int keepY = scroll.getScrollY();
+        rebuilding = true;
         list.removeAllViews();
 
         addSection("外观");
@@ -140,6 +153,20 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
                 .putBoolean("danmaku_enabled", checked).apply());
 
         addLogout();
+        scroll.post(() -> {
+            scroll.scrollTo(0, keepY);
+            lastScrollY = scroll.getScrollY();
+            rebuilding = false;
+            if (scroll.getScrollY() <= dp(4)) setBarHidden(false);
+        });
+    }
+
+    private void setBarHidden(boolean hidden) {
+        if (barHidden == hidden) return;
+        barHidden = hidden;
+        if (context instanceof MainActivity) {
+            ((MainActivity) context).setBottomBarHidden(hidden);
+        }
     }
 
     // MARK: - Rows
@@ -147,10 +174,10 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     private void addSection(String title) {
         TextView header = new TextView(context);
         header.setText(title);
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         header.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        header.setTextColor(NativeTheme.tertiary(context));
-        header.setPadding(dp(8), dp(12), dp(8), dp(6));
+        header.setTextColor(NativeTheme.foreground(context));
+        header.setPadding(dp(8), dp(16), dp(8), dp(8));
         list.addView(header, new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
     }
@@ -249,11 +276,15 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     private TextView titleView(String text) {
         TextView view = new TextView(context);
         view.setText(text);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        view.setTextColor(NativeTheme.foreground(context));
-        view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        view.setTextColor(optionTextColor());
+        view.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         view.setMaxLines(1);
         return view;
+    }
+
+    private int optionTextColor() {
+        return (NativeTheme.foreground(context) & 0x00FFFFFF) | 0xC0000000;
     }
 
     private TextView valueView(String text) {
@@ -264,10 +295,6 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         view.setGravity(Gravity.END);
         view.setMaxLines(1);
         return view;
-    }
-
-    private int rowColor() {
-        return NativeTheme.isDark(context) ? 0x14FFFFFF : 0x0A000000;
     }
 
     // MARK: - Drawers
@@ -336,6 +363,21 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
         sheet.setBackground(background);
 
+        final boolean[] closed = {false};
+        final Runnable close = () -> {
+            if (closed[0]) return;
+            closed[0] = true;
+            sheet.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            dialog.dismiss();
+        };
+        dialog.setOnDismissListener(d -> {
+            if (closed[0]) return;
+            closed[0] = true;
+            if (sheet.isAttachedToWindow()) {
+                sheet.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            }
+        });
+
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             TextView button = new TextView(context);
@@ -345,11 +387,17 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             boolean active = index == selected;
             button.setTextColor(active ? NativeTheme.navBlue(context)
-                : NativeTheme.foreground(context));
-            button.setBackground(NativeTheme.rounded(
-                active ? NativeTheme.navSoft(context) : rowColor(), dp(6)));
+                : NativeTheme.secondary(context));
+            GradientDrawable outline = new GradientDrawable();
+            outline.setColor(active ? NativeTheme.navSoft(context) : Color.TRANSPARENT);
+            outline.setCornerRadius(dp(6));
+            int navBlue = NativeTheme.navBlue(context);
+            outline.setStroke(Math.max(1, dp(1)), active
+                ? ((navBlue & 0x00FFFFFF) | 0x66000000)
+                : NativeTheme.hairline(context));
+            button.setBackground(outline);
             button.setOnClickListener(v -> {
-                dialog.dismiss();
+                close.run();
                 picker.onPick(index);
             });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
@@ -358,9 +406,9 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             sheet.addView(button, params);
         }
 
-        final DrawerRoot root = new DrawerRoot(context, sheet, dialog::dismiss);
+        final DrawerRoot root = new DrawerRoot(context, sheet, close);
         root.setBackgroundColor(0x6B000000);
-        root.setOnClickListener(v -> dialog.dismiss());
+        root.setOnClickListener(v -> close.run());
         FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         sheetParams.gravity = Gravity.BOTTOM;
@@ -378,7 +426,10 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         if (window != null) {
             window.setLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
         }
-        sheet.post(() -> sheet.animate().translationY(0).setDuration(220).start());
+        sheet.post(() -> {
+            sheet.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            sheet.animate().translationY(0).setDuration(220).start();
+        });
     }
 
     private static final class DrawerRoot extends FrameLayout {

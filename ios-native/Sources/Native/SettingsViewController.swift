@@ -6,7 +6,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
 
   private var lastScrollY: CGFloat = 0
   private var toolbarHidden = false
-  private var lastToolbarChange: CFTimeInterval = 0
+  private var suppressToolbarUpdates = false
 
   private enum Row {
     case navigation(title: String, value: String?, action: () -> Void)
@@ -79,8 +79,14 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     navigationController?.setNavigationBarHidden(true, animated: false)
-    toolbarHidden = false
-    onToolbar?(false)
+    let y = table.contentOffset.y + table.contentInset.top
+    if y <= 4 {
+      if toolbarHidden {
+        toolbarHidden = false
+        onToolbar?(false)
+      }
+    }
+    lastScrollY = y
     rebuildSections()
   }
 
@@ -178,7 +184,13 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
       Section(title: "弹幕", rows: danmaku),
       Section(title: nil, rows: [.logout]),
     ]
+    suppressToolbarUpdates = true
     table.reloadData()
+    table.layoutIfNeeded()
+    lastScrollY = table.contentOffset.y + table.contentInset.top
+    DispatchQueue.main.async { [weak self] in
+      self?.suppressToolbarUpdates = false
+    }
   }
 
   // MARK: - Table
@@ -189,23 +201,24 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     let y = scrollView.contentOffset.y + scrollView.contentInset.top
+    if suppressToolbarUpdates {
+      lastScrollY = y
+      return
+    }
     let delta = y - lastScrollY
     lastScrollY = y
-    let now = CACurrentMediaTime()
-    if y <= 6 {
+    if y <= 4 {
       if toolbarHidden {
         toolbarHidden = false
         onToolbar?(false)
       }
-    } else if delta > 3, !toolbarHidden, now - lastToolbarChange > 0.2 {
+      return
+    }
+    if delta > 8, !toolbarHidden, y > 24 {
       toolbarHidden = true
-      lastToolbarChange = now
       onToolbar?(true)
-    } else if delta < -1, now - lastToolbarChange > 0.12 {
-      // Always ask for the bar on an upward scroll, even if local state was
-      // stale because another page hid it last.
+    } else if delta < -8, toolbarHidden {
       toolbarHidden = false
-      lastToolbarChange = now
       onToolbar?(false)
     }
   }
@@ -219,19 +232,19 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     let holder = UIView()
     let label = UILabel()
     label.text = title
-    label.font = UIFont.systemFont(ofSize: 11, weight: .bold)
-    label.textColor = NativeTheme.tertiary
+    label.font = UIFont.systemFont(ofSize: 15, weight: .bold)
+    label.textColor = NativeTheme.foreground
     holder.addSubview(label)
     label.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
       label.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 10),
-      label.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -6),
+      label.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -8),
     ])
     return holder
   }
 
   func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-    return sections[section].title == nil ? 0.01 : 30
+    return sections[section].title == nil ? 0.01 : 38
   }
 
   func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat {
@@ -432,8 +445,8 @@ private final class SettingsRowCell: UITableViewCell {
     body.translatesAutoresizingMaskIntoConstraints = false
     pill.addSubview(body)
 
-    titleLabel.font = UIFont.systemFont(ofSize: 14.5, weight: .medium)
-    titleLabel.textColor = NativeTheme.foreground
+    titleLabel.font = UIFont.systemFont(ofSize: 14, weight: .regular)
+    titleLabel.textColor = NativeTheme.foreground.withAlphaComponent(0.78)
     titleLabel.numberOfLines = 1
     titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
@@ -532,6 +545,7 @@ private final class SettingsRowCell: UITableViewCell {
     toggle.isHidden = true
     slider.isHidden = true
     logoutButton.isHidden = true
+    body.layoutMargins = UIEdgeInsets(top: 2, left: 6, bottom: 2, right: 6)
   }
 
   func configureNavigation(title: String, value: String?) {
@@ -556,6 +570,7 @@ private final class SettingsRowCell: UITableViewCell {
                        action: @escaping (Float) -> Void) {
     reset()
     titleRow.isHidden = true
+    body.layoutMargins = UIEdgeInsets(top: 2, left: 0, bottom: 2, right: 0)
     slider.isHidden = false
     slider.configure(title: title, valueText: format(fraction),
                      value: max(0, min(1, fraction)))
@@ -591,6 +606,9 @@ private final class SettingsBarSlider: UIControl {
   private let fill = UIView()
   private let titleLabel = UILabel()
   private let valueLabel = UILabel()
+  private let whiteClip = UIView()
+  private let whiteTitle = UILabel()
+  private let whiteValue = UILabel()
 
   var value: Float = 0 {
     didSet { setNeedsLayout() }
@@ -598,6 +616,7 @@ private final class SettingsBarSlider: UIControl {
   var valueText = "" {
     didSet {
       valueLabel.text = valueText
+      whiteValue.text = valueText
       setNeedsLayout()
     }
   }
@@ -608,14 +627,15 @@ private final class SettingsBarSlider: UIControl {
     clipsToBounds = true
     layer.cornerRadius = 6
     layer.cornerCurve = .continuous
+    layer.borderWidth = 1
     track.isUserInteractionEnabled = false
     fill.isUserInteractionEnabled = false
-    track.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.10)
+    track.backgroundColor = NativeTheme.navSoft
     fill.backgroundColor = NativeTheme.navBlue
     addSubview(track)
     addSubview(fill)
 
-    titleLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
+    titleLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .regular)
     titleLabel.numberOfLines = 1
     titleLabel.lineBreakMode = .byTruncatingTail
     titleLabel.isUserInteractionEnabled = false
@@ -624,6 +644,19 @@ private final class SettingsBarSlider: UIControl {
     valueLabel.isUserInteractionEnabled = false
     addSubview(titleLabel)
     addSubview(valueLabel)
+
+    whiteClip.isUserInteractionEnabled = false
+    whiteClip.clipsToBounds = true
+    addSubview(whiteClip)
+    whiteTitle.font = titleLabel.font
+    whiteTitle.textColor = .white
+    whiteTitle.numberOfLines = 1
+    whiteTitle.lineBreakMode = .byTruncatingTail
+    whiteValue.font = valueLabel.font
+    whiteValue.textColor = .white
+    whiteValue.textAlignment = .right
+    whiteClip.addSubview(whiteTitle)
+    whiteClip.addSubview(whiteValue)
   }
 
   required init?(coder: NSCoder) {
@@ -632,8 +665,10 @@ private final class SettingsBarSlider: UIControl {
 
   func configure(title: String, valueText: String, value: Float) {
     titleLabel.text = title
+    whiteTitle.text = title
     self.valueText = valueText
     self.value = value
+    setNeedsLayout()
   }
 
   override var intrinsicContentSize: CGSize {
@@ -650,7 +685,7 @@ private final class SettingsBarSlider: UIControl {
     track.layer.cornerCurve = .continuous
     fill.layer.cornerCurve = .continuous
 
-    let inset: CGFloat = 12
+    let inset: CGFloat = 6
     let valueWidth = min(bounds.width * 0.45,
                          max(1, valueLabel.intrinsicContentSize.width))
     valueLabel.frame = CGRect(x: bounds.width - inset - valueWidth,
@@ -659,10 +694,17 @@ private final class SettingsBarSlider: UIControl {
                               width: max(1, valueLabel.frame.minX - inset - 8),
                               height: bounds.height)
 
-    let covered = width >= titleLabel.frame.maxX
-    let valueCovered = width >= valueLabel.frame.minX
-    titleLabel.textColor = covered ? .white : NativeTheme.foreground
-    valueLabel.textColor = valueCovered ? .white : NativeTheme.secondary
+    whiteClip.frame = CGRect(x: 0, y: 0, width: width,
+                             height: bounds.height)
+    whiteTitle.frame = titleLabel.frame
+    whiteValue.frame = valueLabel.frame
+    whiteTitle.text = titleLabel.text
+    whiteValue.text = valueLabel.text
+    whiteClip.isHidden = width < 0.5
+
+    titleLabel.textColor = NativeTheme.foreground.withAlphaComponent(0.78)
+    valueLabel.textColor = NativeTheme.secondary
+    layer.borderColor = NativeTheme.navBlue.withAlphaComponent(0.35).cgColor
   }
 
   override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
@@ -729,11 +771,19 @@ private final class SettingsToggleControl: UIControl {
 
   private func updateAppearance() {
     label.text = isOn ? "ON" : "OFF"
-    label.textColor = isOn ? .white : NativeTheme.secondary
-    backgroundColor = isOn ? NativeTheme.navBlue
-                            : NativeTheme.foreground.withAlphaComponent(0.10)
+    label.textColor = isOn ? NativeTheme.navBlue : NativeTheme.secondary
+    backgroundColor = isOn ? NativeTheme.navSoft : .clear
+    layer.borderWidth = 1
+    layer.borderColor = (isOn
+      ? NativeTheme.navBlue.withAlphaComponent(0.40)
+      : NativeTheme.hairline).cgColor
     accessibilityValue = isOn ? "开" : "关"
     accessibilityTraits = isOn ? [.button, .selected] : [.button]
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    updateAppearance()
   }
 
   @objc private func tapped() {
