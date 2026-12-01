@@ -147,10 +147,7 @@ enum SideLyingHUD {
 private final class SideLyingHUDCard: UIView {
   private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let tint = UIView()
-  private let iconWrap = UIView()
-  private let iconView = UIImageView()
   private let titleLabel = UILabel()
-  private let statusLabel = UILabel()
   private let enabledState: Bool
 
   init(enabled: Bool) {
@@ -160,7 +157,7 @@ private final class SideLyingHUDCard: UIView {
     translatesAutoresizingMaskIntoConstraints = false
     layer.cornerRadius = NativeTheme.cornerRadius
     layer.cornerCurve = .continuous
-    layer.borderWidth = 1
+    layer.borderWidth = 1.5
     layer.shadowColor = UIColor.black.cgColor
     layer.shadowOpacity = 0.20
     layer.shadowRadius = 18
@@ -169,6 +166,7 @@ private final class SideLyingHUDCard: UIView {
     blur.layer.cornerRadius = NativeTheme.cornerRadius
     blur.layer.cornerCurve = .continuous
     blur.clipsToBounds = true
+    blur.isUserInteractionEnabled = false
     addSubview(blur)
 
     tint.layer.cornerRadius = NativeTheme.cornerRadius
@@ -177,31 +175,13 @@ private final class SideLyingHUDCard: UIView {
     tint.isUserInteractionEnabled = false
     addSubview(tint)
 
-    iconWrap.layer.cornerRadius = 10
-    iconWrap.layer.cornerCurve = .continuous
-    iconWrap.addSubview(iconView)
-    iconView.contentMode = .scaleAspectFit
-    iconView.translatesAutoresizingMaskIntoConstraints = false
-
     titleLabel.text = "侧躺模式"
-    titleLabel.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
-    statusLabel.text = enabled ? "已开启" : "已关闭"
-    statusLabel.font = UIFont.systemFont(ofSize: 11.5, weight: .medium)
+    titleLabel.font = UIFont.systemFont(ofSize: 18, weight: .semibold)
+    titleLabel.textAlignment = .center
+    titleLabel.numberOfLines = 1
+    addSubview(titleLabel)
 
-    let labels = UIStackView(arrangedSubviews: [titleLabel, statusLabel])
-    labels.axis = .vertical
-    labels.alignment = .leading
-    labels.spacing = 2
-
-    let row = UIStackView(arrangedSubviews: [iconWrap, labels])
-    row.axis = .horizontal
-    row.alignment = .center
-    row.spacing = 11
-    row.isLayoutMarginsRelativeArrangement = true
-    row.layoutMargins = UIEdgeInsets(top: 13, left: 16, bottom: 13, right: 18)
-    addSubview(row)
-
-    for view in [blur, tint, iconWrap, row] {
+    for view in [blur, tint, titleLabel] {
       view.translatesAutoresizingMaskIntoConstraints = false
     }
     NSLayoutConstraint.activate([
@@ -215,24 +195,13 @@ private final class SideLyingHUDCard: UIView {
       tint.topAnchor.constraint(equalTo: topAnchor),
       tint.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-      iconWrap.widthAnchor.constraint(equalToConstant: 34),
-      iconWrap.heightAnchor.constraint(equalToConstant: 34),
-      iconView.centerXAnchor.constraint(equalTo: iconWrap.centerXAnchor),
-      iconView.centerYAnchor.constraint(equalTo: iconWrap.centerYAnchor),
-      iconView.widthAnchor.constraint(equalToConstant: 18),
-      iconView.heightAnchor.constraint(equalToConstant: 18),
-
-      row.leadingAnchor.constraint(equalTo: leadingAnchor),
-      row.trailingAnchor.constraint(equalTo: trailingAnchor),
-      row.topAnchor.constraint(equalTo: topAnchor),
-      row.bottomAnchor.constraint(equalTo: bottomAnchor),
-      widthAnchor.constraint(greaterThanOrEqualToConstant: 156),
+      titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 28),
+      titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -28),
+      titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 18),
+      titleLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -18),
+      widthAnchor.constraint(greaterThanOrEqualToConstant: 210),
+      heightAnchor.constraint(greaterThanOrEqualToConstant: 64),
     ])
-
-    let symbol = UIImage(systemName: "rectangle.landscape")
-      ?? UIImage(systemName: "rectangle")
-    iconView.image = symbol?.withConfiguration(
-      UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
     applyTheme()
   }
 
@@ -253,12 +222,11 @@ private final class SideLyingHUDCard: UIView {
   }
 
   private func applyTheme() {
-    tint.backgroundColor = NativeTheme.sheetGlass
-    layer.borderColor = NativeTheme.barBorder.cgColor
-    let accent = enabledState ? NativeTheme.navBlue : NativeTheme.secondary
-    iconWrap.backgroundColor = accent.withAlphaComponent(0.13)
-    iconView.tintColor = accent
-    titleLabel.textColor = NativeTheme.foreground
-    statusLabel.textColor = enabledState ? NativeTheme.navBlue : NativeTheme.secondary
+    // Thin material shows the page through the card; the light tint only
+    // nudges it toward paper glass instead of an opaque sheet.
+    tint.backgroundColor = NativeTheme.glassWhite
+    let accent: UIColor = enabledState ? NativeTheme.navBlue : .black
+    layer.borderColor = accent.cgColor
+    titleLabel.textColor = enabledState ? NativeTheme.navBlue : NativeTheme.foreground
   }
 }

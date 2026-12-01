@@ -151,7 +151,7 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
       blur.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       blur.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       blur.topAnchor.constraint(equalTo: view.topAnchor),
-      blur.bottomAnchor.constraint(equalTo: fieldWrap.bottomAnchor),
+      blur.bottomAnchor.constraint(equalTo: fieldWrap.bottomAnchor, constant: 6),
 
       fieldWrap.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
       fieldWrap.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
