@@ -15,13 +15,11 @@ final class SettingsBarSlider extends View {
     }
 
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint valuePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final float radius;
     private final float inset;
-    private final float borderWidth;
     private int accentColor;
     private float value = 0f;
     private String title = "";
@@ -33,10 +31,7 @@ final class SettingsBarSlider extends View {
         super(context);
         radius = NativeTheme.dp(context, 6);
         inset = NativeTheme.dp(context, 8);
-        borderWidth = Math.max(1, NativeTheme.dp(context, 1));
         accentColor = NativeTheme.navBlue(context);
-        borderPaint.setStyle(Paint.Style.STROKE);
-        borderPaint.setStrokeWidth(borderWidth);
         fillPaint.setColor(NativeTheme.navSoft(context));
         titlePaint.setTextSize(NativeTheme.dp(context, 13.5f));
         titlePaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
@@ -81,12 +76,6 @@ final class SettingsBarSlider extends View {
             rect.set(0f, 0f, filled, getHeight());
             canvas.drawRoundRect(rect, radius, radius, fillPaint);
         }
-        float half = borderWidth / 2f;
-        rect.set(half, half, getWidth() - half, getHeight() - half);
-        borderPaint.setColor(
-            (accentColor & 0x00FFFFFF) | 0x59000000);
-        canvas.drawRoundRect(rect, radius, radius, borderPaint);
-
         float centerY = getHeight() / 2f;
         float titleBaseline = centerY -
             (titlePaint.ascent() + titlePaint.descent()) / 2f;
