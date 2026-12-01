@@ -606,9 +606,6 @@ private final class SettingsBarSlider: UIControl {
   private let fill = UIView()
   private let titleLabel = UILabel()
   private let valueLabel = UILabel()
-  private let whiteClip = UIView()
-  private let whiteTitle = UILabel()
-  private let whiteValue = UILabel()
 
   var value: Float = 0 {
     didSet { setNeedsLayout() }
@@ -616,7 +613,6 @@ private final class SettingsBarSlider: UIControl {
   var valueText = "" {
     didSet {
       valueLabel.text = valueText
-      whiteValue.text = valueText
       setNeedsLayout()
     }
   }
@@ -636,27 +632,23 @@ private final class SettingsBarSlider: UIControl {
     addSubview(fill)
 
     titleLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .regular)
+    titleLabel.textColor = .white
     titleLabel.numberOfLines = 1
     titleLabel.lineBreakMode = .byTruncatingTail
     titleLabel.isUserInteractionEnabled = false
     valueLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    valueLabel.textColor = .white
     valueLabel.textAlignment = .right
     valueLabel.isUserInteractionEnabled = false
+    for label in [titleLabel, valueLabel] {
+      label.layer.shadowColor = UIColor.black.cgColor
+      label.layer.shadowOpacity = 0.45
+      label.layer.shadowRadius = 1.5
+      label.layer.shadowOffset = CGSize(width: 0, height: 1)
+      label.layer.masksToBounds = false
+    }
     addSubview(titleLabel)
     addSubview(valueLabel)
-
-    whiteClip.isUserInteractionEnabled = false
-    whiteClip.clipsToBounds = true
-    addSubview(whiteClip)
-    whiteTitle.font = titleLabel.font
-    whiteTitle.textColor = .white
-    whiteTitle.numberOfLines = 1
-    whiteTitle.lineBreakMode = .byTruncatingTail
-    whiteValue.font = valueLabel.font
-    whiteValue.textColor = .white
-    whiteValue.textAlignment = .right
-    whiteClip.addSubview(whiteTitle)
-    whiteClip.addSubview(whiteValue)
   }
 
   required init?(coder: NSCoder) {
@@ -665,10 +657,8 @@ private final class SettingsBarSlider: UIControl {
 
   func configure(title: String, valueText: String, value: Float) {
     titleLabel.text = title
-    whiteTitle.text = title
     self.valueText = valueText
     self.value = value
-    setNeedsLayout()
   }
 
   override var intrinsicContentSize: CGSize {
@@ -693,17 +683,6 @@ private final class SettingsBarSlider: UIControl {
     titleLabel.frame = CGRect(x: inset, y: 0,
                               width: max(1, valueLabel.frame.minX - inset - 8),
                               height: bounds.height)
-
-    whiteClip.frame = CGRect(x: 0, y: 0, width: width,
-                             height: bounds.height)
-    whiteTitle.frame = titleLabel.frame
-    whiteValue.frame = valueLabel.frame
-    whiteTitle.text = titleLabel.text
-    whiteValue.text = valueLabel.text
-    whiteClip.isHidden = width < 0.5
-
-    titleLabel.textColor = NativeTheme.foreground.withAlphaComponent(0.78)
-    valueLabel.textColor = NativeTheme.secondary
     layer.borderColor = NativeTheme.navBlue.withAlphaComponent(0.35).cgColor
   }
 

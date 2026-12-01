@@ -98,20 +98,14 @@ final class SettingsBarSlider extends View {
             (valuePaint.ascent() + valuePaint.descent()) / 2f;
         float valueX = getWidth() - inset;
 
-        titlePaint.setColor(NativeTheme.secondary(getContext()));
-        valuePaint.setColor(NativeTheme.secondary(getContext()));
+        titlePaint.setColor(0x8C000000);
+        valuePaint.setColor(0x8C000000);
+        canvas.drawText(title, inset, titleBaseline + 1f, titlePaint);
+        canvas.drawText(valueText, valueX, valueBaseline + 1f, valuePaint);
+        titlePaint.setColor(Color.WHITE);
+        valuePaint.setColor(Color.WHITE);
         canvas.drawText(title, inset, titleBaseline, titlePaint);
         canvas.drawText(valueText, valueX, valueBaseline, valuePaint);
-
-        if (filled > 0.5f) {
-            canvas.save();
-            canvas.clipRect(0f, 0f, filled, getHeight());
-            titlePaint.setColor(Color.WHITE);
-            valuePaint.setColor(Color.WHITE);
-            canvas.drawText(title, inset, titleBaseline, titlePaint);
-            canvas.drawText(valueText, valueX, valueBaseline, valuePaint);
-            canvas.restore();
-        }
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
