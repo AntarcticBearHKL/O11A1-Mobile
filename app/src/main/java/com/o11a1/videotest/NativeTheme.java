@@ -106,6 +106,17 @@ final class NativeTheme {
         return 0xFF8A909B;
     }
 
+    /** Compact comment timestamp: 5m / 3h / 2d / 4m, no Chinese unit words. */
+    static String commentTime(long pubdate) {
+        if (pubdate <= 0) return "";
+        long seconds = pubdate > 100_000_000_000L ? pubdate / 1000 : pubdate;
+        long age = Math.max(0, System.currentTimeMillis() / 1000 - seconds);
+        if (age < 3600) return Math.max(1, age / 60) + "m";
+        if (age < 86400) return (age / 3600) + "h";
+        if (age < 86400L * 30) return (age / 86400) + "d";
+        return Math.max(1, age / (86400L * 30)) + "m";
+    }
+
     static String freshness(long pubdate) {
         if (pubdate <= 0) return "";
         long seconds = pubdate > 100_000_000_000L ? pubdate / 1000 : pubdate;

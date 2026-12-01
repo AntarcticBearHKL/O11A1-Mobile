@@ -278,6 +278,18 @@ enum NativeTheme {
     return "\(age / (365 * day))年前"
   }
 
+  /// Compact comment timestamp: minutes/hours/days/months only (m/h/d/m),
+  /// no Chinese unit words. Kept separate from the feed's descriptive time.
+  static func commentTime(_ raw: Int64) -> String {
+    guard raw > 0 else { return "" }
+    let seconds = raw > 100_000_000_000 ? raw / 1000 : raw
+    let age = max(0, Int64(Date().timeIntervalSince1970) - seconds)
+    if age < 3600 { return "\(max(1, age / 60))m" }
+    if age < 86_400 { return "\(age / 3600)h" }
+    if age < 86_400 * 30 { return "\(age / 86_400)d" }
+    return "\(max(1, age / (86_400 * 30)))m"
+  }
+
   static func timeAgo(_ raw: Int64) -> String {
     guard raw > 0 else { return "" }
     let seconds = raw > 100_000_000_000 ? raw / 1000 : raw

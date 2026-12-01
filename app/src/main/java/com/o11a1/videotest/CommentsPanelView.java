@@ -829,27 +829,28 @@ final class CommentsPanelView extends FrameLayout {
             location.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 tinted(context, R.drawable.ic_location, NativeTheme.tertiary(context)),
                 null, null, null);
+            int metricWidth = NativeTheme.dp(context, 54);
             LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
+                metricWidth, LayoutParams.WRAP_CONTENT);
             locationParams.leftMargin = NativeTheme.dp(context, 2);
             titleRow.addView(location, locationParams);
 
             likes = metric(context);
             LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 50), LayoutParams.WRAP_CONTENT);
+                metricWidth, LayoutParams.WRAP_CONTENT);
             likeParams.leftMargin = NativeTheme.dp(context, 2);
             titleRow.addView(likes, likeParams);
 
             replyCount = metric(context);
             LinearLayout.LayoutParams replyParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 40), LayoutParams.WRAP_CONTENT);
+                metricWidth, LayoutParams.WRAP_CONTENT);
             replyParams.leftMargin = NativeTheme.dp(context, 2);
             titleRow.addView(replyCount, replyParams);
 
             time = metric(context);
             time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 60), LayoutParams.WRAP_CONTENT);
+                metricWidth, LayoutParams.WRAP_CONTENT);
             timeParams.leftMargin = NativeTheme.dp(context, 2);
             titleRow.addView(time, timeParams);
 
@@ -908,7 +909,7 @@ final class CommentsPanelView extends FrameLayout {
             name.setText(item.user == null || item.user.isEmpty() ? "用户" : item.user);
             location.setText(normalizeLocation(item.location));
             message.setText(item.message == null ? "" : item.message);
-            time.setText(NativeTheme.freshness(item.time));
+            time.setText(NativeTheme.commentTime(item.time));
             time.setTextColor(NativeTheme.freshnessColor(item.time));
             time.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 tinted(getContext(), R.drawable.ic_clock,
@@ -999,15 +1000,16 @@ final class CommentsPanelView extends FrameLayout {
             location.setEllipsize(TextUtils.TruncateAt.END);
             location.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             location.setCompoundDrawablePadding(NativeTheme.dp(context, 3));
+            int metricWidth = NativeTheme.dp(context, 54);
             LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
+                metricWidth, LayoutParams.WRAP_CONTENT);
             locationParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(location, locationParams);
 
             likes = CommentRow.metric(context);
             likes.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 46), LayoutParams.WRAP_CONTENT);
+                metricWidth, LayoutParams.WRAP_CONTENT);
             likeParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(likes, likeParams);
 
@@ -1015,7 +1017,7 @@ final class CommentsPanelView extends FrameLayout {
             time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 56), LayoutParams.WRAP_CONTENT);
+                metricWidth, LayoutParams.WRAP_CONTENT);
             timeParams.leftMargin = NativeTheme.dp(context, 2);
             header.addView(time, timeParams);
 
@@ -1045,7 +1047,7 @@ final class CommentsPanelView extends FrameLayout {
             likes.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 tinted(getContext(), R.drawable.ic_heart, NativeTheme.ACCENT),
                 null, null, null);
-            time.setText(NativeTheme.freshness(item.time));
+            time.setText(NativeTheme.commentTime(item.time));
             time.setTextColor(NativeTheme.freshnessColor(item.time));
             time.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 tinted(getContext(), R.drawable.ic_clock,

@@ -1001,10 +1001,11 @@ private final class PanelCommentCell: UITableViewCell {
     time.setContentHuggingPriority(.required, for: .horizontal)
     time.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-    locationLabel.widthAnchor.constraint(equalToConstant: 46).isActive = true
-    likes.widthAnchor.constraint(equalToConstant: 50).isActive = true
-    repliesCount.widthAnchor.constraint(equalToConstant: 40).isActive = true
-    time.widthAnchor.constraint(equalToConstant: 60).isActive = true
+    // All trailing metrics share one width. The previous run only shrank the
+    // time column, so IP/likes/replies gained nothing.
+    for metric in [locationLabel, likes, repliesCount, time] {
+      metric.widthAnchor.constraint(equalToConstant: 54).isActive = true
+    }
     let nameFloor = name.widthAnchor.constraint(greaterThanOrEqualToConstant: 28)
     nameFloor.priority = .defaultHigh
     nameFloor.isActive = true
@@ -1130,7 +1131,7 @@ private final class PanelCommentCell: UITableViewCell {
         .kern: 0.3,
       ])
     locationLabel.attributedText = locationMetric(item.location, size: 10)
-    let timeText = NativeTheme.freshness(Int64(item.time))
+    let timeText = NativeTheme.commentTime(Int64(item.time))
     let timeTint = NativeTheme.freshnessColor(Int64(item.time))
     time.attributedText = timeMetric(timeText, tint: timeTint, size: 10.5)
     setMessage(item.message, emotes: item.emotes)
@@ -1345,16 +1346,16 @@ private final class PanelCommentCell: UITableViewCell {
     replyLikes.lineBreakMode = .byTruncatingTail
 
     let replyTime = UILabel()
-    let timeText = NativeTheme.freshness(Int64(item.time))
+    let timeText = NativeTheme.commentTime(Int64(item.time))
     let timeTint = NativeTheme.freshnessColor(Int64(item.time))
     replyTime.attributedText = timeMetric(timeText, tint: timeTint, size: 10)
     replyTime.textAlignment = .right
     replyTime.numberOfLines = 1
     replyTime.lineBreakMode = .byTruncatingTail
 
-    replyLocation.widthAnchor.constraint(equalToConstant: 46).isActive = true
-    replyLikes.widthAnchor.constraint(equalToConstant: 46).isActive = true
-    replyTime.widthAnchor.constraint(equalToConstant: 56).isActive = true
+    for metric in [replyLocation, replyLikes, replyTime] {
+      metric.widthAnchor.constraint(equalToConstant: 54).isActive = true
+    }
     let replyNameFloor = replyName.widthAnchor.constraint(
       greaterThanOrEqualToConstant: 24)
     replyNameFloor.priority = .defaultHigh
@@ -1447,9 +1448,9 @@ private final class PanelReplyCell: UITableViewCell {
     time.numberOfLines = 1
     time.lineBreakMode = .byTruncatingTail
 
-    location.widthAnchor.constraint(equalToConstant: 46).isActive = true
-    likes.widthAnchor.constraint(equalToConstant: 46).isActive = true
-    time.widthAnchor.constraint(equalToConstant: 56).isActive = true
+    for metric in [location, likes, time] {
+      metric.widthAnchor.constraint(equalToConstant: 54).isActive = true
+    }
     let nameFloor = name.widthAnchor.constraint(greaterThanOrEqualToConstant: 24)
     nameFloor.priority = .defaultHigh
     nameFloor.isActive = true
@@ -1498,7 +1499,7 @@ private final class PanelReplyCell: UITableViewCell {
   func configure(_ item: CommentItem, loadImages: Bool) {
     name.text = item.name.isEmpty ? "用户" : item.name
     location.attributedText = locationMetric(item.location, size: 9.5)
-    let timeText = NativeTheme.freshness(Int64(item.time))
+    let timeText = NativeTheme.commentTime(Int64(item.time))
     let timeTint = NativeTheme.freshnessColor(Int64(item.time))
     time.attributedText = timeMetric(timeText, tint: timeTint, size: 10)
     likes.attributedText = metric(icon: "heart.fill",
