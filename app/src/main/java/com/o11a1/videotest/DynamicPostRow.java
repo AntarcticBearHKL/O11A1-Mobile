@@ -47,7 +47,7 @@ final class DynamicPostRow extends FrameLayout {
     private final LinearLayout videoCard;
     private final ImageView videoCover;
     private final TextView videoDuration;
-    private final TextView videoOwner;
+    private final TextView videoTitle;
     private final LinearLayout articleCard;
     private final ImageView articleCover;
     private final TextView articleTitle;
@@ -168,9 +168,8 @@ final class DynamicPostRow extends FrameLayout {
 
         videoCard = new LinearLayout(context);
         videoCard.setOrientation(LinearLayout.VERTICAL);
-        videoCard.setBackground(NativeTheme.rounded(
-            NativeTheme.surface(context), NativeTheme.videoCornerRadius(context)));
-        videoCard.setClipToOutline(true);
+        videoCard.setBackground(null);
+        videoCard.setClipToOutline(false);
         videoCard.setVisibility(GONE);
         LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -211,16 +210,18 @@ final class DynamicPostRow extends FrameLayout {
         durationParams.bottomMargin = dp(4);
         coverHost.addView(videoDuration, durationParams);
 
-        videoOwner = new TextView(context);
-        videoOwner.setTextColor(NativeTheme.secondary(context));
-        videoOwner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        videoOwner.setSingleLine(true);
-        videoOwner.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(
+        videoTitle = new TextView(context);
+        videoTitle.setTextColor(NativeTheme.foreground(context));
+        videoTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        videoTitle.setTypeface(NativeTheme.titleTypeface());
+        videoTitle.setMaxLines(2);
+        videoTitle.setEllipsize(TextUtils.TruncateAt.END);
+        videoTitle.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        ownerParams.topMargin = dp(8);
-        ownerParams.bottomMargin = dp(8);
-        videoCard.addView(videoOwner, ownerParams);
+        titleParams.topMargin = dp(8);
+        titleParams.bottomMargin = dp(8);
+        videoCard.addView(videoTitle, titleParams);
 
         articleCard = new LinearLayout(context);
         articleCard.setOrientation(LinearLayout.HORIZONTAL);
@@ -358,8 +359,8 @@ final class DynamicPostRow extends FrameLayout {
             if (!video.pic.isEmpty()) {
                 Glide.with(this).load(video.pic).centerCrop().into(videoCover);
             }
-            videoOwner.setText(video.owner);
-            videoOwner.setVisibility(video.owner.isEmpty() ? GONE : VISIBLE);
+            videoTitle.setText(video.title);
+            videoTitle.setVisibility(video.title.isEmpty() ? GONE : VISIBLE);
             boolean hasDuration = !video.duration.isEmpty()
                 && !"00:00".equals(video.duration);
             videoDuration.setVisibility(hasDuration ? VISIBLE : GONE);

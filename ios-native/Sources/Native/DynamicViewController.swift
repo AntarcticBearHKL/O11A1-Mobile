@@ -413,7 +413,7 @@ final class DynamicPostCell: UITableViewCell {
   private let videoCard = UIView()
   private let videoCover = UIImageView()
   private let videoDuration = UILabel()
-  private let videoOwner = UILabel()
+  private let videoTitle = UILabel()
   private let articleCard = UIView()
   private let articleCover = UIImageView()
   private let articleTitle = UILabel()
@@ -557,16 +557,16 @@ final class DynamicPostCell: UITableViewCell {
   }
 
   private func buildVideoCard() {
-    // Full-width head image with only the UP name below it.
-    videoCard.backgroundColor = NativeTheme.surface
-    videoCard.layer.cornerRadius = NativeTheme.videoCornerRadius
-    videoCard.layer.cornerCurve = .continuous
-    videoCard.clipsToBounds = true
+    // Full-width cover with the video title underneath.
+    videoCard.backgroundColor = .clear
+    videoCard.clipsToBounds = false
     videoCard.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(videoTapped)))
 
     videoCover.contentMode = .scaleAspectFill
     videoCover.clipsToBounds = true
+    videoCover.layer.cornerRadius = NativeTheme.videoCornerRadius
+    videoCover.layer.cornerCurve = .continuous
     videoCover.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.12)
     videoCover.isUserInteractionEnabled = false
     videoCard.addSubview(videoCover)
@@ -581,14 +581,14 @@ final class DynamicPostCell: UITableViewCell {
     videoDuration.isUserInteractionEnabled = false
     videoCard.addSubview(videoDuration)
 
-    videoOwner.font = NativeTheme.bodyFont(12.5)
-    videoOwner.textColor = NativeTheme.secondary
-    videoOwner.numberOfLines = 1
-    videoOwner.lineBreakMode = .byTruncatingTail
-    videoOwner.isUserInteractionEnabled = false
-    videoCard.addSubview(videoOwner)
+    videoTitle.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+    videoTitle.textColor = NativeTheme.foreground
+    videoTitle.numberOfLines = 2
+    videoTitle.lineBreakMode = .byTruncatingTail
+    videoTitle.isUserInteractionEnabled = false
+    videoCard.addSubview(videoTitle)
 
-    [videoCover, videoDuration, videoOwner].forEach {
+    [videoCover, videoDuration, videoTitle].forEach {
       $0.translatesAutoresizingMaskIntoConstraints = false
     }
     NSLayoutConstraint.activate([
@@ -603,10 +603,10 @@ final class DynamicPostCell: UITableViewCell {
       videoDuration.heightAnchor.constraint(equalToConstant: 17),
       videoDuration.widthAnchor.constraint(greaterThanOrEqualToConstant: 34),
 
-      videoOwner.leadingAnchor.constraint(equalTo: videoCard.leadingAnchor),
-      videoOwner.trailingAnchor.constraint(equalTo: videoCard.trailingAnchor),
-      videoOwner.topAnchor.constraint(equalTo: videoCover.bottomAnchor, constant: 8),
-      videoOwner.bottomAnchor.constraint(equalTo: videoCard.bottomAnchor, constant: -8),
+      videoTitle.leadingAnchor.constraint(equalTo: videoCard.leadingAnchor),
+      videoTitle.trailingAnchor.constraint(equalTo: videoCard.trailingAnchor),
+      videoTitle.topAnchor.constraint(equalTo: videoCover.bottomAnchor, constant: 8),
+      videoTitle.bottomAnchor.constraint(equalTo: videoCard.bottomAnchor, constant: -8),
     ])
   }
 
@@ -700,6 +700,7 @@ final class DynamicPostCell: UITableViewCell {
     articleTitleText = ""
     linkURL = ""
     linkTitleText = ""
+    videoTitle.text = nil
     articleCard.isHidden = true
     articleCover.image = nil
     avatar.image = nil
@@ -738,8 +739,8 @@ final class DynamicPostCell: UITableViewCell {
       videoCard.isHidden = false
       videoCover.image = nil
       ImageLoader.shared.load(video.pic, into: videoCover, placeholder: nil)
-      videoOwner.text = video.owner
-      videoOwner.isHidden = video.owner.isEmpty
+      videoTitle.text = video.title
+      videoTitle.isHidden = video.title.isEmpty
       let hasDuration = video.duration != "00:00"
       videoDuration.isHidden = !hasDuration
       videoDuration.text = hasDuration ? " \(video.duration) " : ""
