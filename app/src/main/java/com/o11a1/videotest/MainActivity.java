@@ -173,6 +173,9 @@ public final class MainActivity extends Activity
 
     private void showTab(int index) {
         if (currentView != null) content.removeView(currentView);
+        if (index >= 0 && index <= 2) {
+            tabBar.setFourth("设置", android.R.drawable.ic_menu_manage, "settings");
+        }
         switch (index) {
             case 0:
                 if (feed == null) feed = new FeedView(this, api, extras, cookies, this);

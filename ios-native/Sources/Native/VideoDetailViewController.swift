@@ -1368,6 +1368,10 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     guard tabSwipeRecognizer !== recognizer else { return }
     tabSwipeRecognizer = recognizer
     scroll.panGestureRecognizer.require(toFail: recognizer)
+    // A stacked owner card owns horizontal drags in both directions. The
+    // player's tab swipe must wait for it, otherwise a right drag on the deck
+    // is consumed as a tab switch and the card never follows the finger.
+    recognizer.require(toFail: ownerDeck.deckPan)
   }
 
   /// The player's tab swipe owns horizontal gestures; disable the page scroll

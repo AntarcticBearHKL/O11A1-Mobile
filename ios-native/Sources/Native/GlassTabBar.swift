@@ -381,7 +381,11 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
 
   func selectEntry(_ id: String, notify: Bool) {
     guard entryIDs.contains(id) else { return }
-    if !isFixedEntry(id) { activeExtraID = id }
+    if isFixedEntry(id) {
+      activeExtraID = "settings"
+    } else {
+      activeExtraID = id
+    }
     let changed = id != selectedID
     selectedID = id
     updateColors()
