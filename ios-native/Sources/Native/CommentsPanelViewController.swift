@@ -490,7 +490,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     case .reply(let item):
       height = measuredReplyHeight(item: item, width: width)
     case .more:
-      height = 87
+      height = 79
     }
     rowHeightOverrides[key] = height
     return height
@@ -723,7 +723,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     case .reply(let item):
       return measuredReplyHeight(item: item, width: width)
     case .more:
-      return 87
+      return 79
     }
   }
 
@@ -1066,7 +1066,7 @@ private final class PanelCommentCell: UITableViewCell {
 
     bodyStack.axis = .vertical
     bodyStack.alignment = .fill
-    bodyStack.spacing = 39
+    bodyStack.spacing = 31
 
     let messageWrap = UIView()
     messageWrap.addSubview(message)
@@ -1087,11 +1087,11 @@ private final class PanelCommentCell: UITableViewCell {
     contentView.addSubview(separator)
     separator.translatesAutoresizingMaskIntoConstraints = false
 
-    // Unit = one body line height (26) * 3 = 78. Divider to title = 39.
+    // Unit = one body line height (26) * 1.2 = 31. Divider to title = 15.5.
     let titleTop = titleRow.topAnchor.constraint(
-      equalTo: contentView.topAnchor, constant: 58.5)
+      equalTo: contentView.topAnchor, constant: 46.5)
     let separatorTop = separator.topAnchor.constraint(
-      equalTo: contentView.topAnchor, constant: 39)
+      equalTo: contentView.topAnchor, constant: 31)
     titleTopConstraint = titleTop
     separatorTopConstraint = separatorTop
     NSLayoutConstraint.activate([
@@ -1100,7 +1100,7 @@ private final class PanelCommentCell: UITableViewCell {
       titleTop,
       bodyStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
       bodyStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 39),
+      bodyStack.topAnchor.constraint(equalTo: titleRow.bottomAnchor, constant: 31),
       bodyStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
 
       separator.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
@@ -1178,8 +1178,8 @@ private final class PanelCommentCell: UITableViewCell {
     }
     separator.backgroundColor = NativeTheme.commentSeparator
     separator.isHidden = !showsTopSeparator
-    separatorTopConstraint?.constant = showsTopSeparator ? 39 : 0
-    titleTopConstraint?.constant = showsTopSeparator ? 58.5 : 19.5
+    separatorTopConstraint?.constant = showsTopSeparator ? 31 : 0
+    titleTopConstraint?.constant = showsTopSeparator ? 46.5 : 15.5
     if !measureOnly {
       ImageLoader.shared.load(item.face, into: avatar)
     }
@@ -1512,7 +1512,7 @@ private final class PanelReplyCell: UITableViewCell {
     let stack = UIStackView(arrangedSubviews: [header, message, imageStrip])
     stack.axis = .vertical
     stack.alignment = .fill
-    stack.spacing = 39
+    stack.spacing = 31
     contentView.addSubview(stack)
     stack.translatesAutoresizingMaskIntoConstraints = false
     let indent = UILayoutGuide()
@@ -1522,7 +1522,7 @@ private final class PanelReplyCell: UITableViewCell {
       indent.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.1),
       stack.leadingAnchor.constraint(equalTo: indent.trailingAnchor, constant: 14),
       stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 39),
+      stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 31),
       stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
     ])
   }
@@ -1679,7 +1679,7 @@ private final class PanelMoreCell: UITableViewCell {
       indent.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.1),
       button.leadingAnchor.constraint(equalTo: indent.trailingAnchor, constant: 14),
       button.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-      button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 39),
+      button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 31),
       button.heightAnchor.constraint(equalToConstant: 48),
       button.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
     ])
