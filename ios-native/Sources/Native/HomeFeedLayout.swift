@@ -33,4 +33,27 @@ enum HomeFeedLayout {
   static var isImmersive: Bool {
     return mode == .immersive
   }
+
+  static let displayOrder: [Mode] = [.immersive, .grid, .list]
+
+  static var displayTitles: [String] {
+    return displayOrder.map { title(for: $0) }
+  }
+
+  static func title(for mode: Mode) -> String {
+    switch mode {
+    case .immersive: return "抖音"
+    case .grid: return "YouTube"
+    case .list: return "Bilibili"
+    }
+  }
+
+  static func displayIndex(for mode: Mode) -> Int {
+    return displayOrder.firstIndex(of: mode) ?? 0
+  }
+
+  static func mode(atDisplayIndex index: Int) -> Mode {
+    guard displayOrder.indices.contains(index) else { return .list }
+    return displayOrder[index]
+  }
 }

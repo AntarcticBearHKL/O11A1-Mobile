@@ -118,7 +118,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             this::showQualityDrawer);
 
         addSection("播放列表");
-        layoutValue = addNavigation("首页布局", layoutLabels[HomeFeedLayout.mode(context)], this::showLayoutDrawer);
+        layoutValue = addNavigation("首页布局", HomeFeedLayout.title(context), this::showLayoutDrawer);
 
 
         addToggle("过滤看过的", FeedFilterSettings.filterWatched(context),
@@ -335,10 +335,11 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     }
 
     private void showLayoutDrawer() {
-        showDrawer(layoutLabels, HomeFeedLayout.mode(context), index -> {
-            HomeFeedLayout.setMode(context, index);
+        showDrawer(layoutLabels, HomeFeedLayout.displayIndex(context), index -> {
+            int mode = HomeFeedLayout.modeAtDisplayIndex(index);
+            HomeFeedLayout.setMode(context, mode);
             if (layoutValue != null) layoutValue.setText(layoutLabels[index]);
-            host.settingsLayoutChanged(index);
+            host.settingsLayoutChanged(mode);
         });
     }
 
