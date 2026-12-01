@@ -356,6 +356,10 @@ final class BiliAPI {
     run({ self.client.qrPoll(key: key) }, completion)
   }
 
+  func importCookieHeader(_ header: String) {
+    client.importCookieHeader(header)
+  }
+
   func videoInfo(_ bvid: String, completion: @escaping (Result<[String: Any], Error>) -> Void) {
     let key = "bvid:\(bvid)"
     if let cached = infoCache.get(key) {

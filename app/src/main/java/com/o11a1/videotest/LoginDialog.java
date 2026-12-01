@@ -2,201 +2,200 @@ package com.o11a1.videotest;
 
 import android.app.Dialog;
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
-import android.widget.ImageView;
+import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import com.google.zxing.BarcodeFormat;
-import com.google.zxing.MultiFormatWriter;
-import com.google.zxing.common.BitMatrix;
-
-import org.json.JSONObject;
-
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-
+/** Bilibili's mobile passport page embedded full screen for SMS login. */
 final class LoginDialog {
     interface OnLogin {
         void onLogin();
     }
 
+    private static final String LOGIN_URL =
+        "https://passport.bilibili.com/h5-app/passport/login?gourl=" +
+        "https%3A%2F%2Fwww.bilibili.com%2F";
+
     private final Dialog dialog;
     private final BiliApi api;
-    private final ImageView qrView;
-    private final TextView status;
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final OnLogin onLogin;
-    private String key = "";
-    private boolean polling = false;
+    private final boolean mandatory;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private WebView webView;
     private boolean stopped = false;
 
     static void show(Context context, BiliApi api, OnLogin onLogin) {
-        new LoginDialog(context, api, onLogin).start();
+        show(context, api, onLogin, false);
     }
 
-    private LoginDialog(Context context, BiliApi api, OnLogin onLogin) {
+    static void show(Context context, BiliApi api, OnLogin onLogin, boolean mandatory) {
+        new LoginDialog(context, api, onLogin, mandatory).start();
+    }
+
+    private LoginDialog(Context context, BiliApi api, OnLogin onLogin, boolean mandatory) {
         this.api = api;
         this.onLogin = onLogin;
-        dialog = new SideLyingDialog(context);
+        this.mandatory = mandatory;
+        Context themed = context;
+        dialog = new SideLyingDialog(themed,
+            android.R.style.Theme_Material_NoActionBar_Fullscreen);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCancelable(!mandatory);
+        dialog.setCanceledOnTouchOutside(false);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(
-                new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                new ColorDrawable(NativeTheme.background(context)));
+            dialog.getWindow().setStatusBarColor(Color.TRANSPARENT);
+            dialog.getWindow().setNavigationBarColor(NativeTheme.background(context));
         }
 
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setPadding(NativeTheme.dp(context, 24), NativeTheme.dp(context, 24),
-            NativeTheme.dp(context, 24), NativeTheme.dp(context, 20));
-        root.setBackground(NativeTheme.rounded(
-            NativeTheme.isDark(context) ? 0xFF141414 : 0xFFFFFFFF,
-            NativeTheme.dp(context, 18)));
+        root.setBackgroundColor(NativeTheme.background(context));
+
+        LinearLayout header = new LinearLayout(context);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(NativeTheme.dp(context, 16),
+            statusBar(context) + NativeTheme.dp(context, 8),
+            NativeTheme.dp(context, 16), NativeTheme.dp(context, 8));
+        root.addView(header, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView title = new TextView(context);
-        title.setText("扫码登录 B 站");
+        title.setText("登录 B 站");
         title.setTextColor(NativeTheme.foreground(context));
-        title.setTextSize(18);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         title.setTypeface(NativeTheme.titleTypeface());
         title.setGravity(Gravity.CENTER);
-        root.addView(title);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+            0, NativeTheme.dp(context, 40), 1f);
+        header.addView(title, titleParams);
 
-        TextView hint = new TextView(context);
-        hint.setText("用 B 站手机客户端扫码\n登录后同步关注、收藏和动态");
-        hint.setTextColor(NativeTheme.secondary(context));
-        hint.setTextSize(12);
-        hint.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        hintParams.topMargin = NativeTheme.dp(context, 6);
-        hintParams.bottomMargin = NativeTheme.dp(context, 14);
-        root.addView(hint, hintParams);
+        if (mandatory) {
+            View spacer = new View(context);
+            header.addView(spacer, new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 40), NativeTheme.dp(context, 40)));
+        } else {
+            TextView close = new TextView(context);
+            close.setText("×");
+            close.setTextColor(NativeTheme.secondary(context));
+            close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+            close.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
+            close.setGravity(Gravity.CENTER);
+            close.setOnClickListener(v -> dismiss());
+            header.addView(close, new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 40), NativeTheme.dp(context, 40)));
+        }
 
-        qrView = new ImageView(context);
-        qrView.setBackgroundColor(Color.WHITE);
-        qrView.setPadding(NativeTheme.dp(context, 8), NativeTheme.dp(context, 8),
-            NativeTheme.dp(context, 8), NativeTheme.dp(context, 8));
-        LinearLayout.LayoutParams qrParams = new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 240), NativeTheme.dp(context, 240));
-        qrParams.gravity = Gravity.CENTER_HORIZONTAL;
-        root.addView(qrView, qrParams);
+        View line = new View(context);
+        line.setBackgroundColor(NativeTheme.hairline(context));
+        root.addView(line, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1,
+            NativeTheme.dp(context, 0.5f))));
 
-        status = new TextView(context);
-        status.setText("正在生成二维码…");
-        status.setTextColor(NativeTheme.secondary(context));
-        status.setTextSize(13);
-        status.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        statusParams.topMargin = NativeTheme.dp(context, 12);
-        root.addView(status, statusParams);
-
-        TextView cancel = new TextView(context);
-        cancel.setText("取消");
-        cancel.setTextColor(NativeTheme.ACCENT);
-        cancel.setTextSize(14);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setPadding(0, NativeTheme.dp(context, 14), 0, 0);
-        cancel.setOnClickListener(v -> dismiss());
-        root.addView(cancel);
-
+        webView = new WebView(context);
+        webView.setBackgroundColor(NativeTheme.background(context));
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setUserAgentString(
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36");
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(webView, true);
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                view.evaluateJavascript(
+                    "(function(){var s=document.createElement('style');" +
+                    "s.textContent='.v-nav-bar-wrapper{display:none!important}" +
+                    ".v-nav-bar__placeholder{height:0!important}" +
+                    ".login-content{padding-top:8px!important}';" +
+                    "document.head.appendChild(s);})();", null);
+                checkCookies();
+            }
+        });
+        root.addView(webView, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         dialog.setContentView(root);
+
+        if (mandatory) {
+            dialog.setOnKeyListener((d, keyCode, event) ->
+                keyCode == android.view.KeyEvent.KEYCODE_BACK);
+        }
         dialog.setOnDismissListener(d -> stop());
     }
 
     private void start() {
         dialog.show();
-        generate();
+        webView.loadUrl(LOGIN_URL);
+        main.postDelayed(this::checkCookies, 1000);
     }
 
-    private void generate() {
+    private void checkCookies() {
         if (stopped) return;
-        status.setText("正在生成二维码…");
-        pool.execute(() -> {
-            JSONObject result = api.qrGenerate();
-            main.post(() -> {
-                if (stopped) return;
-                if (result == null || !result.optBoolean("ok", false)) {
-                    status.setText("二维码生成失败，请重试");
-                    return;
-                }
-                key = result.optString("key", "");
-                String url = result.optString("url", "");
-                Bitmap bitmap = qrBitmap(url, 640);
-                if (bitmap != null) qrView.setImageBitmap(bitmap);
-                status.setText("等待扫码");
-                poll();
-            });
-        });
-    }
-
-    private void poll() {
-        if (stopped || polling || key.isEmpty()) return;
-        polling = true;
-        pool.execute(() -> {
-            JSONObject result = api.qrPoll(key);
-            main.post(() -> {
-                polling = false;
-                if (stopped) return;
-                if (result == null) {
-                    main.postDelayed(this::poll, 1500);
-                    return;
-                }
-                int state = result.optInt("state", -1);
-                if (state == 0) {
-                    status.setText("登录成功");
-                    if (onLogin != null) onLogin.onLogin();
-                    main.postDelayed(this::dismiss, 500);
-                    return;
-                }
-                if (state == 86101) {
-                    status.setText("等待扫码");
-                } else if (state == 86090) {
-                    status.setText("已扫码，请在手机上确认");
-                } else if (state == 86038) {
-                    status.setText("二维码已过期，正在刷新");
-                    key = "";
-                    main.postDelayed(this::generate, 400);
-                    return;
-                } else {
-                    status.setText(result.optString("message", "等待扫码"));
-                }
-                main.postDelayed(this::poll, 1500);
-            });
-        });
-    }
-
-    private static Bitmap qrBitmap(String value, int size) {
-        if (value == null || value.isEmpty()) return null;
-        try {
-            BitMatrix matrix = new MultiFormatWriter().encode(value, BarcodeFormat.QR_CODE, size, size);
-            int[] pixels = new int[size * size];
-            for (int y = 0; y < size; y++) {
-                for (int x = 0; x < size; x++) {
-                    pixels[y * size + x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
-                }
-            }
-            return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888);
-        } catch (Throwable error) {
-            return null;
+        CookieManager cookies = CookieManager.getInstance();
+        String header = cookies.getCookie("https://passport.bilibili.com");
+        String www = cookies.getCookie("https://www.bilibili.com");
+        if (header == null) header = "";
+        if (www != null && !www.isEmpty()) {
+            if (!header.isEmpty()) header += "; ";
+            header += www;
         }
+        if (!header.contains("SESSDATA=")) {
+            main.postDelayed(this::checkCookies, 1000);
+            return;
+        }
+        cookies.flush();
+        api.importCookieHeader(header);
+        if (onLogin != null) onLogin.onLogin();
+        dismiss();
     }
 
     private void stop() {
         stopped = true;
         main.removeCallbacksAndMessages(null);
-        pool.shutdownNow();
+        if (webView != null) {
+            webView.stopLoading();
+            webView.loadUrl("about:blank");
+            webView.removeAllViews();
+            webView.destroy();
+            webView = null;
+        }
     }
 
     private void dismiss() {
+        if (stopped) return;
         stop();
         if (dialog.isShowing()) dialog.dismiss();
+    }
+
+    private static int statusBar(Context context) {
+        int id = context.getResources().getIdentifier(
+            "status_bar_height", "dimen", "android");
+        return id > 0 ? context.getResources().getDimensionPixelSize(id)
+            : NativeTheme.dp(context, 24);
     }
 }

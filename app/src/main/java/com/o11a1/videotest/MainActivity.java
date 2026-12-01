@@ -40,6 +40,7 @@ public final class MainActivity extends Activity
     private android.app.Dialog profileDialog;
     private HomeLoadingView homeLoadingView;
     private boolean feedReady = false;
+    private boolean loginGateShown = false;
     private boolean toolbarHidden;
     private boolean searchVisible;
     private String fourthId = "settings";
@@ -121,7 +122,14 @@ public final class MainActivity extends Activity
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        if (sideLyingGesture != null) sideLyingGesture.onTouch(event);
+        boolean swallow = sideLyingGesture != null && sideLyingGesture.onTouch(event);
+        if (swallow) {
+            MotionEvent cancel = MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+            return true;
+        }
         return super.dispatchTouchEvent(event);
     }
 
@@ -144,7 +152,10 @@ public final class MainActivity extends Activity
         view.finish(() -> {
             root.removeView(view);
             view.destroy();
-            if (!isFinishing()) tabBar.setHidden(toolbarHidden, false);
+            if (!isFinishing()) {
+                tabBar.setHidden(toolbarHidden, false);
+                if (!cookies.loggedIn()) showLogin(true);
+            }
         });
     }
 
@@ -491,6 +502,7 @@ public final class MainActivity extends Activity
         FollowStore.clear();
         Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
         if (myView != null) myView.reload();
+        showLogin(true);
     }
 
     @Override public void settingsGridChanged(boolean grid) {
@@ -535,14 +547,24 @@ public final class MainActivity extends Activity
     }
 
     private void showLogin() {
+        showLogin(false);
+    }
+
+    private void showLogin(boolean mandatory) {
+        if (mandatory && cookies.loggedIn()) return;
+        if (mandatory) {
+            if (loginGateShown) return;
+            loginGateShown = true;
+        }
         LoginDialog.show(this, api, () -> {
+            loginGateShown = false;
             Toast.makeText(this, "登录成功", Toast.LENGTH_SHORT).show();
             if (following != null) following.reload();
             if (dynamic != null) dynamic.reload();
             if (moduleView != null) moduleView.reload();
             if (myView != null) myView.reload();
             if (feed != null) feed.onResumeFeed();
-        });
+        }, mandatory);
     }
 
     private void chooseTheme() {

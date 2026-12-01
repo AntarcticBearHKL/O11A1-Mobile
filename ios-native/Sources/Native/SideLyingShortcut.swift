@@ -5,31 +5,46 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
   static let shared = SideLyingShortcut()
 
   private weak var host: UIWindow?
-  private var recognizer: UITapGestureRecognizer?
+  private var gate: UITapGestureRecognizer?
+  private var lastTapAt: CFTimeInterval = 0
+  private let doubleTapWindow: CFTimeInterval = 0.45
 
   func install(on window: UIWindow) {
     host = window
     window.isMultipleTouchEnabled = true
     window.rootViewController?.view.isMultipleTouchEnabled = true
-    if let recognizer = recognizer, recognizer.view === window { return }
-    if let recognizer = recognizer {
-      recognizer.view?.removeGestureRecognizer(recognizer)
+    if let gate = gate, gate.view === window { return }
+    if let gate = gate {
+      gate.view?.removeGestureRecognizer(gate)
     }
-    let tap = UITapGestureRecognizer(target: self, action: #selector(handle(_:)))
+    // A single two-finger tap recognises immediately and cancels the touch in
+    // the card/button underneath. The shortcut is completed by a second tap
+    // inside the double-tap window, so the first tap can never open a video.
+    let tap = UITapGestureRecognizer(target: self, action: #selector(twoFingerTap(_:)))
     tap.numberOfTouchesRequired = 2
-    tap.numberOfTapsRequired = 2
+    tap.numberOfTapsRequired = 1
     tap.cancelsTouchesInView = true
+    tap.delaysTouchesEnded = true
     tap.delegate = self
     window.addGestureRecognizer(tap)
-    recognizer = tap
+    gate = tap
   }
 
-  @objc private func handle(_ gesture: UITapGestureRecognizer) {
-    guard gesture.state == .ended else { return }
+  @objc private func twoFingerTap(_ gesture: UITapGestureRecognizer) {
+    let now = CACurrentMediaTime()
+    if now - lastTapAt <= doubleTapWindow {
+      lastTapAt = 0
+      toggle()
+    } else {
+      lastTapAt = now
+    }
+  }
+
+  private func toggle() {
     let enabled = !SideLyingMode.enabled
     SideLyingMode.enabled = enabled
     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-    SideLyingHUD.show(enabled: enabled, in: host ?? gesture.view?.window)
+    SideLyingHUD.show(enabled: enabled, in: host ?? gate?.view?.window)
   }
 
   func gestureRecognizer(

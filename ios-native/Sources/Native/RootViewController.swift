@@ -48,6 +48,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private var playerOrientationReadyAt: CFTimeInterval = 0
   private var pendingOrientationWork: DispatchWorkItem?
   private var homeLoadingView: HomeLoadingView?
+  private var loginGate: LoginViewController?
   private var feedDidLoad = false
 
   override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -224,7 +225,26 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       guard let self = self else { return }
       let chromeHidden = self.playerCoversHome || self.homeSearchOpen
       self.tabBar.setHidden(chromeHidden, animated: false)
+      if !BiliAPI.shared.isLoggedIn {
+        self.presentLoginGate()
+      }
     }
+  }
+
+  private func presentLoginGate() {
+    guard loginGate == nil, presentedViewController == nil else { return }
+    let login = LoginViewController()
+    login.modalPresentationStyle = .fullScreen
+    login.cancellable = false
+    login.onLogin = { [weak self] in
+      guard let self = self else { return }
+      self.loginGate = nil
+      self.dynamic?.reload()
+      self.tabBar.setHidden(self.toolbarHidden, animated: true)
+    }
+    loginGate = login
+    tabBar.setHidden(true, animated: false)
+    present(login, animated: true)
   }
 
   private func makeFeed() -> FeedViewController {

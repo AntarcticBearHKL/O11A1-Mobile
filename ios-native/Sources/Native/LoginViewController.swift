@@ -1,17 +1,44 @@
-import CoreImage
 import UIKit
+import WebKit
 
-final class LoginViewController: UIViewController {
+/// Bilibili's mobile passport page, embedded full screen. It opens on the
+/// phone + SMS-code form and hands the resulting cookies back to the app.
+final class LoginViewController: UIViewController, WKNavigationDelegate {
   var onLogin: (() -> Void)?
+  var cancellable = true
 
-  private let qrView = UIImageView()
-  private let status = UILabel()
   private let titleLabel = UILabel()
-  private let hintLabel = UILabel()
-  private let cancelButton = UIButton(type: .system)
-  private var key = ""
-  private var polling = false
+  private let closeButton = UIButton(type: .system)
+  private let webView: WKWebView
+  private let progress = UIActivityIndicatorView(style: .medium)
+  private let progressLabel = UILabel()
+  private var cookieTimer: Timer?
   private var stopped = false
+  private var loaded = false
+
+  override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = .default()
+    configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+    let hideChrome = WKUserScript(
+      source: """
+      var style = document.createElement('style');
+      style.textContent = '.v-nav-bar-wrapper{display:none!important}' +
+        '.v-nav-bar__placeholder{height:0!important}' +
+        '.login-content{padding-top:8px!important}';
+      document.head.appendChild(style);
+      """,
+      injectionTime: .atDocumentEnd,
+      forMainFrameOnly: true
+    )
+    configuration.userContentController.addUserScript(hideChrome)
+    webView = WKWebView(frame: .zero, configuration: configuration)
+    super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
 
   override var preferredStatusBarStyle: UIStatusBarStyle {
     return traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
@@ -20,178 +47,152 @@ final class LoginViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = NativeTheme.background
-    modalPresentationStyle = .formSheet
+    isModalInPresentation = !cancellable
 
-    let card = UIView()
-    card.backgroundColor = NativeTheme.background
-    card.layer.cornerRadius = NativeTheme.cornerRadius
-    card.layer.cornerCurve = .continuous
-    view.addSubview(card)
-    card.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      card.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-      card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-      card.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
-      card.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20),
-    ])
-
-    titleLabel.text = "扫码登录 B 站"
-    titleLabel.font = NativeTheme.titleFont(20)
+    titleLabel.text = "登录 B 站"
+    titleLabel.font = NativeTheme.titleFont(17)
     titleLabel.textColor = NativeTheme.foreground
     titleLabel.textAlignment = .center
-    card.addSubview(titleLabel)
+    view.addSubview(titleLabel)
 
-    hintLabel.text = "用 B 站手机客户端扫码\n登录后同步关注、收藏和动态"
-    hintLabel.font = NativeTheme.bodyFont(12)
-    hintLabel.textColor = NativeTheme.secondary
-    hintLabel.textAlignment = .center
-    hintLabel.numberOfLines = 0
-    card.addSubview(hintLabel)
+    let config = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+    closeButton.setImage(UIImage(systemName: "xmark", withConfiguration: config),
+                         for: .normal)
+    closeButton.tintColor = NativeTheme.secondary
+    closeButton.isHidden = !cancellable
+    closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
+    view.addSubview(closeButton)
 
-    qrView.backgroundColor = .white
-    qrView.contentMode = .scaleAspectFit
-    qrView.layer.cornerRadius = NativeTheme.cornerRadius
-    qrView.clipsToBounds = true
-    card.addSubview(qrView)
+    let line = UIView()
+    line.backgroundColor = NativeTheme.hairline
+    view.addSubview(line)
 
-    status.text = "正在生成二维码…"
-    status.font = NativeTheme.bodyFont(13)
-    status.textColor = NativeTheme.secondary
-    status.textAlignment = .center
-    status.numberOfLines = 0
-    card.addSubview(status)
+    webView.backgroundColor = NativeTheme.background
+    webView.isOpaque = false
+    webView.scrollView.backgroundColor = NativeTheme.background
+    webView.scrollView.contentInsetAdjustmentBehavior = .never
+    webView.navigationDelegate = self
+    webView.allowsBackForwardNavigationGestures = false
+    webView.customUserAgent =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) " +
+      "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 " +
+      "Mobile/15E148 Safari/604.1"
+    view.addSubview(webView)
 
-    cancelButton.setTitle("取消", for: .normal)
-    cancelButton.setTitleColor(NativeTheme.accent, for: .normal)
-    cancelButton.titleLabel?.font = NativeTheme.bodyFont(14)
-    cancelButton.addTarget(self, action: #selector(cancel), for: .touchUpInside)
-    card.addSubview(cancelButton)
+    progress.color = NativeTheme.secondary
+    progressLabel.text = "正在打开登录页…"
+    progressLabel.font = NativeTheme.bodyFont(12)
+    progressLabel.textColor = NativeTheme.secondary
+    view.addSubview(progress)
+    view.addSubview(progressLabel)
 
-    [titleLabel, hintLabel, qrView, status, cancelButton].forEach {
-      $0.translatesAutoresizingMaskIntoConstraints = false
+    for item in [titleLabel, closeButton, line, webView, progress, progressLabel] {
+      item.translatesAutoresizingMaskIntoConstraints = false
     }
     NSLayoutConstraint.activate([
-      titleLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
-      titleLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
-      titleLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 24),
+      titleLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      titleLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+      titleLabel.heightAnchor.constraint(equalToConstant: 56),
 
-      hintLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
-      hintLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
-      hintLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 8),
+      closeButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+      closeButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+      closeButton.widthAnchor.constraint(equalToConstant: 36),
+      closeButton.heightAnchor.constraint(equalToConstant: 36),
 
-      qrView.centerXAnchor.constraint(equalTo: card.centerXAnchor),
-      qrView.topAnchor.constraint(equalTo: hintLabel.bottomAnchor, constant: 16),
-      qrView.widthAnchor.constraint(equalToConstant: 240),
-      qrView.heightAnchor.constraint(equalToConstant: 240),
+      line.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      line.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      line.topAnchor.constraint(equalTo: titleLabel.bottomAnchor),
+      line.heightAnchor.constraint(equalToConstant: 0.5),
 
-      status.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
-      status.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
-      status.topAnchor.constraint(equalTo: qrView.bottomAnchor, constant: 14),
+      webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      webView.topAnchor.constraint(equalTo: line.bottomAnchor),
+      webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
-      cancelButton.centerXAnchor.constraint(equalTo: card.centerXAnchor),
-      cancelButton.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 8),
-      cancelButton.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -18),
-      cancelButton.heightAnchor.constraint(equalToConstant: 36),
+      progress.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      progress.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: -12),
+      progressLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      progressLabel.topAnchor.constraint(equalTo: progress.bottomAnchor, constant: 10),
     ])
-
-    generate()
+    progress.startAnimating()
+    loadLogin()
   }
 
-  override func viewWillAppear(_ animated: Bool) {
-    super.viewWillAppear(animated)
-    if #available(iOS 15.0, *) {
-      sheetPresentationController?.detents = [.medium(), .large()]
-      sheetPresentationController?.prefersGrabberVisible = true
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    cookieTimer?.invalidate()
+    cookieTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) {
+      [weak self] _ in
+      self?.captureCookies()
     }
   }
 
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
-    stopped = true
+    stop()
   }
 
   deinit {
-    stopped = true
+    stop()
   }
 
-  @objc private func cancel() {
+  private func stop() {
     stopped = true
+    cookieTimer?.invalidate()
+    cookieTimer = nil
+  }
+
+  private func loadLogin() {
+    guard !loaded else { return }
+    loaded = true
+    guard let url = URL(string:
+      "https://passport.bilibili.com/h5-app/passport/login?gourl=" +
+      "https%3A%2F%2Fwww.bilibili.com%2F") else { return }
+    webView.load(URLRequest(url: url))
+  }
+
+  @objc private func close() {
+    stop()
     dismiss(animated: true)
   }
 
-  private func generate() {
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    progress.stopAnimating()
+    progress.isHidden = true
+    progressLabel.isHidden = true
+    captureCookies()
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!,
+               withError error: Error) {
+    progress.stopAnimating()
+    progressLabel.text = "登录页加载失败，请重试"
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+               withError error: Error) {
+    progress.stopAnimating()
+    progressLabel.text = "登录页加载失败，请检查网络"
+  }
+
+  private func captureCookies() {
     guard !stopped else { return }
-    status.text = "正在生成二维码…"
-    BiliAPI.shared.qrGenerate { [weak self] result in
+    webView.configuration.websiteDataStore.httpCookieStore.getAllCookies {
+      [weak self] cookies in
       guard let self = self, !self.stopped else { return }
-      switch result {
-      case .failure:
-        self.status.text = "二维码生成失败，请稍后重试"
-      case .success(let value):
-        self.key = value.1
-        if let image = self.makeQR(value.0) {
-          self.qrView.image = image
-        }
-        self.status.text = "等待扫码"
-        self.schedulePoll()
+      let relevant = cookies.filter {
+        $0.domain.contains("bilibili.com") && !$0.value.isEmpty
+      }
+      guard relevant.contains(where: { $0.name == "SESSDATA" }) else { return }
+      let header = relevant.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+      BiliAPI.shared.importCookieHeader(header)
+      DispatchQueue.main.async {
+        guard !self.stopped else { return }
+        self.stopped = true
+        self.cookieTimer?.invalidate()
+        self.onLogin?()
+        self.dismiss(animated: true)
       }
     }
-  }
-
-  private func schedulePoll() {
-    guard !stopped else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-      self?.poll()
-    }
-  }
-
-  private func poll() {
-    guard !stopped, !polling, !key.isEmpty else { return }
-    polling = true
-    BiliAPI.shared.qrPoll(key: key) { [weak self] result in
-      guard let self = self else { return }
-      self.polling = false
-      guard !self.stopped else { return }
-      switch result {
-      case .failure:
-        self.schedulePoll()
-      case .success(let json):
-        let state = o11a1Int(json["state"])
-        if state == 0 {
-          self.status.text = "登录成功"
-          self.onLogin?()
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            self.dismiss(animated: true)
-          }
-        } else if state == 86_101 {
-          self.status.text = "等待扫码"
-          self.schedulePoll()
-        } else if state == 86_090 {
-          self.status.text = "已扫码，请在手机上确认"
-          self.schedulePoll()
-        } else if state == 86_038 {
-          self.status.text = "二维码已过期，正在刷新"
-          self.key = ""
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            self.generate()
-          }
-        } else {
-          self.status.text = o11a1String(json["message"]).isEmpty ? "等待扫码" : o11a1String(json["message"])
-          self.schedulePoll()
-        }
-      }
-    }
-  }
-
-  private func makeQR(_ value: String) -> UIImage? {
-    let data = Data(value.utf8)
-    guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
-    filter.setValue(data, forKey: "inputMessage")
-    filter.setValue("M", forKey: "inputCorrectionLevel")
-    guard let output = filter.outputImage else { return nil }
-    let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-    let context = CIContext()
-    guard let cg = context.createCGImage(scaled, from: scaled.extent) else { return nil }
-    return UIImage(cgImage: cg)
   }
 }

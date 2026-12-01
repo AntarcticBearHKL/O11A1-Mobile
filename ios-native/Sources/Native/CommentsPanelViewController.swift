@@ -99,6 +99,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
 
     table.backgroundColor = .clear
     table.separatorStyle = .none
+    table.allowsSelection = false
     table.dataSource = self
     table.delegate = self
     table.register(PanelCommentCell.self, forCellReuseIdentifier: PanelCommentCell.reuseID)
@@ -440,13 +441,14 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
       loading: loadingReplies.contains(item.rpid),
       hasMoreReplies: hasMore,
       replyExhausted: replyExhausted.contains(item.rpid))
+    cell.onToggleReplies = { [weak self] in
+      guard let self = self else { return }
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      self.toggleReplies(item)
+    }
     cell.onLoadMoreReplies = { [weak self] in
       guard let self = self else { return }
-      self.suppressCommentSelection = true
       self.loadMoreReplies(item)
-      DispatchQueue.main.async {
-        self.suppressCommentSelection = false
-      }
     }
     return cell
   }
@@ -535,7 +537,6 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     guard replyHasMore[root] == true else { return }
     loadingReplies.insert(root)
     replyHasMore[root] = true
-    reloadComment(root)
     fetchReplyPage(root: root, page: replyNextPage[root] ?? 1)
   }
 
@@ -834,7 +835,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
   }
 }
 
-private final class PanelCommentCell: UITableViewCell {
+private final class PanelCommentCell: UITableViewCell, UIGestureRecognizerDelegate {
   static let reuseID = "PanelCommentCell"
 
   private let avatar = UIImageView()
@@ -849,6 +850,7 @@ private final class PanelCommentCell: UITableViewCell {
   private let repliesStack = UIStackView()
   private let bodyStack = UIStackView()
   private let separator = UIView()
+  var onToggleReplies: (() -> Void)?
   var onLoadMoreReplies: (() -> Void)?
   var measureOnly = false
 
@@ -858,10 +860,12 @@ private final class PanelCommentCell: UITableViewCell {
     contentView.backgroundColor = .clear
     contentView.clipsToBounds = true
     clipsToBounds = true
-    selectionStyle = .default
-    let selection = UIView()
-    selection.backgroundColor = .clear
-    selectedBackgroundView = selection
+    selectionStyle = .none
+
+    let tap = UITapGestureRecognizer(target: self, action: #selector(cellTapped))
+    tap.delegate = self
+    tap.cancelsTouchesInView = false
+    contentView.addGestureRecognizer(tap)
 
     avatar.contentMode = .scaleAspectFill
     avatar.clipsToBounds = true
@@ -997,8 +1001,26 @@ private final class PanelCommentCell: UITableViewCell {
     time.attributedText = nil
     imageStrip.setImages([])
     repliesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    onToggleReplies = nil
     onLoadMoreReplies = nil
     setReplyLoading(false)
+  }
+
+  @objc private func cellTapped() {
+    guard !measureOnly else { return }
+    onToggleReplies?()
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                         shouldReceive touch: UITouch) -> Bool {
+    var view = touch.view
+    while let current = view {
+      if current is UIControl || current is CommentImageStrip {
+        return false
+      }
+      view = current.superview
+    }
+    return true
   }
 
   func setReplyLoading(_ loading: Bool) {

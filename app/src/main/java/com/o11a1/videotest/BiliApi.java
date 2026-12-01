@@ -18,6 +18,14 @@ final class BiliApi {
         this.cookies = cookies;
     }
 
+    void importCookieHeader(String header) {
+        cookies.importHeader(header);
+    }
+
+    boolean loggedIn() {
+        return cookies.loggedIn();
+    }
+
     JSONObject popular(int page, int ps) {
         JSONObject out = new JSONObject();
         try {

@@ -276,10 +276,10 @@ final class CommentsPanelView extends FrameLayout {
         ReplyState state = replyStates.get(rpid);
         if (state == null) return;
         state.loading = true;
-        // Expanding a row with no cached replies waits for the first page, so
-        // the row changes height once (collapsed -> replies) instead of twice
-        // through a loading placeholder.
-        if (!(expand && state.items.isEmpty())) notifyRow(rpid);
+        // Expanding a row with cached replies changes its height once. Do not
+        // rebind the row when merely fetching more replies: an intermediate
+        // "loading" layout makes the whole list flash and shrink.
+        if (expand && !state.items.isEmpty()) notifyRow(rpid);
         pool.execute(() -> {
             JSONObject result = extras.commentsReplies(aid, rpid, requestPage);
             final JSONObject value = result;

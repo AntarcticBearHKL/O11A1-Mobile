@@ -30,7 +30,12 @@ final class MultiFingerDoubleTap {
         slop = ViewConfiguration.get(context).getScaledTouchSlop() * 2;
     }
 
-    void onTouch(MotionEvent event) {
+    /**
+     * Feeds one event to the detector. Returns true when this is the final UP
+     * of a two-finger tap; the caller should cancel the child touch so the
+     * first tap of the double-tap shortcut cannot open a video.
+     */
+    boolean onTouch(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 tracking = true;
@@ -76,7 +81,7 @@ final class MultiFingerDoubleTap {
                     lastTapAt = 0;
                 }
                 tracking = false;
-                break;
+                return tap;
             case MotionEvent.ACTION_CANCEL:
                 tracking = false;
                 lastTapAt = 0;
@@ -84,6 +89,7 @@ final class MultiFingerDoubleTap {
             default:
                 break;
         }
+        return false;
     }
 
     private void recordStarts(MotionEvent event) {
