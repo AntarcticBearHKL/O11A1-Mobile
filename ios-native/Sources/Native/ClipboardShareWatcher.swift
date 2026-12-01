@@ -14,6 +14,7 @@ struct BiliShareTarget {
 final class ClipboardShareWatcher {
   static let shared = ClipboardShareWatcher()
   var onOpen: ((BiliShareTarget) -> Void)?
+  var onBusy: ((Bool) -> Void)?
 
   private var started = false
   private var resolving = false
@@ -46,11 +47,13 @@ final class ClipboardShareWatcher {
     if let target = parsed.target {
       lastText = raw
       retryText = ""
+      onBusy?(true)
       DispatchQueue.main.async { [weak self] in self?.onOpen?(target) }
       return
     }
     guard let short = parsed.shortURL else { return }
     resolving = true
+    onBusy?(true)
     resolveShort(short, raw: raw, depth: 0) { [weak self] target in
       guard let self = self else { return }
       self.resolving = false
@@ -59,6 +62,7 @@ final class ClipboardShareWatcher {
         self.retryText = ""
         DispatchQueue.main.async { self.onOpen?(target) }
       } else {
+        self.onBusy?(false)
         self.scheduleRetry(raw)
       }
     }

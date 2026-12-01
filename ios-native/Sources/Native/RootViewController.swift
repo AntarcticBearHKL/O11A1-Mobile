@@ -23,6 +23,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private var fish: AIViewController?
   private var moduleCache: [String: UIViewController] = [:]
   private var currentEntryID = "recommend"
+  private var shareLoadingView: ShareLoadingView?
+  private var shareLoadingTimeout: DispatchWorkItem?
   private var allowsHomeSearchSwipe: Bool {
     if messages != nil { return false }
     if currentChild is MessagesViewController { return false }
@@ -179,6 +181,15 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     ThemeManager.shared.apply()
     ClipboardShareWatcher.shared.onOpen = { [weak self] target in
       self?.openShared(target)
+    }
+    ClipboardShareWatcher.shared.onBusy = { [weak self] busy in
+      DispatchQueue.main.async {
+        if busy {
+          self?.showShareLoading()
+        } else {
+          self?.hideShareLoading()
+        }
+      }
     }
     ClipboardShareWatcher.shared.start()
   }
@@ -1201,6 +1212,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   private func openShared(_ target: BiliShareTarget) {
     if target.part <= 1, !target.bvid.isEmpty,
        let cached = feed?.cachedItem(bvid: target.bvid) {
+      hideShareLoading()
       openPlayer(cached, from: nil, startAt: target.startSeconds)
       return
     }
@@ -1216,8 +1228,12 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         dict["cid"] = pages[target.part - 1]["cid"]
       }
       let item = VideoItem(json: dict)
-      guard !item.bvid.isEmpty else { return }
+      guard !item.bvid.isEmpty else {
+        DispatchQueue.main.async { self.hideShareLoading() }
+        return
+      }
       DispatchQueue.main.async {
+        self.hideShareLoading()
         self.openPlayer(item, from: nil, startAt: target.startSeconds)
       }
     }
@@ -1230,6 +1246,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       item.owner = "B站视频"
       item.kind = "video"
       DispatchQueue.main.async {
+        self.hideShareLoading()
         self.openPlayer(item, from: nil, startAt: target.startSeconds)
       }
     }
@@ -1244,9 +1261,55 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       BiliAPI.shared.videoInfo(aid: target.aid) { result in
         switch result {
         case .success(let json): apply(json)
-        case .failure: break
+        case .failure:
+          DispatchQueue.main.async { self.hideShareLoading() }
         }
       }
+    } else {
+      hideShareLoading()
+    }
+  }
+
+  private func showShareLoading() {
+    guard shareLoadingView == nil, isViewLoaded else { return }
+    let hud = ShareLoadingView()
+    hud.translatesAutoresizingMaskIntoConstraints = false
+    hud.alpha = 0
+    hud.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
+    view.addSubview(hud)
+    NSLayoutConstraint.activate([
+      hud.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      hud.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+      hud.widthAnchor.constraint(equalToConstant: 196),
+      hud.heightAnchor.constraint(equalToConstant: 82),
+    ])
+    view.bringSubviewToFront(hud)
+    shareLoadingView = hud
+
+    let timeout = DispatchWorkItem { [weak self] in
+      self?.hideShareLoading()
+    }
+    shareLoadingTimeout = timeout
+    DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: timeout)
+
+    UIView.animate(withDuration: 0.2, delay: 0,
+                   options: [.curveEaseOut, .allowUserInteraction]) {
+      hud.alpha = 1
+      hud.transform = .identity
+    }
+  }
+
+  private func hideShareLoading() {
+    shareLoadingTimeout?.cancel()
+    shareLoadingTimeout = nil
+    guard let hud = shareLoadingView else { return }
+    shareLoadingView = nil
+    UIView.animate(withDuration: 0.16, delay: 0,
+                   options: [.curveEaseIn, .beginFromCurrentState]) {
+      hud.alpha = 0
+      hud.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
+    } completion: { _ in
+      hud.removeFromSuperview()
     }
   }
 
