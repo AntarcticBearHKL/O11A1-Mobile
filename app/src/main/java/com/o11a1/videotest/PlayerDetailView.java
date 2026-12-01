@@ -173,8 +173,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
 
         stack = new LinearLayout(context);
         stack.setOrientation(LinearLayout.VERTICAL);
-        stack.setPadding(NativeTheme.dp(context, 16), NativeTheme.dp(context, 12),
-            NativeTheme.dp(context, 16), NativeTheme.dp(context, 32));
+        stack.setPadding(NativeTheme.dp(context, 10), NativeTheme.dp(context, 12),
+            NativeTheme.dp(context, 10), NativeTheme.dp(context, 32));
         scroll.addView(stack, new ScrollView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 

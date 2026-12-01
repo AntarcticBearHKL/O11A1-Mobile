@@ -170,7 +170,7 @@ final class VideoRowView: UIView {
   private let metaStack = UIStackView()
   private let duration = UILabel()
 
-  init(horizontalInset: CGFloat = 16) {
+  init(horizontalInset: CGFloat = 10) {
     super.init(frame: .zero)
     backgroundColor = .clear
 
