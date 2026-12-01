@@ -231,6 +231,7 @@ enum NativeTheme {
   static let cardRadius: CGFloat = 18
   /// The one radius used by rectangular surfaces across the app.
   static let cornerRadius: CGFloat = 18
+  static let videoCornerRadius: CGFloat = 6
   static let toolbarInset: CGFloat = 12
   static let avatarSize: CGFloat = 50
 

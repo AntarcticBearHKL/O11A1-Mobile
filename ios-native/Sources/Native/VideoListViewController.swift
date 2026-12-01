@@ -176,7 +176,8 @@ final class VideoRowView: UIView {
 
     cover.contentMode = .scaleAspectFill
     cover.clipsToBounds = true
-    cover.layer.cornerRadius = NativeTheme.cornerRadius
+    cover.layer.cornerRadius = NativeTheme.videoCornerRadius
+    cover.layer.cornerCurve = .continuous
     cover.backgroundColor = UIColor(white: 0.12, alpha: 1)
     addSubview(cover)
 
@@ -221,7 +222,8 @@ final class VideoRowView: UIView {
     duration.font = NativeTheme.numberFont(11)
     duration.textColor = .white
     duration.backgroundColor = UIColor.black.withAlphaComponent(0.58)
-    duration.layer.cornerRadius = NativeTheme.cornerRadius
+    duration.layer.cornerRadius = 4
+    duration.layer.cornerCurve = .continuous
     duration.clipsToBounds = true
     duration.textAlignment = .center
     addSubview(duration)

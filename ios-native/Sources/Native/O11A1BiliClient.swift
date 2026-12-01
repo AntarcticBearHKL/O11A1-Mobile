@@ -2382,6 +2382,8 @@ final class O11A1BiliClient {
     let name = author == nil ? "UP 主" : o11a1StripHTML(o11a1String(author?["name"]))
     let plays = stats == nil ? 0 : o11a1Int64(stats?["play"])
     let durationText = o11a1String(archive["duration_text"])
+    let archiveDate = o11a1Int64(archive["pubdate"])
+    let authorDate: Int64 = author == nil ? 0 : o11a1Int64(author?["pub_ts"])
     return [
       "bvid": o11a1String(archive["bvid"]),
       "aid": o11a1Int64(archive["aid"]),
@@ -2394,6 +2396,7 @@ final class O11A1BiliClient {
       "durationSec": o11a1DurationSeconds(durationText),
       "play": plays,
       "playText": o11a1Count(plays),
+      "pubdate": archiveDate > 0 ? archiveDate : authorDate,
       "meta": "\(name.isEmpty ? "UP 主" : name) · \(o11a1Count(plays)) 播放"
     ]
   }

@@ -207,7 +207,8 @@ final class RelatedView extends FrameLayout {
         });
 
         FrameLayout thumb = new FrameLayout(context);
-        thumb.setBackground(NativeTheme.rounded(0xFFE4E7EC, NativeTheme.dp(context, 10)));
+        thumb.setBackground(NativeTheme.rounded(
+            0xFFE4E7EC, NativeTheme.videoCornerRadius(context)));
         thumb.setClipToOutline(true);
         row.addView(thumb, new LinearLayout.LayoutParams(
             NativeTheme.dp(context, 132), NativeTheme.dp(context, 74)));
@@ -224,7 +225,7 @@ final class RelatedView extends FrameLayout {
         duration.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
         duration.setTypeface(NativeTheme.numberTypeface());
         duration.setPadding(NativeTheme.dp(context, 4), 0, NativeTheme.dp(context, 4), 0);
-        duration.setBackground(NativeTheme.rounded(0xB3000000, NativeTheme.dp(context, 8)));
+        duration.setBackground(NativeTheme.rounded(0xB3000000, NativeTheme.dp(context, 4)));
         FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         durationParams.gravity = Gravity.END | Gravity.BOTTOM;
@@ -265,25 +266,36 @@ final class RelatedView extends FrameLayout {
         View spacer = new View(context);
         copy.addView(spacer, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
 
-        TextView meta = new TextView(context);
-        StringBuilder text = new StringBuilder();
-        if (video.play > 0) {
-            text.append(NativeTheme.count(video.play)).append("播放");
-        }
-        String fresh = NativeTheme.freshness(video.pubdate);
-        if (!fresh.isEmpty()) {
-            if (text.length() > 0) text.append(" · ");
-            text.append(fresh);
-        }
-        meta.setText(text.toString());
-        meta.setTextColor(NativeTheme.tertiary(context));
-        meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        meta.setSingleLine(true);
-        meta.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout metaRow = new LinearLayout(context);
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         metaParams.topMargin = NativeTheme.dp(context, 4);
-        copy.addView(meta, metaParams);
+        copy.addView(metaRow, metaParams);
+
+        TextView play = new TextView(context);
+        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        play.setSingleLine(true);
+        play.setTextColor(NativeTheme.playColor(video.play));
+        if (video.play > 0) {
+            play.setText(NativeTheme.count(video.play) + "播放");
+        } else {
+            play.setVisibility(GONE);
+        }
+        metaRow.addView(play);
+
+        View metaGap = new View(context);
+        metaRow.addView(metaGap, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView fresh = new TextView(context);
+        fresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        fresh.setSingleLine(true);
+        fresh.setGravity(Gravity.END);
+        fresh.setText(NativeTheme.freshness(video.pubdate));
+        fresh.setTextColor(NativeTheme.freshnessColor(video.pubdate));
+        fresh.setVisibility(fresh.getText().length() == 0 ? GONE : VISIBLE);
+        metaRow.addView(fresh);
         return row;
     }
 

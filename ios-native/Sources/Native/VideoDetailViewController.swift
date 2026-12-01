@@ -196,7 +196,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
 
     cover.contentMode = .scaleAspectFill
     cover.clipsToBounds = true
-    cover.layer.cornerRadius = NativeTheme.cornerRadius
+    cover.layer.cornerRadius = NativeTheme.videoCornerRadius
     cover.layer.cornerCurve = .continuous
     cover.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.18)
     ImageLoader.shared.load(item.pic, into: cover)
@@ -215,7 +215,8 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     durationChip.textColor = .white
     durationChip.textAlignment = .center
     durationChip.backgroundColor = UIColor.black.withAlphaComponent(0.78)
-    durationChip.layer.cornerRadius = NativeTheme.cornerRadius
+    durationChip.layer.cornerRadius = 4
+    durationChip.layer.cornerCurve = .continuous
     durationChip.clipsToBounds = true
     hero.addSubview(durationChip)
     durationChip.translatesAutoresizingMaskIntoConstraints = false

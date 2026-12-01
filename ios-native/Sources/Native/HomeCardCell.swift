@@ -4,7 +4,7 @@ import UIKit
 /// with a glass information row below it and 4pt bottom corners.
 final class HomeCardCell: UITableViewCell {
   static let reuseID = "HomeCardCell"
-  private let cardBottomRadius: CGFloat = 4
+  private let cardBottomRadius: CGFloat = NativeTheme.videoCornerRadius
 
   let mediaHost = UIView()
   var onOpen: (() -> Void)?
@@ -48,6 +48,9 @@ final class HomeCardCell: UITableViewCell {
 
     let media = UIView()
     media.clipsToBounds = true
+    media.layer.cornerRadius = NativeTheme.videoCornerRadius
+    media.layer.cornerCurve = .continuous
+    media.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     media.backgroundColor = UIColor { trait in
       trait.userInterfaceStyle == .dark
         ? UIColor(red: 26.0 / 255.0, green: 32.0 / 255.0, blue: 42.0 / 255.0, alpha: 1)

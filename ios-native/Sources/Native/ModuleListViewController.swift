@@ -437,7 +437,8 @@ final class ModuleMediaCell: UITableViewCell {
 
     cover.contentMode = .scaleAspectFill
     cover.clipsToBounds = true
-    cover.layer.cornerRadius = NativeTheme.cornerRadius
+    cover.layer.cornerRadius = NativeTheme.videoCornerRadius
+    cover.layer.cornerCurve = .continuous
     cover.backgroundColor = UIColor(white: 0.12, alpha: 1)
     contentView.addSubview(cover)
 
@@ -453,7 +454,8 @@ final class ModuleMediaCell: UITableViewCell {
     duration.font = NativeTheme.numberFont(10)
     duration.textColor = .white
     duration.backgroundColor = UIColor.black.withAlphaComponent(0.58)
-    duration.layer.cornerRadius = NativeTheme.cornerRadius
+    duration.layer.cornerRadius = 4
+    duration.layer.cornerCurve = .continuous
     duration.clipsToBounds = true
     duration.textAlignment = .center
     contentView.addSubview(duration)

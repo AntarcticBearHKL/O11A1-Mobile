@@ -409,7 +409,9 @@ final class DynamicPostCell: UITableViewCell {
   private let videoCover = UIImageView()
   private let videoDuration = UILabel()
   private let videoTitle = UILabel()
-  private let videoMeta = UILabel()
+  private let videoOwner = UILabel()
+  private let videoPlay = UILabel()
+  private let videoTime = UILabel()
   private let likeIcon = UIImageView()
   private let likeLabel = UILabel()
   private let commentIcon = UIImageView()
@@ -539,23 +541,25 @@ final class DynamicPostCell: UITableViewCell {
   }
 
   private func buildVideoCard() {
+    // A larger version of the recommendation row: cover, title, owner,
+    // coloured play count and publish time, with the duration on the cover.
     videoCard.backgroundColor = NativeTheme.surface
-    videoCard.layer.cornerRadius = 12
+    videoCard.layer.cornerRadius = NativeTheme.videoCornerRadius
     videoCard.layer.cornerCurve = .continuous
     videoCard.clipsToBounds = true
-    videoCard.heightAnchor.constraint(equalToConstant: 92).isActive = true
+    videoCard.heightAnchor.constraint(equalToConstant: 132).isActive = true
     videoCard.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(videoTapped)))
 
     videoCover.contentMode = .scaleAspectFill
     videoCover.clipsToBounds = true
-    videoCover.layer.cornerRadius = 8
+    videoCover.layer.cornerRadius = NativeTheme.videoCornerRadius
     videoCover.layer.cornerCurve = .continuous
     videoCover.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.12)
     videoCover.isUserInteractionEnabled = false
     videoCard.addSubview(videoCover)
 
-    videoDuration.font = UIFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+    videoDuration.font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
     videoDuration.textColor = .white
     videoDuration.textAlignment = .center
     videoDuration.backgroundColor = UIColor.black.withAlphaComponent(0.58)
@@ -565,39 +569,61 @@ final class DynamicPostCell: UITableViewCell {
     videoDuration.isUserInteractionEnabled = false
     videoCard.addSubview(videoDuration)
 
-    videoTitle.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
+    videoTitle.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
     videoTitle.textColor = NativeTheme.foreground
     videoTitle.numberOfLines = 2
     videoTitle.isUserInteractionEnabled = false
-    videoCard.addSubview(videoTitle)
 
-    videoMeta.font = NativeTheme.bodyFont(10.5)
-    videoMeta.textColor = NativeTheme.secondary
-    videoMeta.numberOfLines = 1
-    videoMeta.isUserInteractionEnabled = false
-    videoCard.addSubview(videoMeta)
+    videoOwner.font = NativeTheme.bodyFont(12.5)
+    videoOwner.textColor = NativeTheme.secondary
+    videoOwner.numberOfLines = 1
+    videoOwner.lineBreakMode = .byTruncatingTail
+    videoOwner.isUserInteractionEnabled = false
 
-    [videoCover, videoDuration, videoTitle, videoMeta].forEach {
+    videoPlay.font = NativeTheme.bodyFont(12)
+    videoPlay.textColor = NativeTheme.tertiary
+    videoPlay.numberOfLines = 1
+    videoPlay.isUserInteractionEnabled = false
+
+    videoTime.font = NativeTheme.bodyFont(12)
+    videoTime.textColor = NativeTheme.tertiary
+    videoTime.textAlignment = .right
+    videoTime.numberOfLines = 1
+    videoTime.setContentHuggingPriority(.required, for: .horizontal)
+    videoTime.setContentCompressionResistancePriority(.required, for: .horizontal)
+    videoTime.isUserInteractionEnabled = false
+
+    let meta = UIStackView(arrangedSubviews: [videoPlay, videoTime])
+    meta.axis = .horizontal
+    meta.alignment = .center
+    meta.distribution = .equalSpacing
+    meta.spacing = 8
+
+    let copy = UIStackView(arrangedSubviews: [videoTitle, videoOwner, meta])
+    copy.axis = .vertical
+    copy.alignment = .fill
+    copy.spacing = 3
+    copy.isUserInteractionEnabled = false
+    videoCard.addSubview(copy)
+
+    [videoCover, videoDuration, copy].forEach {
       $0.translatesAutoresizingMaskIntoConstraints = false
     }
     NSLayoutConstraint.activate([
       videoCover.leadingAnchor.constraint(equalTo: videoCard.leadingAnchor, constant: 8),
       videoCover.centerYAnchor.constraint(equalTo: videoCard.centerYAnchor),
-      videoCover.widthAnchor.constraint(equalToConstant: 128),
-      videoCover.heightAnchor.constraint(equalToConstant: 76),
+      videoCover.widthAnchor.constraint(equalToConstant: 180),
+      videoCover.heightAnchor.constraint(equalToConstant: 108),
 
       videoDuration.trailingAnchor.constraint(equalTo: videoCover.trailingAnchor, constant: -4),
       videoDuration.bottomAnchor.constraint(equalTo: videoCover.bottomAnchor, constant: -4),
-      videoDuration.heightAnchor.constraint(equalToConstant: 15),
-      videoDuration.widthAnchor.constraint(greaterThanOrEqualToConstant: 30),
+      videoDuration.heightAnchor.constraint(equalToConstant: 17),
+      videoDuration.widthAnchor.constraint(greaterThanOrEqualToConstant: 34),
 
-      videoTitle.leadingAnchor.constraint(equalTo: videoCover.trailingAnchor, constant: 12),
-      videoTitle.trailingAnchor.constraint(equalTo: videoCard.trailingAnchor, constant: -12),
-      videoTitle.topAnchor.constraint(equalTo: videoCard.topAnchor, constant: 15),
-
-      videoMeta.leadingAnchor.constraint(equalTo: videoTitle.leadingAnchor),
-      videoMeta.trailingAnchor.constraint(equalTo: videoTitle.trailingAnchor),
-      videoMeta.topAnchor.constraint(equalTo: videoTitle.bottomAnchor, constant: 6),
+      copy.leadingAnchor.constraint(equalTo: videoCover.trailingAnchor, constant: 12),
+      copy.trailingAnchor.constraint(equalTo: videoCard.trailingAnchor, constant: -10),
+      copy.topAnchor.constraint(equalTo: videoCover.topAnchor, constant: 2),
+      copy.bottomAnchor.constraint(lessThanOrEqualTo: videoCover.bottomAnchor),
     ])
   }
 
@@ -675,11 +701,13 @@ final class DynamicPostCell: UITableViewCell {
       videoCover.image = nil
       ImageLoader.shared.load(video.pic, into: videoCover, placeholder: nil)
       videoTitle.text = video.title
-      let parts = [
-        video.playText.isEmpty ? nil : "\(video.playText) 播放",
-        video.duration == "00:00" ? nil : video.duration,
-      ].compactMap { $0 }
-      videoMeta.text = parts.joined(separator: " · ")
+      videoOwner.text = video.owner
+      videoOwner.isHidden = video.owner.isEmpty
+      videoPlay.text = video.playText.isEmpty ? "" : "\(video.playText) 播放"
+      videoPlay.textColor = NativeTheme.playCountColor(video.play)
+      videoTime.text = NativeTheme.freshness(video.pubdate)
+      videoTime.textColor = NativeTheme.freshnessColor(video.pubdate)
+      videoTime.isHidden = (videoTime.text ?? "").isEmpty
       let hasDuration = video.duration != "00:00"
       videoDuration.isHidden = !hasDuration
       videoDuration.text = hasDuration ? " \(video.duration) " : ""

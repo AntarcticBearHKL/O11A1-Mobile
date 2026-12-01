@@ -35,7 +35,9 @@ final class DynamicPostRow extends FrameLayout {
     private final ImageView videoCover;
     private final TextView videoDuration;
     private final TextView videoTitle;
-    private final TextView videoMeta;
+    private final TextView videoOwner;
+    private final TextView videoPlay;
+    private final TextView videoTime;
     private final TextView likeCount;
     private final TextView commentCount;
     private final View separator;
@@ -138,10 +140,11 @@ final class DynamicPostRow extends FrameLayout {
         videoCard.setOrientation(LinearLayout.HORIZONTAL);
         videoCard.setGravity(Gravity.CENTER_VERTICAL);
         videoCard.setPadding(dp(8), dp(8), dp(8), dp(8));
-        videoCard.setBackground(NativeTheme.rounded(NativeTheme.surface(context), dp(12)));
+        videoCard.setBackground(NativeTheme.rounded(
+            NativeTheme.surface(context), NativeTheme.videoCornerRadius(context)));
         videoCard.setVisibility(GONE);
         LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(96));
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(132));
         videoParams.topMargin = dp(12);
         videoParams.leftMargin = dp(18);
         videoParams.rightMargin = dp(18);
@@ -150,8 +153,8 @@ final class DynamicPostRow extends FrameLayout {
         FrameLayout coverHost = new FrameLayout(context);
         coverHost.setClipToOutline(true);
         coverHost.setBackground(NativeTheme.rounded(
-            NativeTheme.tertiary(context), dp(8)));
-        videoCard.addView(coverHost, new LinearLayout.LayoutParams(dp(128), dp(76)));
+            NativeTheme.tertiary(context), NativeTheme.videoCornerRadius(context)));
+        videoCard.addView(coverHost, new LinearLayout.LayoutParams(dp(180), dp(108)));
 
         videoCover = new ImageView(context);
         videoCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -160,14 +163,14 @@ final class DynamicPostRow extends FrameLayout {
 
         videoDuration = new TextView(context);
         videoDuration.setTextColor(Color.WHITE);
-        videoDuration.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
-        videoDuration.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+        videoDuration.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        videoDuration.setTypeface(NativeTheme.numberTypeface());
         videoDuration.setGravity(Gravity.CENTER);
         videoDuration.setBackground(NativeTheme.rounded(0xA6000000, dp(4)));
-        videoDuration.setPadding(dp(3), dp(1), dp(3), dp(1));
+        videoDuration.setPadding(dp(4), 0, dp(4), 0);
         videoDuration.setVisibility(GONE);
         FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+            FrameLayout.LayoutParams.WRAP_CONTENT, dp(17));
         durationParams.gravity = Gravity.END | Gravity.BOTTOM;
         durationParams.rightMargin = dp(4);
         durationParams.bottomMargin = dp(4);
@@ -182,22 +185,46 @@ final class DynamicPostRow extends FrameLayout {
 
         videoTitle = new TextView(context);
         videoTitle.setTextColor(NativeTheme.foreground(context));
-        videoTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        videoTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         videoTitle.setTypeface(NativeTheme.titleTypeface());
         videoTitle.setMaxLines(2);
         videoTitle.setEllipsize(TextUtils.TruncateAt.END);
         videoText.addView(videoTitle);
 
-        videoMeta = new TextView(context);
-        videoMeta.setTextColor(NativeTheme.secondary(context));
-        videoMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        videoMeta.setSingleLine(true);
-        videoMeta.setEllipsize(TextUtils.TruncateAt.END);
+        videoOwner = new TextView(context);
+        videoOwner.setTextColor(NativeTheme.secondary(context));
+        videoOwner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        videoOwner.setSingleLine(true);
+        videoOwner.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        ownerParams.topMargin = dp(3);
+        videoText.addView(videoOwner, ownerParams);
+
+        LinearLayout metaRow = new LinearLayout(context);
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT);
-        metaParams.topMargin = dp(6);
-        videoText.addView(videoMeta, metaParams);
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        metaParams.topMargin = dp(3);
+        videoText.addView(metaRow, metaParams);
+
+        videoPlay = new TextView(context);
+        videoPlay.setTextColor(NativeTheme.tertiary(context));
+        videoPlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        videoPlay.setSingleLine(true);
+        metaRow.addView(videoPlay);
+
+        View metaSpacer = new View(context);
+        metaRow.addView(metaSpacer, new LinearLayout.LayoutParams(
+            0, 1, 1f));
+
+        videoTime = new TextView(context);
+        videoTime.setTextColor(NativeTheme.tertiary(context));
+        videoTime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        videoTime.setGravity(Gravity.END);
+        videoTime.setSingleLine(true);
+        metaRow.addView(videoTime);
 
         LinearLayout footer = new LinearLayout(context);
         footer.setOrientation(LinearLayout.HORIZONTAL);
@@ -283,13 +310,15 @@ final class DynamicPostRow extends FrameLayout {
                 Glide.with(this).load(video.pic).centerCrop().into(videoCover);
             }
             videoTitle.setText(video.title);
-            StringBuilder meta = new StringBuilder();
-            if (!video.playText.isEmpty()) meta.append(video.playText).append(" 播放");
-            if (!video.duration.isEmpty() && !"00:00".equals(video.duration)) {
-                if (meta.length() > 0) meta.append(" · ");
-                meta.append(video.duration);
-            }
-            videoMeta.setText(meta.toString());
+            videoOwner.setText(video.owner);
+            videoOwner.setVisibility(video.owner.isEmpty() ? GONE : VISIBLE);
+            videoPlay.setText(video.playText.isEmpty()
+                ? "" : video.playText + " 播放");
+            videoPlay.setTextColor(NativeTheme.playColor(video.play));
+            videoTime.setText(NativeTheme.freshness(video.pubdate));
+            videoTime.setTextColor(NativeTheme.freshnessColor(video.pubdate));
+            videoTime.setVisibility(videoTime.getText().length() == 0
+                ? GONE : VISIBLE);
             boolean hasDuration = !video.duration.isEmpty()
                 && !"00:00".equals(video.duration);
             videoDuration.setVisibility(hasDuration ? VISIBLE : GONE);

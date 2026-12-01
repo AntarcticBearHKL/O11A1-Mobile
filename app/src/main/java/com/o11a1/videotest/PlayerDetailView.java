@@ -180,7 +180,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
 
         FrameLayout hero = new FrameLayout(context);
         hero.setClipChildren(true);
-        GradientDrawable heroBg = NativeTheme.rounded(0xFFE4E7EC, NativeTheme.dp(context, 18));
+        GradientDrawable heroBg = NativeTheme.rounded(
+            0xFFE4E7EC, NativeTheme.videoCornerRadius(context));
         hero.setBackground(heroBg);
         LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, 0);
@@ -205,7 +206,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         durationChip.setPadding(NativeTheme.dp(context, 7), NativeTheme.dp(context, 2),
             NativeTheme.dp(context, 7), NativeTheme.dp(context, 2));
         durationChip.setBackground(NativeTheme.rounded(0xC7000000,
-            NativeTheme.dp(context, 18)));
+            NativeTheme.dp(context, 4)));
         FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         durationParams.gravity = Gravity.END | Gravity.BOTTOM;
@@ -984,7 +985,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         });
 
         FrameLayout thumb = new FrameLayout(context);
-        thumb.setBackground(NativeTheme.rounded(0xFFE4E7EC, NativeTheme.dp(context, 10)));
+        thumb.setBackground(NativeTheme.rounded(
+            0xFFE4E7EC, NativeTheme.videoCornerRadius(context)));
         thumb.setClipToOutline(true);
         row.addView(thumb, new LinearLayout.LayoutParams(
             NativeTheme.dp(context, 124), NativeTheme.dp(context, 70)));
@@ -1002,7 +1004,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         duration.setPadding(NativeTheme.dp(context, 4), 0,
             NativeTheme.dp(context, 4), 0);
         duration.setBackground(NativeTheme.rounded(0xB3000000,
-            NativeTheme.dp(context, 8)));
+            NativeTheme.dp(context, 4)));
         FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         durationParams.gravity = Gravity.END | Gravity.BOTTOM;
@@ -1020,34 +1022,52 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         TextView title = new TextView(context);
         title.setText(video.title);
         title.setTextColor(NativeTheme.foreground(context));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setLineSpacing(0, 1.15f);
         copy.addView(title, new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        TextView meta = new TextView(context);
-        StringBuilder text = new StringBuilder();
-        if (!video.owner.isEmpty()) text.append(video.owner);
-        if (video.play > 0) {
-            if (text.length() > 0) text.append(" · ");
-            text.append(NativeTheme.count(video.play)).append("播放");
-        }
-        String fresh = NativeTheme.freshness(video.pubdate);
-        if (!fresh.isEmpty()) {
-            if (text.length() > 0) text.append(" · ");
-            text.append(fresh);
-        }
-        meta.setText(text.toString());
-        meta.setTextColor(NativeTheme.tertiary(context));
-        meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        meta.setSingleLine(true);
-        meta.setEllipsize(TextUtils.TruncateAt.END);
+        TextView owner = new TextView(context);
+        owner.setText(video.owner);
+        owner.setTextColor(NativeTheme.secondary(context));
+        owner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        owner.setSingleLine(true);
+        owner.setEllipsize(TextUtils.TruncateAt.END);
+        owner.setVisibility(video.owner.isEmpty() ? GONE : VISIBLE);
+        LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        ownerParams.topMargin = NativeTheme.dp(context, 2);
+        copy.addView(owner, ownerParams);
+
+        LinearLayout metaRow = new LinearLayout(context);
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        metaParams.topMargin = NativeTheme.dp(context, 4);
-        copy.addView(meta, metaParams);
+        metaParams.topMargin = NativeTheme.dp(context, 3);
+        copy.addView(metaRow, metaParams);
+
+        TextView play = new TextView(context);
+        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        play.setSingleLine(true);
+        play.setTextColor(NativeTheme.playColor(video.play));
+        if (video.play > 0) play.setText(NativeTheme.count(video.play) + "播放");
+        else play.setVisibility(GONE);
+        metaRow.addView(play);
+
+        View metaGap = new View(context);
+        metaRow.addView(metaGap, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView fresh = new TextView(context);
+        fresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        fresh.setSingleLine(true);
+        fresh.setGravity(Gravity.END);
+        fresh.setText(NativeTheme.freshness(video.pubdate));
+        fresh.setTextColor(NativeTheme.freshnessColor(video.pubdate));
+        fresh.setVisibility(fresh.getText().length() == 0 ? GONE : VISIBLE);
+        metaRow.addView(fresh);
         return row;
     }
 

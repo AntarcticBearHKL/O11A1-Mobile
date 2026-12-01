@@ -98,6 +98,10 @@ final class NativeTheme {
         return 0x1A2F7CF6;
     }
 
+    static int videoCornerRadius(Context context) {
+        return dp(context, 6);
+    }
+
     static int playColor(long count) {
         if (count >= 10_000_000L) return 0xFFD3453D;
         if (count >= 1_000_000L) return 0xFFC77700;

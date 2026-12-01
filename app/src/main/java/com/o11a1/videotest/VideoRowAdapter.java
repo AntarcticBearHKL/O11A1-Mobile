@@ -90,6 +90,9 @@ final class VideoRowAdapter extends RecyclerView.Adapter<VideoRowAdapter.Holder>
             setBackgroundColor(Color.TRANSPARENT);
 
             FrameLayout thumb = new FrameLayout(context);
+            thumb.setBackground(NativeTheme.rounded(
+                0xFFE4E7EC, NativeTheme.videoCornerRadius(context)));
+            thumb.setClipToOutline(true);
             cover.setBackgroundColor(0xFF141414);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
             thumb.addView(cover, new FrameLayout.LayoutParams(
@@ -98,7 +101,7 @@ final class VideoRowAdapter extends RecyclerView.Adapter<VideoRowAdapter.Holder>
             duration.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             duration.setTypeface(NativeTheme.numberTypeface());
             duration.setGravity(Gravity.CENTER);
-            duration.setBackground(NativeTheme.rounded(0x99000000, NativeTheme.dp(context, 18)));
+            duration.setBackground(NativeTheme.rounded(0x99000000, NativeTheme.dp(context, 4)));
             FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, NativeTheme.dp(context, 17));
             dp.gravity = Gravity.END | Gravity.BOTTOM;

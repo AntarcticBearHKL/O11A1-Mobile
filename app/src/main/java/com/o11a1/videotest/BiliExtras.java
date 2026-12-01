@@ -1748,6 +1748,8 @@ final class BiliExtras {
             String name = author == null ? "UP 主" : strip(author.optString("name", "UP 主"));
             long play = stat == null ? 0 : stat.optLong("play", 0);
             String durationText = archive.optString("duration_text", "");
+            long archiveDate = archive.optLong("pubdate", 0);
+            long authorDate = author == null ? 0 : author.optLong("pub_ts", 0);
             out.put("bvid", archive.optString("bvid", ""));
             out.put("aid", archive.optLong("aid", 0));
             out.put("cid", archive.optLong("cid", 0));
@@ -1759,6 +1761,7 @@ final class BiliExtras {
             out.put("durationSec", parseDuration(durationText));
             out.put("play", play);
             out.put("playText", count(play));
+            out.put("pubdate", archiveDate > 0 ? archiveDate : authorDate);
             out.put("meta", name + " · " + count(play) + " 播放");
         } catch (Throwable ignored) {}
         return out;

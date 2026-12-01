@@ -127,6 +127,9 @@ final class ModuleAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
                 NativeTheme.dp(context, 16), NativeTheme.dp(context, 8));
 
             FrameLayout thumb = new FrameLayout(context);
+            thumb.setBackground(NativeTheme.rounded(
+                0xFFE4E7EC, NativeTheme.videoCornerRadius(context)));
+            thumb.setClipToOutline(true);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
             cover.setBackgroundColor(0xFF141414);
             thumb.addView(cover, new FrameLayout.LayoutParams(
@@ -136,7 +139,7 @@ final class ModuleAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             duration.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             duration.setTypeface(NativeTheme.numberTypeface());
             duration.setGravity(Gravity.CENTER);
-            duration.setBackground(NativeTheme.rounded(0x99000000, NativeTheme.dp(context, 18)));
+            duration.setBackground(NativeTheme.rounded(0x99000000, NativeTheme.dp(context, 4)));
             duration.setPadding(NativeTheme.dp(context, 4), 0, NativeTheme.dp(context, 4), 0);
             FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, NativeTheme.dp(context, 17));

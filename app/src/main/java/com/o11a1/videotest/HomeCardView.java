@@ -51,6 +51,9 @@ final class HomeCardView extends LinearLayout {
             }
         };
         media.setClipChildren(true);
+        media.setBackground(NativeTheme.rounded(
+            0xFFE4E7EC, NativeTheme.videoCornerRadius(context)));
+        media.setClipToOutline(true);
         addView(media, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         cover = new ImageView(context);
@@ -118,7 +121,7 @@ final class HomeCardView extends LinearLayout {
             NativeTheme.isDark(context)
                 ? new int[]{0xDB1C1E25, 0xC2111217}
                 : new int[]{0xCCFFFFFF, 0x94FFFFFF});
-        float r = NativeTheme.dp(context, 18);
+        float r = NativeTheme.videoCornerRadius(context);
         copyBg.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
         copyBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)),
             NativeTheme.isDark(context) ? 0x12FFFFFF : 0x75FFFFFF);

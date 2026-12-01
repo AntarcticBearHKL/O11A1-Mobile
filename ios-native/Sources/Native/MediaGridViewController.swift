@@ -354,7 +354,7 @@ private final class LiveGridCell: UICollectionViewCell {
 
     cover.contentMode = .scaleAspectFill
     cover.clipsToBounds = true
-    cover.layer.cornerRadius = NativeTheme.cornerRadius
+    cover.layer.cornerRadius = NativeTheme.videoCornerRadius
     cover.layer.cornerCurve = .continuous
     cover.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.15)
     contentView.addSubview(cover)
@@ -446,7 +446,7 @@ private final class BangumiPosterCell: UICollectionViewCell {
 
     cover.contentMode = .scaleAspectFill
     cover.clipsToBounds = true
-    cover.layer.cornerRadius = NativeTheme.cornerRadius
+    cover.layer.cornerRadius = NativeTheme.videoCornerRadius
     cover.layer.cornerCurve = .continuous
     cover.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.15)
     contentView.addSubview(cover)
