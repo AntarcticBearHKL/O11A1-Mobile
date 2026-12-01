@@ -308,6 +308,10 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       value.textColor = NativeTheme.secondary
       value.textAlignment = .center
       value.text = "0"
+      value.numberOfLines = 1
+      value.lineBreakMode = .byTruncatingTail
+      value.adjustsFontSizeToFitWidth = true
+      value.minimumScaleFactor = 0.7
     }
     actions.addArrangedSubview(makeActionGroup(
       icon: likeIcon, title: nil,
@@ -987,20 +991,14 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       return
     }
     coinRequesting = true
-    BiliAPI.shared.coin(aid: aid, count: 1, likeAlso: !liked) { [weak self] ok in
+    BiliAPI.shared.coin(aid: aid, count: 1, likeAlso: false) { [weak self] ok in
       guard let self = self else { return }
       self.coinRequesting = false
       guard ok else { return }
-      let wasLiked = self.liked
       self.userCoins = min(2, self.userCoins + 1)
       self.coinCount += 1
-      if !self.liked {
-        self.liked = true
-        self.likeCount += 1
-      }
       self.updateActions(animatedCoin: true)
       self.playCoinAnimation()
-      if !wasLiked { self.animateLike(true) }
       self.invalidateInfoCache()
       UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }

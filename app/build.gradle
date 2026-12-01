@@ -10,7 +10,7 @@ android {
         applicationId 'com.o11a1.videotest'
         minSdk 26
         targetSdk 35
-        versionCode 109
+        versionCode 110
         versionName '0.5.0'
     }
 

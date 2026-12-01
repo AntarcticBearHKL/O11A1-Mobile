@@ -278,6 +278,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
             values[i].setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             values[i].setTypeface(NativeTheme.numberTypeface());
             values[i].setGravity(Gravity.CENTER);
+            values[i].setSingleLine(true);
+            values[i].setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             valueParams.topMargin = NativeTheme.dp(context, 4);
@@ -945,9 +947,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
             return;
         }
         coinRequesting = true;
-        final boolean likeAlso = !likeOn;
         pool.execute(() -> {
-            JSONObject value = extras.coin(aid, 1, likeAlso);
+            JSONObject value = extras.coin(aid, 1, false);
             main.post(() -> {
                 coinRequesting = false;
                 if (destroyed) return;
@@ -956,17 +957,10 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
                         : value.optString("error", "投币失败"), Toast.LENGTH_SHORT).show();
                     return;
                 }
-                boolean wasLiked = likeOn;
                 userCoins = Math.min(2, userCoins + 1);
                 coinCount += 1;
-                boolean apiLiked = value.optBoolean("liked", false);
-                if (!likeOn && (likeAlso || apiLiked)) {
-                    likeOn = true;
-                    likeCount += 1;
-                }
                 updateActions(true);
                 playCoinAnimation();
-                if (!wasLiked) animateLike(true);
             });
         });
     }

@@ -9,6 +9,8 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
 
   func install(on window: UIWindow) {
     host = window
+    window.isMultipleTouchEnabled = true
+    window.rootViewController?.view.isMultipleTouchEnabled = true
     if let recognizer = recognizer, recognizer.view === window { return }
     if let recognizer = recognizer {
       recognizer.view?.removeGestureRecognizer(recognizer)
@@ -16,7 +18,7 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
     let tap = UITapGestureRecognizer(target: self, action: #selector(handle(_:)))
     tap.numberOfTouchesRequired = 2
     tap.numberOfTapsRequired = 2
-    tap.cancelsTouchesInView = false
+    tap.cancelsTouchesInView = true
     tap.delegate = self
     window.addGestureRecognizer(tap)
     recognizer = tap

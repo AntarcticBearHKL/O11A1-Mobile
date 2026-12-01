@@ -59,21 +59,17 @@ final class CoinStateView: UIView {
     coins = next
     let target = pose(for: next)
 
-    guard animated else {
-      backCoin.layer.removeAllAnimations()
-      frontCoin.layer.removeAllAnimations()
-      backCoin.isHidden = next < 2
-      backCoin.alpha = next >= 2 ? 1 : 0
-      backCoin.transform = target.back
-      frontCoin.transform = target.front
-      frontCoin.alpha = 1
-      updateTint(gold: next > 0)
+    // Investing is the only direction that animates: 0 → 1 → 2. Loading a
+    // different video or resetting the ledger snaps back without replaying the
+    // transition in reverse.
+    guard animated, next > previous else {
+      snap(to: next, target: target)
       return
     }
 
     if next == 1 && previous == 0 {
       UIView.transition(
-        with: self, duration: 0.30,
+        with: frontCoin, duration: 0.30,
         options: [.transitionFlipFromBottom, .allowAnimatedContent]) {
         self.updateTint(gold: true)
         self.frontCoin.transform = target.front
@@ -82,15 +78,15 @@ final class CoinStateView: UIView {
       return
     }
 
-    if next == 2 && previous < 2 {
+    if next == 2 && previous == 1 {
       backCoin.isHidden = false
       backCoin.alpha = 0
-      backCoin.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+      backCoin.transform = CGAffineTransform(scaleX: 0.68, y: 0.68)
       updateTint(gold: true)
       UIView.animate(
-        withDuration: 0.42, delay: 0,
-        usingSpringWithDamping: 0.66,
-        initialSpringVelocity: 0.7,
+        withDuration: 0.44, delay: 0,
+        usingSpringWithDamping: 0.68,
+        initialSpringVelocity: 0.6,
         options: [.curveEaseOut]) {
         self.frontCoin.transform = target.front
         self.backCoin.transform = target.back
@@ -99,15 +95,19 @@ final class CoinStateView: UIView {
       return
     }
 
-    updateTint(gold: next > 0)
-    UIView.animate(withDuration: 0.26, delay: 0,
-                   options: [.curveEaseOut]) {
-      self.frontCoin.transform = target.front
-      self.backCoin.transform = target.back
-      self.backCoin.alpha = next >= 2 ? 1 : 0
-    } completion: { _ in
-      self.backCoin.isHidden = next < 2
-    }
+    snap(to: next, target: target)
+  }
+
+  private func snap(to count: Int, target: (front: CGAffineTransform,
+                                           back: CGAffineTransform)) {
+    backCoin.layer.removeAllAnimations()
+    frontCoin.layer.removeAllAnimations()
+    backCoin.isHidden = count < 2
+    backCoin.alpha = count >= 2 ? 1 : 0
+    backCoin.transform = target.back
+    frontCoin.transform = target.front
+    frontCoin.alpha = 1
+    updateTint(gold: count > 0)
   }
 
   private func pose(for count: Int) -> (front: CGAffineTransform,
@@ -120,8 +120,7 @@ final class CoinStateView: UIView {
   }
 
   private func updateTint(gold: Bool) {
-    let color = gold ? NativeTheme.coinPastelActive : NativeTheme.tertiary
-    frontCoin.tintColor = color
-    backCoin.tintColor = color
+    frontCoin.tintColor = gold ? NativeTheme.coinPastelActive : NativeTheme.tertiary
+    backCoin.tintColor = gold ? NativeTheme.coinPastel : NativeTheme.tertiary
   }
 }

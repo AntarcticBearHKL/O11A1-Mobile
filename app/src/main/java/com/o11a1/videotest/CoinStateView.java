@@ -20,9 +20,11 @@ final class CoinStateView extends FrameLayout {
         side = NativeTheme.dp(context, 18);
         backCoin = new ImageView(context);
         frontCoin = new ImageView(context);
+        float density = context.getResources().getDisplayMetrics().density;
         for (ImageView coin : new ImageView[]{backCoin, frontCoin}) {
             coin.setImageResource(R.drawable.ic_coin);
             coin.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            coin.setCameraDistance(8000f * density);
             LayoutParams params = new LayoutParams(side, side);
             params.gravity = Gravity.CENTER;
             addView(coin, params);
@@ -45,76 +47,87 @@ final class CoinStateView extends FrameLayout {
         float backX = -NativeTheme.dp(getContext(), 3.5f);
         float backY = -NativeTheme.dp(getContext(), 3.5f);
 
-        if (!animated) {
-            backCoin.animate().cancel();
-            frontCoin.animate().cancel();
-            backCoin.setVisibility(next >= 2 ? VISIBLE : INVISIBLE);
-            backCoin.setAlpha(next >= 2 ? 1f : 0f);
-            backCoin.setTranslationX(backX);
-            backCoin.setTranslationY(backY);
-            backCoin.setScaleX(1f);
-            backCoin.setScaleY(1f);
-            frontCoin.setTranslationX(frontX);
-            frontCoin.setTranslationY(frontY);
-            frontCoin.setScaleX(frontScale);
-            frontCoin.setScaleY(frontScale);
-            updateTint(next > 0);
-            return;
-        }
-
-        if (next == 2 && previous < 2) {
-            backCoin.setVisibility(VISIBLE);
-            backCoin.setAlpha(0f);
-            backCoin.setTranslationX(0f);
-            backCoin.setTranslationY(0f);
-            backCoin.setScaleX(0.6f);
-            backCoin.setScaleY(0.6f);
-            updateTint(true);
-            backCoin.animate().alpha(1f)
-                .translationX(backX).translationY(backY)
-                .scaleX(1f).scaleY(1f)
-                .setDuration(420)
-                .setInterpolator(new OvershootInterpolator(1.6f))
-                .start();
-            frontCoin.animate().translationX(frontX).translationY(frontY)
-                .scaleX(frontScale).scaleY(frontScale)
-                .setDuration(300)
-                .setInterpolator(new OvershootInterpolator(1.4f))
-                .start();
-            frontCoin.setAlpha(1f);
+        // Investing is the only direction that animates: 0 → 1 → 2. Changing
+        // video or resetting the ledger snaps without a reverse animation.
+        if (!animated || next <= previous) {
+            snap(next, frontX, frontY, frontScale, backX, backY);
             return;
         }
 
         if (next == 1 && previous == 0) {
-            updateTint(true);
-            frontCoin.setScaleX(0.55f);
-            frontCoin.setScaleY(0.55f);
-            frontCoin.animate().scaleX(frontScale).scaleY(frontScale)
-                .setDuration(320)
-                .setInterpolator(new OvershootInterpolator(2.2f))
+            frontCoin.animate().cancel();
+            frontCoin.setRotationY(0f);
+            frontCoin.animate()
+                .rotationY(90f)
+                .setDuration(130)
+                .withEndAction(() -> {
+                    updateTint(true);
+                    frontCoin.setRotationY(-90f);
+                    frontCoin.animate()
+                        .rotationY(0f)
+                        .setDuration(170)
+                        .start();
+                })
                 .start();
             return;
         }
 
-        updateTint(next > 0);
-        backCoin.setVisibility(VISIBLE);
-        backCoin.animate().alpha(next >= 2 ? 1f : 0f)
-            .translationX(next >= 2 ? backX : 0f)
-            .translationY(next >= 2 ? backY : 0f)
-            .setDuration(260)
-            .start();
-        frontCoin.animate().translationX(frontX).translationY(frontY)
-            .scaleX(frontScale).scaleY(frontScale)
-            .setDuration(260)
-            .withEndAction(() -> {
-                if (coins < 2) backCoin.setVisibility(INVISIBLE);
-            })
-            .start();
+        if (next == 2 && previous == 1) {
+            backCoin.animate().cancel();
+            frontCoin.animate().cancel();
+            frontCoin.setRotationY(0f);
+            backCoin.setVisibility(VISIBLE);
+            backCoin.setAlpha(0f);
+            backCoin.setTranslationX(0f);
+            backCoin.setTranslationY(0f);
+            backCoin.setScaleX(0.68f);
+            backCoin.setScaleY(0.68f);
+            updateTint(true);
+            backCoin.animate()
+                .alpha(1f)
+                .translationX(backX)
+                .translationY(backY)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(440)
+                .setInterpolator(new OvershootInterpolator(1.6f))
+                .start();
+            frontCoin.animate()
+                .translationX(frontX)
+                .translationY(frontY)
+                .scaleX(frontScale)
+                .scaleY(frontScale)
+                .setDuration(300)
+                .setInterpolator(new OvershootInterpolator(1.4f))
+                .start();
+            return;
+        }
+
+        snap(next, frontX, frontY, frontScale, backX, backY);
+    }
+
+    private void snap(int count, float frontX, float frontY, float frontScale,
+                      float backX, float backY) {
+        backCoin.animate().cancel();
+        frontCoin.animate().cancel();
+        frontCoin.setRotationY(0f);
+        backCoin.setVisibility(count >= 2 ? VISIBLE : INVISIBLE);
+        backCoin.setAlpha(count >= 2 ? 1f : 0f);
+        backCoin.setTranslationX(backX);
+        backCoin.setTranslationY(backY);
+        backCoin.setScaleX(count >= 2 ? 1f : 0.68f);
+        backCoin.setScaleY(count >= 2 ? 1f : 0.68f);
+        frontCoin.setTranslationX(frontX);
+        frontCoin.setTranslationY(frontY);
+        frontCoin.setScaleX(frontScale);
+        frontCoin.setScaleY(frontScale);
+        updateTint(count > 0);
     }
 
     private void updateTint(boolean gold) {
-        int color = gold ? 0xFFE6A53C : NativeTheme.tertiary(getContext());
-        backCoin.setColorFilter(color);
-        frontCoin.setColorFilter(color);
+        int front = gold ? 0xFFE6A53C : NativeTheme.tertiary(getContext());
+        int back = gold ? 0xFFFACD72 : NativeTheme.tertiary(getContext());
+        backCoin.setColorFilter(back);
+        frontCoin.setColorFilter(front);
     }
 }
