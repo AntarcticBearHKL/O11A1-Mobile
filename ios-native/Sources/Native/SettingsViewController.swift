@@ -1,10 +1,5 @@
 import UIKit
 
-private struct SettingsTheme {
-  let accent: UIColor
-  let soft: UIColor
-}
-
 final class SettingsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
   var embedded = false
   var onToolbar: ((Bool) -> Void)?
@@ -21,21 +16,6 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     let title: String?
     let rows: [Row]
   }
-
-  private let settingsThemes: [SettingsTheme] = [
-    SettingsTheme(accent: UIColor(red: 0.86, green: 0.34, blue: 0.48, alpha: 1),
-                  soft: UIColor(red: 0.99, green: 0.87, blue: 0.91, alpha: 1)),
-    SettingsTheme(accent: UIColor(red: 0.92, green: 0.54, blue: 0.30, alpha: 1),
-                  soft: UIColor(red: 1.00, green: 0.91, blue: 0.84, alpha: 1)),
-    SettingsTheme(accent: UIColor(red: 0.76, green: 0.60, blue: 0.14, alpha: 1),
-                  soft: UIColor(red: 0.99, green: 0.95, blue: 0.82, alpha: 1)),
-    SettingsTheme(accent: UIColor(red: 0.20, green: 0.60, blue: 0.40, alpha: 1),
-                  soft: UIColor(red: 0.86, green: 0.95, blue: 0.90, alpha: 1)),
-    SettingsTheme(accent: UIColor(red: 0.24, green: 0.50, blue: 0.82, alpha: 1),
-                  soft: UIColor(red: 0.86, green: 0.91, blue: 0.99, alpha: 1)),
-    SettingsTheme(accent: UIColor(red: 0.50, green: 0.40, blue: 0.78, alpha: 1),
-                  soft: UIColor(red: 0.92, green: 0.89, blue: 1.00, alpha: 1)),
-  ]
 
   private let table = UITableView(frame: .zero, style: .plain)
   private let topFade = TopBlurView()
@@ -288,10 +268,6 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         self?.logoutTapped()
       }
     }
-    if case .logout = sections[indexPath.section].rows[indexPath.row] {
-      return cell
-    }
-    cell.applyTheme(settingsThemes[indexPath.section % settingsThemes.count])
     return cell
   }
 
@@ -573,13 +549,6 @@ private final class SettingsRowCell: UITableViewCell {
     body.layoutMargins = UIEdgeInsets(top: 2, left: 6, bottom: 2, right: 6)
   }
 
-  func applyTheme(_ theme: SettingsTheme) {
-    titleLabel.textColor = theme.accent
-    chevron.tintColor = theme.accent.withAlphaComponent(0.75)
-    slider.setAccent(accent: theme.accent, soft: theme.soft)
-    toggle.setAccent(accent: theme.accent, soft: theme.soft)
-  }
-
   func configureNavigation(title: String, value: String?) {
     reset()
     titleLabel.text = title
@@ -602,7 +571,7 @@ private final class SettingsRowCell: UITableViewCell {
                        action: @escaping (Float) -> Void) {
     reset()
     titleRow.isHidden = true
-    body.layoutMargins = UIEdgeInsets(top: 2, left: 6, bottom: 2, right: 6)
+    body.layoutMargins = UIEdgeInsets(top: 2, left: 5, bottom: 2, right: 6)
     slider.isHidden = false
     slider.configure(title: title, valueText: format(fraction),
                      value: max(0, min(1, fraction)))
@@ -638,8 +607,7 @@ private final class SettingsBarSlider: UIControl {
   private let fill = UIView()
   private let titleLabel = UILabel()
   private let valueLabel = UILabel()
-  private var accentColor = NativeTheme.navBlue
-  private var softColor = NativeTheme.navSoft
+  private let accentColor = NativeTheme.navBlue
 
   var value: Float = 0 {
     didSet { setNeedsLayout() }
@@ -680,14 +648,6 @@ private final class SettingsBarSlider: UIControl {
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
-  }
-
-  func setAccent(accent: UIColor, soft: UIColor) {
-    accentColor = accent
-    softColor = soft
-    titleLabel.textColor = accent
-    fill.backgroundColor = soft
-    setNeedsLayout()
   }
 
   func configure(title: String, valueText: String, value: Float) {
@@ -744,8 +704,8 @@ private final class SettingsBarSlider: UIControl {
 
 private final class SettingsToggleControl: UIControl {
   private let label = UILabel()
-  private var accentColor = NativeTheme.navBlue
-  private var softColor = NativeTheme.navSoft
+  private let accentColor = NativeTheme.navBlue
+  private let softColor = NativeTheme.navSoft
 
   var isOn = false {
     didSet { updateAppearance() }
@@ -783,12 +743,6 @@ private final class SettingsToggleControl: UIControl {
 
   override var isHighlighted: Bool {
     didSet { alpha = isHighlighted ? 0.82 : 1 }
-  }
-
-  func setAccent(accent: UIColor, soft: UIColor) {
-    accentColor = accent
-    softColor = soft
-    updateAppearance()
   }
 
   private func updateAppearance() {

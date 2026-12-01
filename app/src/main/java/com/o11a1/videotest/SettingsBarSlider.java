@@ -49,13 +49,6 @@ final class SettingsBarSlider extends View {
         setFocusable(true);
     }
 
-    void setAccentColor(int accent, int soft) {
-        accentColor = accent;
-        fillPaint.setColor(soft);
-        titlePaint.setColor(accent);
-        invalidate();
-    }
-
     void configure(String title, String valueText, float value) {
         this.title = title == null ? "" : title;
         this.valueText = valueText == null ? "" : valueText;

@@ -40,13 +40,6 @@ final class SettingsToggle extends View {
         updateAppearance();
     }
 
-    void setAccentColor(int accent, int soft) {
-        accentColor = accent;
-        softColor = soft;
-        updateAppearance();
-        invalidate();
-    }
-
     void setOnCheckedChangeListener(OnCheckedChangeListener newListener) {
         listener = newListener;
     }
