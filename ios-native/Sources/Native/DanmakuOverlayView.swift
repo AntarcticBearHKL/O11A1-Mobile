@@ -33,9 +33,9 @@ final class DanmakuOverlayView: UIView {
   private var loggedSpawn = false
 
   private let laneGap: CGFloat = 18
-  private let spawnInterval: CFTimeInterval = 0.075
-  private let pendingLifetime: Double = 1.6
-  private let maxPending = 80
+  private let spawnInterval: CFTimeInterval = 0.028
+  private let pendingLifetime: Double = 2.5
+  private let maxPending = 120
 
   private struct LaneLayout {
     let font: UIFont
@@ -113,7 +113,9 @@ final class DanmakuOverlayView: UIView {
     let token = loadToken
     if changed {
       // Never let the previous video's comments run on top of the new one.
-      playbackActive = false
+      // Keep `playbackActive` untouched: a CID often arrives after playback
+      // has already started, and clearing it here used to leave the freshly
+      // loaded comments permanently disarmed until the user paused and played.
       items.removeAll()
       loadedCid = 0
       loggedSpawn = false
@@ -196,7 +198,13 @@ final class DanmakuOverlayView: UIView {
         O11A1Trace.mark(
           "danmaku", "ready cid=\(cid) items=\(self.items.count)")
         self.onTrace?("弹幕加载完成，共 \(self.items.count) 条")
-        if self.enabled { self.pump() }
+        if self.enabled {
+          if self.playbackActive {
+            self.pump()
+          } else {
+            self.onTrace?("弹幕已就绪，等待视频播放")
+          }
+        }
       case .failure(let error):
         self.failureCount += 1
         O11A1Trace.mark(
@@ -260,7 +268,7 @@ final class DanmakuOverlayView: UIView {
       let item = items[index]
       if item.time > seconds + 0.08 { break }
       index += 1
-      if item.time < seconds - 1.0 { continue }
+      if item.time < seconds - 1.5 { continue }
       if pending.count >= maxPending {
         pending.removeFirst(pending.count - maxPending + 1)
       }

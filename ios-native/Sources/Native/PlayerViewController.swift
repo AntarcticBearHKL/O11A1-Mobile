@@ -1482,7 +1482,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
   private func applyPlaying(_ playing: Bool) {
     let wasPlaying = lastAppliedPlaying
-    let becamePlaying = !wasPlaying && playing
     let becamePaused = wasPlaying && !playing
     lastAppliedPlaying = playing
     playGlyph.setSymbol("pause.fill", pointSize: 38)
@@ -1495,7 +1494,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         scrubLoadingShown = false
       }
       startProgressLink()
-      if becamePlaying, item.roomId == 0, !isMiniWindow, !isScrubbing {
+      if item.roomId == 0, !isMiniWindow, !isScrubbing {
+        // Re-arm on every playing sample, not only on the pause/play edge.
+        // A danmaku load can start after playback began (CID resolved late);
+        // setPlaybackActive is a no-op while already active, so this is cheap
+        // and recovers an overlay that was disarmed by that load.
         if videoFrameReady, !initialSeekPending {
           danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
         } else {
