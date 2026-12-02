@@ -913,27 +913,19 @@ final class FeedViewController: UIViewController,
   }
 
   @objc private func feedLayoutChanged() {
+    // A different home presentation starts a brand-new stream from page one,
+    // instead of carrying the old anchor and position across formats.
     stopFrictionlessScroll(restartPreview: false)
-    if HomeFeedLayout.isImmersive || !immersiveView.isHidden {
-      applyFeedMode()
-      return
-    }
-    let anchor = captureFeedAnchor()
-    O11A1Trace.mark(
-      "feed",
-      "layout change begin grid=\(HomeFeedLayout.isGrid) offset=\(String(format: "%.0f", table.contentOffset.y)) items=\(items.count)")
-    applyFeedBackground()
+    previewSuspended = true
     unloadPreviewMedia()
-    table.rowHeight = feedRowHeight()
+    immersiveView.stop()
+    immersiveView.setItems([])
+    items = []
     table.reloadData()
-    table.layoutIfNeeded()
-    restoreFeedAnchor(anchor, reason: "layout")
-    O11A1Trace.mark(
-      "feed",
-      "layout change end offset=\(String(format: "%.0f", table.contentOffset.y)) size=\(String(format: "%.0f", table.contentSize.height)) rows=\(table.numberOfRows(inSection: 0))")
-    startPreviewIfNeeded()
-    loadMoreIfNeeded()
-    prefetchGridPlayURLs(force: true)
+    applyFeedMode()
+    table.setContentOffset(
+      CGPoint(x: 0, y: -table.contentInset.top), animated: false)
+    load(reset: true)
   }
 
   private func applyFeedBackground() {

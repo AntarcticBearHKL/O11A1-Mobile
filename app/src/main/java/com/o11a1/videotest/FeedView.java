@@ -62,6 +62,7 @@ final class FeedView extends FrameLayout {
     private boolean previewEnabled;
     private int nextPage = 1;
     private int fresh = 1;
+    private int loadVersion = 0;
     private boolean loading = false;
     private boolean hasMore = true;
     private boolean initialReadyReported = false;
@@ -316,6 +317,7 @@ final class FeedView extends FrameLayout {
         if (loading || (!hasMore && !reset)) return;
         if (!reset && isFrictionless() && !allowCruise) return;
         if (reset) {
+            loadVersion += 1;
             nextPage = 1;
             fresh = storedFresh();
             hasMore = true;
@@ -324,6 +326,7 @@ final class FeedView extends FrameLayout {
             filterFillBase = 0;
         }
         loading = true;
+        final int version = loadVersion;
         final int page = nextPage;
         final int freshIndex = fresh;
         final int fetchRow = 1 + (Math.max(1, page) - 1) * 5;
@@ -334,6 +337,7 @@ final class FeedView extends FrameLayout {
             }
             final JSONObject value = result;
             main.post(() -> {
+                if (version != loadVersion) return;
                 loading = false;
                 if (value == null || !value.optBoolean("ok", false)) {
                     if (reset || adapter.getItemCount() == 0) reportInitialReady();
@@ -918,36 +922,41 @@ final class FeedView extends FrameLayout {
             ((ViewGroup) previewEngine.view().getParent()).removeView(previewEngine.view());
         }
 
+        // Switching the home presentation is a fresh feed: drop the old list,
+        // reset paging, and load page one again from the top.
+        items.clear();
+        deferredRows.clear();
+        adapter.setItems(new ArrayList<>());
+        if (immersive != null) immersive.stop();
+
         if (immersiveMode) {
             list.setVisibility(GONE);
             topBlur.setVisibility(GONE);
             topFade.setVisibility(GONE);
-            immersive.setVisibility(VISIBLE);
-            immersive.setItems(new ArrayList<>(items));
-            immersive.start();
-            return;
+            if (immersive != null) {
+                immersive.setVisibility(VISIBLE);
+                immersive.setItems(new ArrayList<>());
+                immersive.start();
+            }
+        } else {
+            if (immersive != null) immersive.setVisibility(GONE);
+            if (toolbarHidden) {
+                toolbarHidden = false;
+                if (host != null) host.onToolbarHidden(false);
+            }
+            list.setVisibility(VISIBLE);
+            topBlur.setVisibility(VISIBLE);
+            topFade.setVisibility(VISIBLE);
+            layoutManager = grid ? new GridLayoutManager(context, 2)
+                : new LinearLayoutManager(context);
+            list.setLayoutManager(layoutManager);
+            list.setPadding(grid ? NativeTheme.dp(context, 10) : 0, statusBar(),
+                grid ? NativeTheme.dp(context, 10) : 0,
+                NativeTheme.dp(context, 104) + bottomInset());
+            list.scrollToPosition(0);
         }
-
-        if (immersive != null) {
-            immersive.stop();
-            immersive.setVisibility(GONE);
-        }
-        if (toolbarHidden) {
-            toolbarHidden = false;
-            if (host != null) host.onToolbarHidden(false);
-        }
-        list.setVisibility(VISIBLE);
-        topBlur.setVisibility(VISIBLE);
-        topFade.setVisibility(VISIBLE);
-        layoutManager = grid ? new GridLayoutManager(context, 2)
-            : new LinearLayoutManager(context);
-        list.setLayoutManager(layoutManager);
-        list.setPadding(grid ? NativeTheme.dp(context, 10) : 0, statusBar(),
-            grid ? NativeTheme.dp(context, 10) : 0,
-            NativeTheme.dp(context, 104) + bottomInset());
-        adapter.notifyDataSetChanged();
-        list.scrollToPosition(0);
-        schedulePreview();
+        loading = false;
+        load(true);
     }
 
     void setGrid(boolean value) {
