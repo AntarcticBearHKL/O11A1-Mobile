@@ -197,7 +197,10 @@ final class VideoEngine: NSObject {
     contentType: String,
     backups: [String]
   ) -> AVURLAsset {
-    if useLocalProxy,
+    let path = mediaURL.path.lowercased()
+    let isManifest = path.hasSuffix(".m3u8") || path.hasSuffix(".mpd")
+      || contentType.lowercased().contains("mpegurl")
+    if useLocalProxy, !isManifest,
        mediaURL.scheme == "http" || mediaURL.scheme == "https" {
       if let local = O11A1MediaProxy.shared.localURL(
         for: [mediaURL.absoluteString] + backups,
