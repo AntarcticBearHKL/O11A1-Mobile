@@ -113,7 +113,9 @@ final class ImmersiveFeedView extends FrameLayout {
             }
 
             @Override public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int state) {
-                if (state == RecyclerView.SCROLL_STATE_IDLE) {
+                if (state == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                } else if (state == RecyclerView.SCROLL_STATE_IDLE) {
                     activate(currentPosition());
                 }
             }

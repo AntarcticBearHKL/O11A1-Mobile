@@ -534,6 +534,11 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     }
   }
 
+  func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    guard scrollView === scroll, active, !suspended, !handoffTaken else { return }
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+  }
+
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     guard scrollView === scroll else { return }
     let index = indexForOffset()
