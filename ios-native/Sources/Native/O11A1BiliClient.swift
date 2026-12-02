@@ -602,6 +602,7 @@ final class O11A1BiliClient {
       var lastMessage = ""
       var sawDashOnly = false
       var signedBlocked = false
+      var wbiRetryUsed = false
       var bestOutput: [String: Any]?
       var bestQuality = 0
       let plan = playAttempts(qns)
@@ -667,11 +668,15 @@ final class O11A1BiliClient {
         if code == -404 || code == -101 || code == -400 || code == -10403 {
           break
         }
-        // A rejected WBI signature would fail every signed variant; jump to
-        // the unsigned endpoint instead of burning the whole budget.
+        // A rejected WBI signature would fail every signed variant. Refresh
+        // the key and give the signed ladder one more chance before falling
+        // back to the unsigned endpoint (which tops out lower).
         if code == -403 {
-          signedBlocked = true
           invalidateWbiKey()
+          if wbiRetryUsed {
+            signedBlocked = true
+          }
+          wbiRetryUsed = true
         }
       }
       if let bestOutput {
