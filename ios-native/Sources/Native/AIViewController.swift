@@ -154,3 +154,30 @@ final class AIViewController: UIViewController, UITextViewDelegate {
     }
   }
 }
+
+// MARK: - Tutorial
+
+extension AIViewController: TutorialProviding {
+  var tutorialPageID: TutorialPageID { .fish }
+
+  func tutorialSteps() -> [TutorialStep] {
+    var steps: [TutorialStep] = []
+    steps.append(TutorialStep(
+      title: "AI 工具页",
+      message: "上下滚动填写 API 地址、模型和 Key，以及提示词。",
+      gesture: .scroll,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        return self.view.convert(self.view.bounds, to: nil)
+      }))
+    steps.append(TutorialStep(
+      title: "运行",
+      message: "填好配置后点运行，结果显示在下方。",
+      gesture: .tap,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        return self.runButton.convert(self.runButton.bounds, to: nil)
+      }))
+    return steps
+  }
+}

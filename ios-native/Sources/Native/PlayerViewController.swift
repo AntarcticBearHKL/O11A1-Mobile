@@ -1337,6 +1337,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     if item.roomId == 0, !isMiniWindow {
       restartDanmakuPlayback()
     }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in
+      guard let self = self, self.view.window != nil,
+            !self.isMiniWindow else { return }
+      TutorialCoordinator.shared.presentIfNeeded(
+        lesson: TutorialLesson(page: .player, steps: self.tutorialSteps()))
+    }
   }
 
   func start() {
@@ -2434,6 +2440,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
     if !upgrade {
       applyLoadStatus(VideoLoadStatus(phase: .connecting, bytesPerSecond: 0))
+      // Do not leave the previous track's audio playing underneath the
+      // "switching quality" poster/spinner.
+      engine.suspendAudio()
     }
     if item.roomId > 0 {
       qualityLabel.text = "LIVE"
@@ -2631,7 +2640,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private func attemptUpgradeSwap() {
     guard upgradePending, !upgradeAdopted, !closing,
           let upgrade = upgradeEngine,
-          upgrade.player.currentItem != nil else { return }
+          upgrade.player.currentItem?.status == .readyToPlay else { return }
     if portraitDragActive || portraitShrinking || horizontalCloseActive {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
         self?.attemptUpgradeSwap()
@@ -3765,5 +3774,73 @@ final class FrostedGlyphView: UIView {
     blur.frame = bounds
     glyphMask.frame = blur.bounds
     glyph.frame = bounds
+  }
+}
+
+// MARK: - Tutorial
+
+extension PlayerViewController: TutorialProviding {
+  var tutorialPageID: TutorialPageID { .player }
+
+  func tutorialSteps() -> [TutorialStep] {
+    var steps: [TutorialStep] = []
+    let video: () -> CGRect? = { [weak self] in
+      guard let self = self else { return nil }
+      return self.videoContainer.convert(self.videoContainer.bounds, to: nil)
+    }
+    steps.append(TutorialStep(
+      title: "轻点画面",
+      message: "显示或隐藏控制栏。竖屏顶部再轻点会收起视频、露出评论。",
+      gesture: .tap,
+      target: video))
+    steps.append(TutorialStep(
+      title: "播放 / 暂停",
+      message: "双击画面播放或暂停，和轻点不会冲突。",
+      gesture: .doubleTap,
+      target: video))
+    steps.append(TutorialStep(
+      title: "长按 2 倍速",
+      message: "按住画面临时 2 倍速，松开立即恢复。",
+      gesture: .longPress,
+      target: video))
+    steps.append(TutorialStep(
+      title: "左右拖动",
+      message: "在画面上左右拖可以快进/快退，松手后跳转。",
+      gesture: .drag,
+      target: video))
+    steps.append(TutorialStep(
+      title: "双指上滑",
+      message: "两根手指在画面上向上滑，打开清晰度面板。",
+      gesture: .twoFingerSwipeUp,
+      target: video))
+    steps.append(TutorialStep(
+      title: "底部控制栏",
+      message: "点清晰度标签循环清晰度，点倍速标签调倍速；进度条可以拖动。",
+      gesture: .tap,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        self.showControls()
+        return self.bottomPanel.convert(self.bottomPanel.bounds, to: nil)
+      },
+      onWillShow: { [weak self] in self?.showControls() }))
+    steps.append(TutorialStep(
+      title: "返回信息流",
+      message: "点左上角返回；播放器会缩小并回到原来的信息流位置。",
+      gesture: .tap,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        return self.backButton.convert(self.backButton.bounds, to: nil)
+      }))
+    if let content = contentController?.view, content.window != nil {
+      steps.append(TutorialStep(
+        title: "评论与简介",
+        message: "评论和简介区域可以上下滚动；把视频往上拖也能展开评论。",
+        gesture: .scroll,
+        target: { [weak content] in
+          guard let content = content else { return nil }
+          return content.convert(content.bounds, to: nil)
+        }))
+    }
+    return steps
   }
 }

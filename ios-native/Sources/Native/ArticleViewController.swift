@@ -117,7 +117,56 @@ final class ArticleViewController: UIViewController {
     }
   }
 
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+      guard let self = self, self.view.window != nil else { return }
+      TutorialCoordinator.shared.presentIfNeeded(
+        lesson: TutorialLesson(page: .article, steps: self.tutorialSteps()))
+    }
+  }
+
   @objc private func closeTapped() {
     dismiss(animated: true)
+  }
+}
+
+// MARK: - Tutorial
+
+extension ArticleViewController: TutorialProviding {
+  var tutorialPageID: TutorialPageID { .article }
+
+  func tutorialSteps() -> [TutorialStep] {
+    var steps: [TutorialStep] = []
+    steps.append(TutorialStep(
+      title: "阅读文章",
+      message: "文章内容可以上下滚动，进度条在顶部。",
+      gesture: .scroll,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        return self.webView.convert(self.webView.bounds, to: nil)
+      }))
+    steps.append(TutorialStep(
+      title: "网页返回",
+      message: "从左边缘向右滑，可以返回网页的上一页。",
+      gesture: .swipeRight,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        let top = self.view.safeAreaInsets.top + 56
+        let bottom = self.view.safeAreaInsets.bottom + 40
+        return self.view.convert(
+          CGRect(x: 0, y: top, width: 28,
+                 height: max(120, self.view.bounds.height - top - bottom)),
+          to: nil)
+      }))
+    steps.append(TutorialStep(
+      title: "关闭文章",
+      message: "点左上角返回按钮关闭文章。",
+      gesture: .tap,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        return self.backButton.convert(self.backButton.bounds, to: nil)
+      }))
+    return steps
   }
 }

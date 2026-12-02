@@ -1344,3 +1344,44 @@ private final class ImmersiveGradientView: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 }
+
+// MARK: - Tutorial
+
+extension ImmersiveFeedView {
+  func tutorialSteps() -> [TutorialStep] {
+    guard pages.indices.contains(currentIndex) else { return [] }
+    let page = pages[currentIndex]
+    var steps: [TutorialStep] = []
+    steps.append(TutorialStep(
+      title: "切换视频",
+      message: "在画面上向上滑看下一条，向下滑回上一条。",
+      gesture: .swipeVertical,
+      target: { [weak page] in page?.tutorialMediaRect() }))
+    steps.append(TutorialStep(
+      title: "打开详情",
+      message: "轻点画面进入视频详情和评论；视频会接着当前进度播放。",
+      gesture: .tap,
+      target: { [weak page] in page?.tutorialMediaRect() }))
+    steps.append(TutorialStep(
+      title: "播放 / 暂停",
+      message: "双击画面播放或暂停，不会打开详情页。",
+      gesture: .doubleTap,
+      target: { [weak page] in page?.tutorialMediaRect() }))
+    steps.append(TutorialStep(
+      title: "右侧互动",
+      message: "右侧可以点赞、投币、收藏；点 UP 主头像进入主页。",
+      gesture: .tap,
+      target: { [weak page] in page?.tutorialRailRect() }))
+    return steps
+  }
+}
+
+extension ImmersivePageView {
+  func tutorialMediaRect() -> CGRect? {
+    return mediaHost.convert(mediaHost.bounds, to: nil)
+  }
+
+  func tutorialRailRect() -> CGRect? {
+    return rail.convert(rail.bounds, to: nil)
+  }
+}

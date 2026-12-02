@@ -1861,3 +1861,38 @@ private enum RecommendSeedStore {
     defaults.set(Date().timeIntervalSince1970, forKey: atKey)
   }
 }
+
+// MARK: - Tutorial
+
+extension FeedViewController: TutorialProviding {
+  var tutorialPageID: TutorialPageID {
+    return HomeFeedLayout.isImmersive ? .immersive : .home
+  }
+
+  func tutorialSteps() -> [TutorialStep] {
+    if tutorialPageID == .immersive {
+      return immersiveView.tutorialSteps()
+    }
+    var steps: [TutorialStep] = []
+    steps.append(TutorialStep(
+      title: "推荐列表",
+      message: "上下滚动浏览推荐。停在画面中间的卡片会自动播放预览。",
+      gesture: .scroll,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        return self.table.convert(self.table.bounds, to: nil)
+      }))
+    steps.append(TutorialStep(
+      title: "打开视频",
+      message: "轻点一张视频卡片进入播放页；右侧边缘左滑可以搜索。",
+      gesture: .tap,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        if let cell = self.table.visibleCells.first {
+          return cell.convert(cell.bounds, to: nil)
+        }
+        return self.table.convert(self.table.bounds, to: nil)
+      }))
+    return steps
+  }
+}

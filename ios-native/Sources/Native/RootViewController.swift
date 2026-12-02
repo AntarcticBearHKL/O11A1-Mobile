@@ -196,6 +196,11 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       }
     }
     ClipboardShareWatcher.shared.start()
+    TutorialCoordinator.shared.register(root: self)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+      guard let self = self, self.view.window != nil else { return }
+      TutorialCoordinator.shared.firstLaunchIfNeeded(from: self)
+    }
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -257,6 +262,10 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       self.dynamic?.reload()
       let chromeHidden = self.playerCoversHome || self.homeSearchOpen
       self.tabBar.setHidden(chromeHidden, animated: true)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        guard let self = self, self.view.window != nil else { return }
+        TutorialCoordinator.shared.firstLaunchIfNeeded(from: self)
+      }
     }
     loginGate = login
     tabBar.setHidden(true, animated: false)
@@ -301,7 +310,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       let width = max(1, self.view.bounds.width)
       if translation > width * 0.22 || velocity > 350 {
         self.openMy()
-      } else {
+      } else if self.currentEntryID == "recommend",
+                self.currentChild is FeedViewController {
         self.feed?.resumePreview()
       }
     }
@@ -337,6 +347,13 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
 
   @objc private func homeFeedLayoutChanged() {
     updateTabBarStyle()
+    if currentEntryID == "recommend", let feed = feed,
+       feed.tutorialPageID == .immersive {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        guard let self = self, self.view.window != nil else { return }
+        TutorialCoordinator.shared.pageDidAppear(.immersive, from: self)
+      }
+    }
   }
 
   /// Douyin mode is the only place that keeps the bottom bar dark regardless
@@ -514,6 +531,13 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     mainHost.bringSubviewToFront(tabBar)
     mainHost.bringSubviewToFront(searchButton)
     mainHost.bringSubviewToFront(avatarButton)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak controller] in
+      guard let self = self, let controller = controller,
+            self.currentChild === controller else { return }
+      let page = self.tutorialPageID
+      guard self.tutorialProvider(for: page) != nil else { return }
+      TutorialCoordinator.shared.pageDidAppear(page, from: self)
+    }
   }
 
   private func openPlayer(_ item: VideoItem, from source: UIView?,
@@ -557,6 +581,14 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
     controller.onImmersiveReturn = { [weak self, weak controller] engine, cid in
       guard let self = self, let controller = controller else {
+        engine.stop()
+        return
+      }
+      // Only hand a player engine back to the immersive feed when the
+      // recommend tab is actually the visible tab. A player opened from the
+      // dynamic tab must stop its engine instead of resuming hidden feed audio.
+      guard self.currentEntryID == "recommend",
+            self.currentChild is FeedViewController else {
         engine.stop()
         return
       }
@@ -706,6 +738,10 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
       guard let self = self, self.player == nil else { return }
       if self.homeSearchOpen { return }
+      // Closing a player opened from 动态 must not restart the hidden
+      // recommend feed's video/audio.
+      guard self.currentEntryID == "recommend",
+            self.currentChild is FeedViewController else { return }
       self.feed?.resumePreview()
     }
   }
@@ -872,7 +908,8 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
         if shouldResume {
           player.resumeAfterProfile()
         }
-      } else {
+      } else if self.currentEntryID == "recommend",
+                self.currentChild is FeedViewController {
         self.feed?.resumePreviewAfterProfile()
       }
     }
@@ -1507,4 +1544,185 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     host.present(player, animated: false)
   }
 
+}
+
+// MARK: - Tutorial
+
+extension RootViewController {
+  var tutorialPageID: TutorialPageID {
+    if let article = tutorialArticleController(), article.view.window != nil {
+      return .article
+    }
+    switch currentEntryID {
+    case "dynamic": return .dynamic
+    case "fish": return .fish
+    case "settings": return .settings
+    case "recommend":
+      return feed?.tutorialPageID ?? .home
+    default:
+      return .home
+    }
+  }
+
+  func tutorialLesson(
+    for page: TutorialPageID,
+    includeWelcome: Bool = false
+  ) -> TutorialLesson? {
+    var steps: [TutorialStep] = []
+    if page == .player, let player = player {
+      steps = player.tutorialSteps()
+    } else if page == .article, let article = tutorialArticleController() {
+      steps = article.tutorialSteps()
+    } else if let provider = tutorialProvider(for: page) {
+      steps = provider.tutorialSteps()
+    }
+    if steps.isEmpty { return nil }
+    if page != .player && page != .article {
+      steps.append(contentsOf: tutorialCommonSteps(for: page))
+    }
+    if includeWelcome {
+      steps.insert(welcomeTutorialStep(), at: 0)
+    }
+    return TutorialLesson(page: page, steps: steps)
+  }
+
+  func openTutorialPage(_ page: TutorialPageID) {
+    switch page {
+    case .player:
+      guard let player = player, player.view.window != nil else {
+        tutorialAlert("先打开一个视频，播放器教学会自动出现。")
+        return
+      }
+      TutorialCoordinator.shared.presentForced(
+        lesson: TutorialLesson(page: .player, steps: player.tutorialSteps()))
+    case .article:
+      guard let article = tutorialArticleController(), article.view.window != nil else {
+        tutorialAlert("先打开一篇文章，文章教学会自动出现。")
+        return
+      }
+      TutorialCoordinator.shared.presentForced(
+        lesson: TutorialLesson(page: .article, steps: article.tutorialSteps()))
+    case .home:
+      tutorialSelect("recommend", mode: .list)
+    case .immersive:
+      tutorialSelect("recommend", mode: .immersive)
+    case .dynamic:
+      tutorialSelect("dynamic", mode: nil)
+    case .fish:
+      tutorialSelect("fish", mode: nil)
+    case .settings:
+      tutorialSelect("settings", mode: nil)
+    }
+  }
+
+  fileprivate func tutorialProvider(for page: TutorialPageID) -> TutorialProviding? {
+    switch page {
+    case .home, .immersive:
+      return feed
+    case .dynamic:
+      return dynamic
+    case .fish:
+      return fish
+    case .settings:
+      guard let nav = currentChild as? UINavigationController else { return nil }
+      return nav.topViewController as? SettingsViewController
+    case .player:
+      return player
+    case .article:
+      return tutorialArticleController()
+    }
+  }
+
+  fileprivate func tutorialArticleController() -> ArticleViewController? {
+    if let article = presentedViewController as? ArticleViewController {
+      return article
+    }
+    if let nav = presentedViewController as? UINavigationController,
+       let article = nav.topViewController as? ArticleViewController {
+      return article
+    }
+    return nil
+  }
+
+  fileprivate func tutorialSelect(_ id: String, mode: HomeFeedLayout.Mode?) {
+    if let mode = mode, HomeFeedLayout.mode != mode {
+      HomeFeedLayout.mode = mode
+      NotificationCenter.default.post(name: HomeFeedLayout.changed, object: nil)
+    }
+    TutorialProgressStore.markSeen(tutorialPageForEntry(id, mode: mode))
+    selectEntry(id)
+    let page = tutorialPageForEntry(id, mode: mode)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+      guard let self = self, self.view.window != nil else { return }
+      TutorialCoordinator.shared.presentPage(page, from: self, force: true)
+    }
+  }
+
+  private func tutorialPageForEntry(
+    _ id: String,
+    mode: HomeFeedLayout.Mode?
+  ) -> TutorialPageID {
+    switch id {
+    case "dynamic": return .dynamic
+    case "fish": return .fish
+    case "settings": return .settings
+    default:
+      return mode == .immersive ? .immersive : .home
+    }
+  }
+
+  private func tutorialCommonSteps(for page: TutorialPageID) -> [TutorialStep] {
+    var steps: [TutorialStep] = []
+    steps.append(TutorialStep(
+      title: "底部导航",
+      message: "推荐、动态、养鱼、设置四个入口。点一下切换页面；再次点击当前入口会回到顶部。",
+      gesture: .tap,
+      target: { [weak self] in
+        guard let self = self, !self.tabBar.isHidden else { return nil }
+        return self.tabBar.convert(self.tabBar.bounds, to: nil)
+      }))
+    if page == .home || page == .immersive {
+      steps.append(TutorialStep(
+        title: "左边缘：侧边栏",
+        message: "从屏幕左边缘向右滑，打开侧边栏。",
+        gesture: .swipeRight,
+        target: { [weak self] in
+          guard let self = self else { return nil }
+          let top = self.view.safeAreaInsets.top + 46
+          let bottom = self.view.safeAreaInsets.bottom + 90
+          let height = max(120, self.view.bounds.height - top - bottom)
+          return self.view.convert(
+            CGRect(x: 0, y: top, width: 28, height: height), to: nil)
+        }))
+      steps.append(TutorialStep(
+        title: "右边缘：搜索",
+        message: "从屏幕右边缘向左滑，打开搜索。",
+        gesture: .swipeLeft,
+        target: { [weak self] in
+          guard let self = self else { return nil }
+          let top = self.view.safeAreaInsets.top + 46
+          let bottom = self.view.safeAreaInsets.bottom + 90
+          let height = max(120, self.view.bounds.height - top - bottom)
+          return self.view.convert(
+            CGRect(x: self.view.bounds.width - 28, y: top,
+                   width: 28, height: height), to: nil)
+        }))
+    }
+    return steps
+  }
+
+  private func welcomeTutorialStep() -> TutorialStep {
+    return TutorialStep(
+      title: "欢迎使用 O11A1",
+      message: "用一分钟认识主要手势。以后随时可以在 设置 → 教学 里重新播放。",
+      gesture: .tap,
+      target: { nil })
+  }
+
+  private func tutorialAlert(_ message: String) {
+    let alert = UIAlertController(
+      title: "教学", message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "知道了", style: .default))
+    present(alert, animated: true)
+  }
 }

@@ -861,3 +861,33 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     return true
   }
 }
+
+// MARK: - Tutorial
+
+extension DynamicViewController: TutorialProviding {
+  var tutorialPageID: TutorialPageID { .dynamic }
+
+  func tutorialSteps() -> [TutorialStep] {
+    var steps: [TutorialStep] = []
+    steps.append(TutorialStep(
+      title: "动态时间线",
+      message: "上下滚动查看关注的动态。",
+      gesture: .scroll,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        return self.scroll.convert(self.scroll.bounds, to: nil)
+      }))
+    steps.append(TutorialStep(
+      title: "打开动态",
+      message: "点视频、专栏或转发卡片进入详情；点赞和评论在卡片底部。",
+      gesture: .tap,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        if let card = self.list.arrangedSubviews.first {
+          return card.convert(card.bounds, to: nil)
+        }
+        return self.scroll.convert(self.scroll.bounds, to: nil)
+      }))
+    return steps
+  }
+}

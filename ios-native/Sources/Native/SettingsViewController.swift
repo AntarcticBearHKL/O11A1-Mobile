@@ -192,11 +192,18 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
               + value * (DanmakuSettings.areaMaximum - DanmakuSettings.areaMinimum))
         }),
     ]
+    let help: [Row] = [
+      .navigation(title: "教学", value: "手势与操作指引") { [weak self] in
+        guard let self = self else { return }
+        TutorialCoordinator.shared.presentHub(from: self)
+      },
+    ]
     sections = [
       Section(title: "外观", rows: appearance),
       Section(title: "播放", rows: playback),
       Section(title: "播放列表", rows: playlist),
       Section(title: "弹幕", rows: danmaku),
+      Section(title: "帮助", rows: help),
       Section(title: nil, rows: [.logout]),
     ]
     table.reloadData()
@@ -796,5 +803,51 @@ private final class SettingsToggleControl: UIControl {
 
   @objc private func tapped() {
     flip()
+  }
+}
+
+// MARK: - Tutorial
+
+extension SettingsViewController: TutorialProviding {
+  var tutorialPageID: TutorialPageID { .settings }
+
+  func tutorialSteps() -> [TutorialStep] {
+    var steps: [TutorialStep] = []
+    steps.append(TutorialStep(
+      title: "设置列表",
+      message: "上下滚动查看外观、播放、弹幕等设置。",
+      gesture: .scroll,
+      target: { [weak self] in
+        guard let self = self else { return nil }
+        return self.table.convert(self.table.bounds, to: nil)
+      }))
+    if let indexPath = tutorialHelpIndexPath() {
+      steps.append(TutorialStep(
+        title: "教学入口",
+        message: "点「教学」可以按页面重播手势指引；也可以选择从头开始完整教学。",
+        gesture: .tap,
+        target: { [weak self] in self?.tutorialHelpRect() },
+        onWillShow: { [weak self] in
+          guard let self = self, let indexPath = self.tutorialHelpIndexPath() else {
+            return
+          }
+          self.table.scrollToRow(at: indexPath, at: .middle, animated: false)
+          self.table.layoutIfNeeded()
+        }))
+    }
+    return steps
+  }
+
+  private func tutorialHelpIndexPath() -> IndexPath? {
+    guard let section = sections.firstIndex(where: { $0.title == "帮助" }),
+          !sections[section].rows.isEmpty else { return nil }
+    return IndexPath(row: 0, section: section)
+  }
+
+  private func tutorialHelpRect() -> CGRect? {
+    guard let indexPath = tutorialHelpIndexPath() else { return nil }
+    let rect = table.rectForRow(at: indexPath)
+    guard rect.height > 0 else { return nil }
+    return table.convert(rect, to: nil)
   }
 }
