@@ -3,6 +3,7 @@ import UIKit
 final class DanmakuOverlayView: UIView {
   var onStatusError: ((String) -> Void)?
   var onStatusRecover: (() -> Void)?
+  var onTrace: ((String) -> Void)?
   /// Set by the player so a failure is only surfaced once the video is actually
   /// playing and visible, never while the player is still preparing or minimized.
   var errorEligible: (() -> Bool)?
@@ -121,12 +122,14 @@ final class DanmakuOverlayView: UIView {
     onStatusRecover?()
     O11A1Trace.mark(
       "danmaku", "load cid=\(cid) changed=\(changed) token=\(token)")
+    onTrace?("开始加载弹幕 CID=\(cid)")
     loadWatchdog?.cancel()
     let watchdog = DispatchWorkItem { [weak self] in
       guard let self = self, self.loadToken == token,
             self.cid == cid, self.loadingCid == cid,
             self.loadedCid != cid, self.enabled else { return }
       self.errorShowing = true
+      self.onTrace?("等待 12 秒仍无响应")
       self.onStatusError?("弹幕加载超时：12 秒内没有收到任何数据\n请检查网络后重试")
     }
     loadWatchdog = watchdog
@@ -141,6 +144,7 @@ final class DanmakuOverlayView: UIView {
       return
     }
     requestInFlight = true
+    onTrace?("发送弹幕请求（第 \(attempt + 1) 次）")
     BiliAPI.shared.danmaku(cid: cid) { [weak self] result in
       guard let self = self,
             self.loadToken == token,
@@ -156,13 +160,16 @@ final class DanmakuOverlayView: UIView {
         }
         O11A1Trace.mark(
           "danmaku", "ok cid=\(cid) raw=\(values.count) clean=\(cleaned.count) attempt=\(attempt)")
+        self.onTrace?("服务器返回原始弹幕 \(values.count) 条")
         // An empty document can be a transient CDN stub. Check once more before
         // accepting it as a genuinely comment-free video.
         if cleaned.isEmpty, attempt == 0 {
+          self.onTrace?("返回空数据，正在二次确认")
           self.loadingCid = cid
           self.scheduleRetry(cid: cid, token: token, attempt: 1)
           return
         }
+        self.onTrace?("解析完成，可用弹幕 \(cleaned.count) 条")
         self.items = cleaned.sorted { $0.time < $1.time }
         self.index = 0
         self.lastTime = -1
@@ -188,11 +195,13 @@ final class DanmakuOverlayView: UIView {
         }
         O11A1Trace.mark(
           "danmaku", "ready cid=\(cid) items=\(self.items.count)")
+        self.onTrace?("弹幕加载完成，共 \(self.items.count) 条")
         if self.enabled { self.pump() }
       case .failure(let error):
         self.failureCount += 1
         O11A1Trace.mark(
           "danmaku", "fail cid=\(cid) attempt=\(attempt) tries=\(self.failureCount) \(error.localizedDescription)")
+        self.onTrace?("请求失败：\(error.localizedDescription)")
         let elapsed = CACurrentMediaTime() - self.loadStartedAt
         // Cold connections and CDN hiccups recover on their own. Only surface
         // the failure after several failed attempts, never on the first one.
@@ -211,6 +220,7 @@ final class DanmakuOverlayView: UIView {
   private func scheduleRetry(cid: Int64, token: Int, attempt: Int) {
     retryWork?.cancel()
     let delay = retryDelay(after: failureCount)
+    onTrace?("等待 \(String(format: "%.1f", delay)) 秒后重试")
     let work = DispatchWorkItem { [weak self] in
       guard let self = self,
             self.loadToken == token,
@@ -419,6 +429,7 @@ final class DanmakuOverlayView: UIView {
       loggedSpawn = true
       O11A1Trace.mark(
         "danmaku", "spawn first cid=\(cid) at=\(String(format: "%.1f", item.time))")
+      onTrace?("首条弹幕已显示（视频 \(String(format: "%.1f", item.time)) 秒）")
     }
 
     let pointsPerSecond = 105.0 * layout.speedFactor

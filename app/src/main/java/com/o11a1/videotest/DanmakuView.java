@@ -22,6 +22,10 @@ final class DanmakuView extends FrameLayout {
         void onError(String message);
     }
 
+    interface TraceListener {
+        void onTrace(String message);
+    }
+
     private static final int MAX_ACTIVE = 36;
 
     private static final class Item {
@@ -64,10 +68,13 @@ final class DanmakuView extends FrameLayout {
     private boolean destroyed = false;
     private ErrorListener onError;
     private Runnable onRecover;
+    private TraceListener onTrace;
+    private boolean loggedSpawn = false;
     private final Runnable loadWatchdog = () -> {
         if (destroyed() || loaded || cid <= 0 || !enabled || errorShowing) return;
         errorShowing = true;
         errorMessage = "弹幕加载超时：12 秒内没有收到任何数据";
+        trace("等待 12 秒仍无响应");
         if (onError != null) onError.onError(errorMessage);
     };
     private final Runnable ticker = this::tick;
@@ -104,6 +111,14 @@ final class DanmakuView extends FrameLayout {
 
     void setOnRecover(Runnable value) {
         onRecover = value;
+    }
+
+    void setOnTrace(TraceListener value) {
+        onTrace = value;
+    }
+
+    private void trace(String message) {
+        if (onTrace != null) onTrace.onTrace(message);
     }
 
     void retry() {
@@ -157,15 +172,18 @@ final class DanmakuView extends FrameLayout {
         loadStartedAt = System.currentTimeMillis();
         errorShowing = false;
         requestInFlight = false;
+        loggedSpawn = false;
         removeCallbacks(loadWatchdog);
         postDelayed(loadWatchdog, 12000L);
         if (onRecover != null) onRecover.run();
         android.util.Log.i("O11A1", "danmaku load cid=" + cid + " token=" + loadToken);
+        trace("开始加载弹幕 CID=" + cid);
         loadAttempt(cid, loadToken, 0);
     }
 
     private void loadAttempt(long targetCid, int token, int attempt) {
         requestInFlight = true;
+        trace("发送弹幕请求（第 " + (attempt + 1) + " 次）");
         pool.execute(() -> {
             JSONObject result = api.danmaku(targetCid);
             post(() -> {
@@ -195,11 +213,15 @@ final class DanmakuView extends FrameLayout {
                 }
                 removeCallbacks(loadWatchdog);
                 if (requestOk) {
+                    trace("服务器返回原始弹幕 "
+                        + (array == null ? 0 : array.length()) + " 条");
+                    trace("解析后可用弹幕 " + count + " 条");
                     if (count == 0 && attempt == 0) {
                         // The CDN occasionally answers with a transient empty
                         // stub; verify once before treating it as "no danmaku".
                         android.util.Log.i("O11A1",
                             "danmaku cid=" + targetCid + " empty, retrying");
+                        trace("返回空数据，正在二次确认");
                         scheduleRetry(targetCid, token, attempt + 1);
                         return;
                     }
@@ -221,6 +243,7 @@ final class DanmakuView extends FrameLayout {
                         errorShowing = false;
                         if (onRecover != null) onRecover.run();
                     }
+                    trace("弹幕加载完成，共 " + count + " 条");
                     if (enabled && playing) startTicker();
                     return;
                 }
@@ -228,13 +251,14 @@ final class DanmakuView extends FrameLayout {
                 android.util.Log.i("O11A1", "danmaku cid=" + targetCid
                     + " failed attempt=" + attempt + " tries=" + failureCount);
                 long elapsed = System.currentTimeMillis() - loadStartedAt;
+                String detail = result == null ? "unknown"
+                    : result.optString("error", "接口请求失败");
+                trace("请求失败：" + detail);
                 // Retries usually recover from a cold CDN or a short network
                 // hiccup. Never flash the error dialog on the first miss.
                 if (enabled && !errorShowing && failureCount >= 2
                     && elapsed >= 6000L && isAttachedToWindow()) {
                     errorShowing = true;
-                    String detail = result == null ? "unknown"
-                        : result.optString("error", "接口请求失败");
                     errorMessage = "弹幕加载失败：" + detail;
                     if (onError != null) onError.onError(errorMessage);
                 }
@@ -246,6 +270,7 @@ final class DanmakuView extends FrameLayout {
     private void scheduleRetry(long targetCid, int token, int attempt) {
         if (retryRunnable != null) removeCallbacks(retryRunnable);
         long delay = retryDelay();
+        trace("等待 " + (delay / 1000f) + " 秒后重试");
         retryRunnable = () -> {
             if (cid != targetCid || loadToken != token || destroyed() || !enabled) return;
             retryRunnable = null;
@@ -435,6 +460,11 @@ final class DanmakuView extends FrameLayout {
         entry.laneY = y;
         entry.speed = speed;
         active.add(entry);
+        if (!loggedSpawn) {
+            loggedSpawn = true;
+            trace("首条弹幕已显示（视频 "
+                + String.format(java.util.Locale.CHINA, "%.1f", item.time) + " 秒）");
+        }
     }
 
     void send(String text, long progressMs) {

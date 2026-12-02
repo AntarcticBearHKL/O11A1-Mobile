@@ -67,6 +67,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var cidResolveInFlight = false
   private var cidResolveWork: DispatchWorkItem?
   private var missingCidReported = false
+  private let danmakuLogPanel = UIView()
+  private let danmakuLogText = UILabel()
+  private let danmakuLogClose = UIButton(type: .system)
+  private var danmakuLogLines: [String] = []
+  private var danmakuLogStartAt: CFTimeInterval = 0
+  private var danmakuLogHidden = false
   private let liveChat = LiveChatView()
   private let liveSocket = LiveChatSocket()
   private var liveMessages: [LiveMessage] = []
@@ -448,7 +454,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     danmakuOverlay.backgroundColor = .clear
     danmakuOverlay.isUserInteractionEnabled = false
+    danmakuOverlay.onTrace = { [weak self] message in
+      self?.appendDanmakuLog(message)
+    }
     view.addSubview(danmakuOverlay)
+    configureDanmakuLogPanel()
 
     liveChat.isHidden = true
     videoContainer.addSubview(liveChat)
@@ -737,6 +747,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
      likeButton, coinButton, favButton].forEach { $0.removeFromSuperview() }
     _ = ensurePlayerContent()
     speedFeedback.prepare()
+    beginDanmakuLog()
+    if previewHandoff?.engine != nil {
+      appendDanmakuLog("已接续信息流播放引擎")
+      if let cid = previewHandoff?.cid, cid > 0 {
+        appendDanmakuLog("信息流提供 CID=\(cid)")
+      }
+    }
     if let handoff = previewHandoff, let adopted = handoff.engine {
       handoffLowReady = true
       adopted.playerLayer.videoGravity = .resizeAspect
@@ -817,12 +834,103 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     if item.roomId == 0 {
       loadDanmaku(cid: item.cid)
     } else {
+      appendDanmakuLog("直播模式，不加载视频弹幕")
       danmakuOverlay.isHidden = true
     }
   }
 
+  private func configureDanmakuLogPanel() {
+    danmakuLogPanel.backgroundColor = UIColor.black.withAlphaComponent(0.76)
+    danmakuLogPanel.layer.cornerRadius = 10
+    danmakuLogPanel.layer.cornerCurve = .continuous
+    danmakuLogPanel.layer.borderWidth = 0.5
+    danmakuLogPanel.layer.borderColor = UIColor.white.withAlphaComponent(0.16).cgColor
+    danmakuLogPanel.isHidden = true
+    danmakuLogPanel.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(danmakuLogPanel)
+
+    let title = UILabel()
+    title.text = "弹幕加载进度"
+    title.font = UIFont.systemFont(ofSize: 11, weight: .semibold)
+    title.textColor = UIColor.white.withAlphaComponent(0.92)
+    title.translatesAutoresizingMaskIntoConstraints = false
+    danmakuLogPanel.addSubview(title)
+
+    danmakuLogClose.setTitle("×", for: .normal)
+    danmakuLogClose.setTitleColor(UIColor.white.withAlphaComponent(0.7), for: .normal)
+    danmakuLogClose.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .regular)
+    danmakuLogClose.addTarget(
+      self, action: #selector(dismissDanmakuLogPanel), for: .touchUpInside)
+    danmakuLogClose.translatesAutoresizingMaskIntoConstraints = false
+    danmakuLogPanel.addSubview(danmakuLogClose)
+
+    danmakuLogText.font = UIFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+    danmakuLogText.textColor = UIColor.white.withAlphaComponent(0.86)
+    danmakuLogText.numberOfLines = 0
+    danmakuLogText.lineBreakMode = .byWordWrapping
+    danmakuLogText.translatesAutoresizingMaskIntoConstraints = false
+    danmakuLogPanel.addSubview(danmakuLogText)
+
+    NSLayoutConstraint.activate([
+      danmakuLogPanel.leadingAnchor.constraint(
+        equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+      danmakuLogPanel.trailingAnchor.constraint(
+        equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+      danmakuLogPanel.topAnchor.constraint(
+        equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 56),
+      title.leadingAnchor.constraint(
+        equalTo: danmakuLogPanel.leadingAnchor, constant: 12),
+      title.topAnchor.constraint(
+        equalTo: danmakuLogPanel.topAnchor, constant: 9),
+      danmakuLogClose.trailingAnchor.constraint(
+        equalTo: danmakuLogPanel.trailingAnchor, constant: -8),
+      danmakuLogClose.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+      danmakuLogClose.widthAnchor.constraint(equalToConstant: 24),
+      danmakuLogClose.heightAnchor.constraint(equalToConstant: 24),
+      danmakuLogText.leadingAnchor.constraint(
+        equalTo: danmakuLogPanel.leadingAnchor, constant: 12),
+      danmakuLogText.trailingAnchor.constraint(
+        equalTo: danmakuLogPanel.trailingAnchor, constant: -12),
+      danmakuLogText.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4),
+      danmakuLogText.bottomAnchor.constraint(
+        equalTo: danmakuLogPanel.bottomAnchor, constant: -10),
+    ])
+  }
+
+  private func beginDanmakuLog() {
+    danmakuLogLines.removeAll()
+    danmakuLogHidden = false
+    danmakuLogStartAt = CACurrentMediaTime()
+    danmakuLogText.text = ""
+    danmakuLogPanel.isHidden = false
+    danmakuLogPanel.alpha = 1
+    appendDanmakuLog("打开视频，准备加载弹幕")
+  }
+
+  private func appendDanmakuLog(_ message: String) {
+    guard !danmakuLogHidden, !message.isEmpty else { return }
+    let elapsed = max(0, CACurrentMediaTime() - danmakuLogStartAt)
+    let line = String(format: "%5.1fs  %@", elapsed, message)
+    if danmakuLogLines.last == line { return }
+    danmakuLogLines.append(line)
+    if danmakuLogLines.count > 8 {
+      danmakuLogLines.removeFirst(danmakuLogLines.count - 8)
+    }
+    danmakuLogText.text = danmakuLogLines.joined(separator: "\n")
+    if !isMiniWindow, !isSystemPip {
+      danmakuLogPanel.isHidden = false
+      view.bringSubviewToFront(danmakuLogPanel)
+    }
+  }
+
+  @objc private func dismissDanmakuLogPanel() {
+    danmakuLogHidden = true
+    danmakuLogPanel.isHidden = true
+  }
+
   private func retryDanmaku() {
     guard item.roomId == 0 else { return }
+    appendDanmakuLog("手动重试弹幕加载")
     danmakuAlertCid = 0
     danmakuAlertAt = 0
     missingCidReported = false
@@ -842,6 +950,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       return
     }
     if cid > 0 {
+      appendDanmakuLog("使用 CID=\(cid) 加载弹幕")
       cidResolveWork?.cancel()
       cidResolveWork = nil
       missingCidReported = false
@@ -852,6 +961,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     // The play response carries the authoritative CID. Until it arrives (or a
     // video-info fallback resolves it) never raise a missing-CID alert: doing
     // so used to race a perfectly good danmaku load and leave a stale dialog.
+    appendDanmakuLog("播放器暂无 CID，开始解析")
     danmakuOverlay.isHidden = true
     resolveDanmakuCid(attempt: 0)
   }
@@ -865,6 +975,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
     guard !cidResolveInFlight else { return }
     cidResolveInFlight = true
+    appendDanmakuLog("第 \(attempt + 1) 次通过视频信息解析 CID…")
     let complete: (Int64) -> Void = { [weak self] cid in
       guard let self = self else { return }
       self.cidResolveInFlight = false
@@ -878,6 +989,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         return
       }
       if attempt < 2 {
+        self.appendDanmakuLog("CID 解析失败，0.9 秒后重试")
         let work = DispatchWorkItem { [weak self] in
           self?.resolveDanmakuCid(attempt: attempt + 1)
         }
@@ -885,6 +997,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         self.cidResolveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
       } else {
+        self.appendDanmakuLog("CID 多次解析失败，6 秒后报告")
         self.scheduleMissingCidReport()
       }
     }
@@ -934,6 +1047,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   private func presentDanmakuError(_ message: String) {
+    appendDanmakuLog("错误：" + message.replacingOccurrences(of: "\n", with: " / "))
     guard !closing, !isMiniWindow, !isSystemPip, view.window != nil else { return }
     if danmakuAlert?.presentingViewController != nil { return }
     if presentedViewController is UIAlertController { return }
@@ -1940,6 +2054,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     bottomPanel.layoutIfNeeded()
     grid.setNeedsDisplay()
+    if isMiniWindow || isSystemPip {
+      danmakuLogPanel.isHidden = true
+    } else if !danmakuLogHidden {
+      danmakuLogPanel.isHidden = false
+      view.bringSubviewToFront(danmakuLogPanel)
+    }
     if volumeSlider == nil {
       volumeSlider = findVolumeSlider(in: volumeView)
     }
@@ -2324,6 +2444,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     if item.cid != cid {
       O11A1Trace.mark(
         "player", "cid \(item.cid) -> \(cid) bvid=\(item.bvid)")
+      appendDanmakuLog("已确认 CID=\(cid)")
       item.cid = cid
       cidResolveWork?.cancel()
       cidResolveWork = nil
@@ -2749,9 +2870,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     grid.progress = 0
     wheel.durationSeconds = 0
     liveChat.isHidden = true
+    beginDanmakuLog()
     if value.roomId == 0 {
       loadDanmaku(cid: value.cid)
     } else {
+      appendDanmakuLog("直播模式，不加载视频弹幕")
       danmakuOverlay.isHidden = true
     }
     O11A1Trace.mark(

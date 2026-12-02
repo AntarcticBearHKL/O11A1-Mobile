@@ -29,6 +29,9 @@ import com.bumptech.glide.Glide;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -87,6 +90,11 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private boolean cidResolveInFlight = false;
     private int cidResolveAttempts = 0;
     private boolean missingCidReported = false;
+    private final LinearLayout danmakuLogPanel;
+    private final TextView danmakuLogText;
+    private final List<String> danmakuLogLines = new ArrayList<>();
+    private long danmakuLogStartedAt = 0;
+    private boolean danmakuLogHidden = false;
     private final ProgressWheelView wheel;
     private final GridProgressView grid;
     private final DanmakuView danmaku;
@@ -378,6 +386,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         danmakuErrorParams.topMargin = NativeTheme.dp(context, 112);
         videoStage.addView(danmakuError, danmakuErrorParams);
         danmaku.setOnError(message -> {
+            appendDanmakuLog("错误：" + message);
             danmakuError.setText(message);
             danmakuError.setVisibility(View.VISIBLE);
             danmakuError.bringToFront();
@@ -393,6 +402,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 danmakuDialog = null;
             }
         });
+        danmaku.setOnTrace(this::appendDanmakuLog);
 
         contentHost = new FrameLayout(context);
         contentHost.setBackgroundColor(NativeTheme.surface(context));
@@ -590,6 +600,64 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         bubbleParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         addView(seekBubble, bubbleParams);
 
+        danmakuLogPanel = new LinearLayout(context);
+        danmakuLogPanel.setOrientation(LinearLayout.VERTICAL);
+        danmakuLogPanel.setPadding(NativeTheme.dp(context, 12), NativeTheme.dp(context, 8),
+            NativeTheme.dp(context, 12), NativeTheme.dp(context, 10));
+        GradientDrawable logBg = NativeTheme.rounded(0xD9000000,
+            NativeTheme.dp(context, 10));
+        logBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), 0x33FFFFFF);
+        danmakuLogPanel.setBackground(logBg);
+        danmakuLogPanel.setElevation(NativeTheme.dp(context, 12));
+        danmakuLogPanel.setVisibility(View.GONE);
+
+        LinearLayout logHeader = new LinearLayout(context);
+        logHeader.setOrientation(LinearLayout.HORIZONTAL);
+        logHeader.setGravity(Gravity.CENTER_VERTICAL);
+        danmakuLogPanel.addView(logHeader, new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        TextView logTitle = new TextView(context);
+        logTitle.setText("弹幕加载进度");
+        logTitle.setTextColor(0xEBFFFFFF);
+        logTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        logTitle.setTypeface(NativeTheme.titleTypeface());
+        logHeader.addView(logTitle, new LinearLayout.LayoutParams(
+            0, LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView logClose = new TextView(context);
+        logClose.setText("×");
+        logClose.setTextColor(0xB3FFFFFF);
+        logClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        logClose.setGravity(Gravity.CENTER);
+        logClose.setPadding(NativeTheme.dp(context, 6), 0,
+            NativeTheme.dp(context, 6), 0);
+        logClose.setOnClickListener(v -> {
+            danmakuLogHidden = true;
+            danmakuLogPanel.setVisibility(View.GONE);
+        });
+        logHeader.addView(logClose, new LinearLayout.LayoutParams(
+            NativeTheme.dp(context, 24), NativeTheme.dp(context, 24)));
+
+        danmakuLogText = new TextView(context);
+        danmakuLogText.setTextColor(0xD9FFFFFF);
+        danmakuLogText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        danmakuLogText.setTypeface(android.graphics.Typeface.MONOSPACE);
+        danmakuLogText.setLineSpacing(NativeTheme.dp(context, 1), 1f);
+        danmakuLogText.setMaxLines(9);
+        LinearLayout.LayoutParams logTextParams = new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        logTextParams.topMargin = NativeTheme.dp(context, 4);
+        danmakuLogPanel.addView(danmakuLogText, logTextParams);
+
+        FrameLayout.LayoutParams logParams = new FrameLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        logParams.gravity = Gravity.TOP;
+        logParams.leftMargin = NativeTheme.dp(context, 12);
+        logParams.rightMargin = NativeTheme.dp(context, 12);
+        logParams.topMargin = statusInset + NativeTheme.dp(context, 56);
+        addView(danmakuLogPanel, logParams);
+
         longPressRunnable = () -> {
             if (!engine.isPlaying() || pulling || scrubbing) return;
             longPressed = true;
@@ -657,7 +725,12 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             }
             updatePlayState(engine.isPlaying());
         }
+        beginDanmakuLog();
+        if (handedOff && item.cid > 0) {
+            appendDanmakuLog("信息流交接 CID=" + item.cid);
+        }
         if (!live) ensureDanmakuLoaded();
+        else appendDanmakuLog("直播模式，不加载视频弹幕");
         if (item.mid > 0) {
             refreshFollow();
             FollowStore.addListener(this);
@@ -869,6 +942,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                     if (playbackCid > 0 && playbackCid != item.cid) {
                         android.util.Log.i("O11A1", "danmaku cid " + item.cid + " -> " + playbackCid
                             + " bvid=" + item.bvid);
+                        appendDanmakuLog("播放接口返回 CID=" + playbackCid);
                         item.cid = playbackCid;
                         cidResolveAttempts = 0;
                         missingCidReported = false;
@@ -975,8 +1049,38 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         }
     }
 
+    private void beginDanmakuLog() {
+        danmakuLogHidden = false;
+        danmakuLogStartedAt = System.currentTimeMillis();
+        danmakuLogLines.clear();
+        danmakuLogText.setText("");
+        danmakuLogPanel.setVisibility(View.VISIBLE);
+        danmakuLogPanel.bringToFront();
+        appendDanmakuLog("打开视频，准备加载弹幕");
+    }
+
+    private void appendDanmakuLog(String message) {
+        if (danmakuLogHidden || message == null || message.isEmpty()) return;
+        long elapsed = Math.max(0, System.currentTimeMillis() - danmakuLogStartedAt);
+        String line = String.format(Locale.CHINA, "%5.1fs  %s",
+            elapsed / 1000f, message);
+        if (!danmakuLogLines.isEmpty()
+            && danmakuLogLines.get(danmakuLogLines.size() - 1).equals(line)) return;
+        danmakuLogLines.add(line);
+        while (danmakuLogLines.size() > 8) danmakuLogLines.remove(0);
+        StringBuilder text = new StringBuilder();
+        for (String value : danmakuLogLines) {
+            if (text.length() > 0) text.append('\n');
+            text.append(value);
+        }
+        danmakuLogText.setText(text.toString());
+        danmakuLogPanel.setVisibility(View.VISIBLE);
+        danmakuLogPanel.bringToFront();
+    }
+
     private void retryDanmaku() {
         if (live || !danmakuOn || destroyed) return;
+        appendDanmakuLog("手动重试弹幕加载");
         cidResolveAttempts = 0;
         cidResolveScheduled = false;
         missingCidReported = false;
@@ -997,6 +1101,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private void ensureDanmakuLoaded() {
         if (live || !danmakuOn || destroyed) return;
         if (item.cid > 0) {
+            appendDanmakuLog("使用 CID=" + item.cid + " 加载弹幕");
             cidResolveScheduled = false;
             cidResolveAttempts = 0;
             missingCidReported = false;
@@ -1005,6 +1110,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         }
         if (cidResolveScheduled || cidResolveInFlight) return;
         cidResolveScheduled = true;
+        appendDanmakuLog("播放器暂无 CID，0.9 秒后解析");
         main.postDelayed(() -> {
             cidResolveScheduled = false;
             if (destroyed || live || !danmakuOn) return;
@@ -1012,6 +1118,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 danmaku.load(item.cid);
                 return;
             }
+            appendDanmakuLog("开始解析视频 CID");
             resolveDanmakuCid();
         }, 900L);
     }
@@ -1027,6 +1134,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             // Episodes and some related cards only get their CID from the play
             // response. Give that request time to land before reporting a
             // metadata failure.
+            appendDanmakuLog("缺少 BV 号，等待播放接口返回 CID");
             if (cidResolveAttempts < 3) {
                 cidResolveAttempts += 1;
                 main.postDelayed(this::resolveDanmakuCid, 1500L);
@@ -1036,6 +1144,8 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             return;
         }
         cidResolveInFlight = true;
+        appendDanmakuLog("第 " + (cidResolveAttempts + 1)
+            + " 次通过分 P 接口解析 CID…");
         pool.execute(() -> {
             long cid = api.resolveCid(bvid);
             main.post(() -> {
@@ -1046,14 +1156,17 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                     return;
                 }
                 if (cid > 0) {
+                    appendDanmakuLog("解析到 CID=" + cid);
                     item.cid = cid;
                     cidResolveAttempts = 0;
                     missingCidReported = false;
                     danmaku.load(cid);
                 } else if (cidResolveAttempts < 2) {
+                    appendDanmakuLog("CID 解析失败，1.2 秒后重试");
                     cidResolveAttempts += 1;
                     main.postDelayed(this::resolveDanmakuCid, 1200L);
                 } else {
+                    appendDanmakuLog("CID 多次解析失败，准备提示");
                     reportMissingDanmakuCid();
                 }
             });
@@ -1064,6 +1177,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         if (missingCidReported) return;
         missingCidReported = true;
         String message = "弹幕未能加载：暂时无法解析视频 CID\n请检查网络后重试";
+        appendDanmakuLog("错误：暂时无法解析视频 CID");
         danmakuError.setText(message);
         danmakuError.setVisibility(View.VISIBLE);
         danmakuError.bringToFront();
