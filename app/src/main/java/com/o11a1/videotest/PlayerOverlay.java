@@ -106,6 +106,8 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private final List<String> danmakuLogLines = new ArrayList<>();
     private long danmakuLogStartedAt = 0;
     private boolean danmakuLogHidden = false;
+    // Diagnostics overlay is a debug aid; keep it off the video.
+    private static final boolean SHOW_DANMAKU_LOG = false;
     private final ProgressWheelView wheel;
     private final GridProgressView grid;
     private final DanmakuView danmaku;
@@ -1293,6 +1295,11 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     }
 
     private void beginDanmakuLog() {
+        if (!SHOW_DANMAKU_LOG) {
+            danmakuLogHidden = true;
+            danmakuLogPanel.setVisibility(View.GONE);
+            return;
+        }
         danmakuLogHidden = false;
         danmakuLogStartedAt = System.currentTimeMillis();
         danmakuLogLines.clear();
@@ -1303,7 +1310,8 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     }
 
     private void appendDanmakuLog(String message) {
-        if (danmakuLogHidden || message == null || message.isEmpty()) return;
+        if (!SHOW_DANMAKU_LOG || danmakuLogHidden
+            || message == null || message.isEmpty()) return;
         long elapsed = Math.max(0, System.currentTimeMillis() - danmakuLogStartedAt);
         String line = String.format(Locale.CHINA, "%5.1fs  %s",
             elapsed / 1000f, message);

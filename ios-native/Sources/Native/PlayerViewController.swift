@@ -80,6 +80,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var danmakuLogLines: [String] = []
   private var danmakuLogStartAt: CFTimeInterval = 0
   private var danmakuLogHidden = false
+  /// The danmaku diagnostics panel is a device-debug aid. Keep the status in
+  /// the trace log, but do not draw it over the video.
+  private let showsDanmakuLog = false
   private let liveChat = LiveChatView()
   private let liveSocket = LiveChatSocket()
   private var liveMessages: [LiveMessage] = []
@@ -1133,6 +1136,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   private func beginDanmakuLog() {
+    guard showsDanmakuLog else {
+      danmakuLogHidden = true
+      danmakuLogPanel.isHidden = true
+      return
+    }
     danmakuLogLines.removeAll()
     danmakuLogHidden = false
     danmakuLogStartAt = CACurrentMediaTime()
@@ -1143,7 +1151,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   private func appendDanmakuLog(_ message: String) {
-    guard !danmakuLogHidden, !message.isEmpty else { return }
+    guard showsDanmakuLog, !danmakuLogHidden, !message.isEmpty else { return }
     let elapsed = max(0, CACurrentMediaTime() - danmakuLogStartAt)
     let line = String(format: "%5.1fs  %@", elapsed, message)
     if danmakuLogLines.last == line { return }
@@ -2397,7 +2405,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     bottomPanel.layoutIfNeeded()
     grid.setNeedsDisplay()
-    if isMiniWindow || isSystemPip {
+    if isMiniWindow || isSystemPip || !showsDanmakuLog {
       danmakuLogPanel.isHidden = true
     } else if !danmakuLogHidden {
       danmakuLogPanel.isHidden = false
