@@ -290,6 +290,12 @@ final class DanmakuOverlayView: UIView {
       resetPlayback(clearLabels: true)
       lastTime = target
       guard enabled, cid > 0 else { return }
+      if loadedCid != cid, !requestInFlight, retryWork == nil {
+        // A load interrupted by backgrounding can lose its retry timer. Any
+        // fresh playback activation is a safe point to ask for the data again.
+        retry()
+        return
+      }
       setTime(target)
     } else {
       playbackActive = false
