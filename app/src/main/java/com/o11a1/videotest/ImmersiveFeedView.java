@@ -65,6 +65,8 @@ final class ImmersiveFeedView extends FrameLayout {
     private final Handler main = new Handler(Looper.getMainLooper());
     private VideoEngine engine;
     private View playerView;
+    private DanmakuView danmaku;
+    private long lastProgressSaveAt = 0;
     private String currentQualityLabel = "";
     private int currentQuality = 16;
     private long currentCid = 0;
@@ -156,7 +158,9 @@ final class ImmersiveFeedView extends FrameLayout {
 
     void pause() {
         suspended = true;
+        saveCurrentProgress();
         if (engine != null) engine.pause();
+        if (danmaku != null) danmaku.setPlaying(false, 0);
     }
 
     void resume() {
@@ -171,6 +175,7 @@ final class ImmersiveFeedView extends FrameLayout {
     }
 
     void stop() {
+        saveCurrentProgress();
         suspended = true;
         currentIndex = -1;
         token += 1;
@@ -184,12 +189,20 @@ final class ImmersiveFeedView extends FrameLayout {
     }
 
     void destroy() {
+        saveCurrentProgress();
         token += 1;
         main.removeCallbacksAndMessages(null);
         pool.shutdownNow();
         if (engine != null) {
             engine.release();
             engine = null;
+        }
+        if (danmaku != null) {
+            if (danmaku.getParent() instanceof ViewGroup) {
+                ((ViewGroup) danmaku.getParent()).removeView(danmaku);
+            }
+            danmaku.destroy();
+            danmaku = null;
         }
         playerView = null;
     }
@@ -217,6 +230,7 @@ final class ImmersiveFeedView extends FrameLayout {
     private void activate(int index) {
         if (!active || suspended || index < 0 || index >= items.size()) return;
         if (index == currentIndex && engine != null && engine.isPlaying()) return;
+        saveCurrentProgress();
         currentIndex = index;
         token += 1;
         final int requestToken = token;
@@ -255,6 +269,7 @@ final class ImmersiveFeedView extends FrameLayout {
         if (engine == null || playerView == null) return null;
         if (playerView.getParent() != page.mediaHost()) return null;
         if (currentIndex < 0 || currentIndex >= items.size()) return null;
+        saveCurrentProgress();
         Handoff handoff = new Handoff();
         handoff.engine = engine;
         handoff.qualityLabel = currentQualityLabel;
@@ -265,6 +280,13 @@ final class ImmersiveFeedView extends FrameLayout {
         handoff.durationMs = Math.max(0, engine.player().getDuration());
         if (playerView.getParent() instanceof ViewGroup) {
             ((ViewGroup) playerView.getParent()).removeView(playerView);
+        }
+        if (danmaku != null) {
+            danmaku.setPlaying(false, 0);
+            if (danmaku.getParent() instanceof ViewGroup) {
+                ((ViewGroup) danmaku.getParent()).removeView(danmaku);
+            }
+            danmaku.load(0);
         }
         engine.setListener(null);
         engine.adoptAsPlayer();
@@ -293,7 +315,15 @@ final class ImmersiveFeedView extends FrameLayout {
         playerView.setAlpha(0f);
         playerView.setVisibility(View.INVISIBLE);
         page.attachPlayer(playerView);
-        engine.load(url, backup, true, false, true, 0);
+        ensureDanmaku();
+        if (danmaku.getParent() instanceof ViewGroup) {
+            ((ViewGroup) danmaku.getParent()).removeView(danmaku);
+        }
+        page.mediaHost().addView(danmaku, new LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        danmaku.bringToFront();
+        loadFeedDanmaku(item, currentCid);
+        engine.load(url, backup, true, false, true, resumeStartMs(item));
     }
 
     private void ensureEngine() {
@@ -304,7 +334,19 @@ final class ImmersiveFeedView extends FrameLayout {
         playerView.setClickable(false);
         playerView.setFocusable(false);
         engine.setListener(new VideoEngine.Listener() {
-            @Override public void onProgress(long positionMs, long durationMs, boolean playing) {}
+            @Override public void onProgress(long positionMs, long durationMs, boolean playing) {
+                if (danmaku != null) danmaku.setPlaying(playing, positionMs);
+                if (playing && positionMs >= 3000) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastProgressSaveAt >= 5000) {
+                        lastProgressSaveAt = now;
+                        VideoItem item = currentItem();
+                        if (item != null && !item.bvid.isEmpty()) {
+                            WatchStore.save(item.bvid, positionMs, durationMs);
+                        }
+                    }
+                }
+            }
 
             @Override public void onReady() {}
 
@@ -319,6 +361,7 @@ final class ImmersiveFeedView extends FrameLayout {
             }
 
             @Override public void onError(String message) {
+                if (danmaku != null) danmaku.setPlaying(false, 0);
                 if (playerView == null) return;
                 playerView.setAlpha(0f);
                 playerView.setVisibility(View.INVISIBLE);
@@ -334,6 +377,66 @@ final class ImmersiveFeedView extends FrameLayout {
         if (playerView != null && playerView.getParent() instanceof ViewGroup) {
             ((ViewGroup) playerView.getParent()).removeView(playerView);
         }
+        if (danmaku != null) {
+            danmaku.setPlaying(false, 0);
+            if (danmaku.getParent() instanceof ViewGroup) {
+                ((ViewGroup) danmaku.getParent()).removeView(danmaku);
+            }
+            danmaku.load(0);
+        }
+    }
+
+    private void ensureDanmaku() {
+        if (danmaku != null) return;
+        danmaku = new DanmakuView(getContext(), api, new BiliExtras(cookies, api));
+    }
+
+    private VideoItem currentItem() {
+        return currentIndex >= 0 && currentIndex < items.size()
+            ? items.get(currentIndex) : null;
+    }
+
+    private long resumeStartMs(VideoItem item) {
+        long seconds = Math.max(WatchStore.position(item.bvid), item.progressSec);
+        if (item.durationSec > 0 && seconds >= item.durationSec - 3) return 0;
+        return Math.max(0, seconds) * 1000L;
+    }
+
+    private void saveCurrentProgress() {
+        if (engine == null) return;
+        VideoItem item = currentItem();
+        if (item == null || item.bvid.isEmpty()) return;
+        long position = engine.player().getCurrentPosition();
+        long duration = engine.player().getDuration();
+        if (position >= 3000) WatchStore.save(item.bvid, position, duration);
+    }
+
+    private void loadFeedDanmaku(VideoItem item, long cid) {
+        ensureDanmaku();
+        if (cid > 0) {
+            danmaku.load(cid);
+            return;
+        }
+        final String bvid = item.bvid == null ? "" : item.bvid;
+        if (bvid.isEmpty()) return;
+        final int index = currentIndex;
+        pool.execute(() -> {
+            long resolved = api.resolveCid(bvid);
+            main.post(() -> {
+                if (destroyedOrStale(index, bvid) || resolved <= 0) return;
+                if (currentIndex >= 0 && currentIndex < items.size()) {
+                    items.get(currentIndex).cid = resolved;
+                }
+                if (danmaku != null) danmaku.load(resolved);
+            });
+        });
+    }
+
+    private boolean destroyedOrStale(int index, String bvid) {
+        if (index != currentIndex || currentIndex < 0
+            || currentIndex >= items.size()) return true;
+        VideoItem item = items.get(currentIndex);
+        return item.bvid == null || !item.bvid.equals(bvid);
     }
 
     private void prefetch(int start, int count) {

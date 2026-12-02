@@ -15,8 +15,10 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var currentIndex = -1
   private var engine = VideoEngine(name: "immersive")
   private lazy var playerView = PlayerLayerView(playerLayer: engine.playerLayer)
+  private let danmakuOverlay = DanmakuOverlayView()
   private var lastSource: PlaySource?
   private var handoffTaken = false
+  private var lastProgressSave: CFTimeInterval = 0
   private var token = 0
   private var active = false
   private var suspended = false
@@ -80,6 +82,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         engine.pause()
         playerView.removeFromSuperview()
       }
+      danmakuOverlay.removeFromSuperview()
+      danmakuOverlay.setPlaybackActive(false, at: 0)
+      danmakuOverlay.load(cid: 0)
       lastSource = nil
       NSLayoutConstraint.deactivate(pageHeightConstraints)
       pageHeightConstraints.removeAll()
@@ -118,8 +123,10 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
   func pause() {
     suspended = true
+    saveCurrentProgress()
     if !handoffTaken {
       engine.pause()
+      danmakuOverlay.setPlaybackActive(false, at: engine.currentTime)
     }
   }
 
@@ -136,12 +143,14 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     if currentIndex >= 0, engine.player.currentItem != nil,
        playerView.superview != nil {
       engine.play()
+      danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
     } else if !items.isEmpty {
       activate(currentIndex >= 0 ? currentIndex : 0)
     }
   }
 
   func stop() {
+    saveCurrentProgress()
     suspended = true
     active = false
     currentIndex = -1
@@ -150,15 +159,22 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       engine.pause()
       playerView.removeFromSuperview()
     }
+    danmakuOverlay.removeFromSuperview()
+    danmakuOverlay.setPlaybackActive(false, at: 0)
+    danmakuOverlay.load(cid: 0)
     scroll.setContentOffset(.zero, animated: false)
   }
 
   func destroy() {
+    saveCurrentProgress()
     token += 1
     if !handoffTaken {
       engine.stop()
       playerView.removeFromSuperview()
     }
+    danmakuOverlay.removeFromSuperview()
+    danmakuOverlay.setPlaybackActive(false, at: 0)
+    danmakuOverlay.load(cid: 0)
   }
 
   /// Hand the currently playing page to the full player so the same video keeps
@@ -167,10 +183,15 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     guard active, !handoffTaken, pages.indices.contains(currentIndex),
           let source = lastSource, engine.player.currentItem != nil,
           playerView.superview != nil else { return nil }
+    saveCurrentProgress()
     handoffTaken = true
     token += 1
     engine.onReady = nil
     engine.onError = nil
+    engine.onTime = nil
+    engine.onPlaying = nil
+    danmakuOverlay.setPlaybackActive(false, at: engine.currentTime)
+    danmakuOverlay.removeFromSuperview()
     playerView.removeFromSuperview()
     return PreviewHandoff(
       url: source.url,
@@ -224,20 +245,82 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
   private func configureEngine() {
     engine.onReady = { [weak self] in
-      guard let self = self, self.active, !self.suspended else { return }
+      guard let self = self, self.active, !self.suspended,
+            !self.handoffTaken else { return }
       self.playerView.alpha = 1
       self.page(at: self.currentIndex)?.hideLoading()
       self.engine.play()
+      self.danmakuOverlay.setPlaybackActive(true, at: self.engine.currentTime)
     }
     engine.onError = { [weak self] _ in
       guard let self = self else { return }
       self.playerView.alpha = 0
+      self.danmakuOverlay.setPlaybackActive(false, at: self.engine.currentTime)
       self.page(at: self.currentIndex)?.hideLoading()
+    }
+    engine.onPlaying = { [weak self] playing in
+      guard let self = self, self.active, !self.handoffTaken else { return }
+      self.danmakuOverlay.setPlaybackActive(playing, at: self.engine.currentTime)
+    }
+    engine.onTime = { [weak self] seconds, duration in
+      guard let self = self, self.active, !self.handoffTaken,
+            seconds.isFinite else { return }
+      self.danmakuOverlay.setTime(seconds)
+      let now = CACurrentMediaTime()
+      if now - self.lastProgressSave >= 5, let item = self.currentItem {
+        self.lastProgressSave = now
+        WatchProgressStore.shared.update(
+          bvid: item.bvid, seconds: seconds, duration: duration)
+      }
     }
   }
 
   private func page(at index: Int) -> ImmersivePageView? {
     return pages.indices.contains(index) ? pages[index] : nil
+  }
+
+  private var currentItem: VideoItem? {
+    return items.indices.contains(currentIndex) ? items[currentIndex] : nil
+  }
+
+  private func resumeSeconds(for item: VideoItem) -> Double {
+    let saved = max(
+      WatchProgressStore.shared.position(for: item.bvid),
+      Double(max(0, item.progress)))
+    guard saved >= 3 else { return 0 }
+    if item.durationSec > 0, saved >= Double(item.durationSec) - 3 {
+      return 0
+    }
+    return saved
+  }
+
+  private func saveCurrentProgress() {
+    guard !handoffTaken, active, let item = currentItem,
+          !item.bvid.isEmpty else { return }
+    let seconds = engine.currentTime
+    guard seconds.isFinite, seconds >= 3 else { return }
+    WatchProgressStore.shared.update(
+      bvid: item.bvid, seconds: seconds, duration: engine.duration)
+  }
+
+  private func loadFeedDanmaku(cid: Int64, item: VideoItem, token: Int) {
+    if cid > 0 {
+      danmakuOverlay.load(cid: cid)
+      return
+    }
+    guard !item.bvid.isEmpty else { return }
+    BiliAPI.shared.videoInfo(item.bvid) { [weak self] result in
+      guard let self = self, self.token == token, !self.handoffTaken,
+            self.currentItem?.bvid == item.bvid else { return }
+      guard case .success(let info) = result else { return }
+      let direct = o11a1Int64(info["cid"])
+      let pages = info["pages"] as? [[String: Any]] ?? []
+      let pageCid = pages.first.map { o11a1Int64($0["cid"]) } ?? 0
+      let resolved = direct > 0 ? direct : pageCid
+      if resolved > 0 {
+        self.danmakuOverlay.load(cid: resolved)
+      }
+    }
   }
 
   private func indexForOffset() -> Int {
@@ -254,11 +337,15 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       return
     }
     let previous = currentIndex
+    saveCurrentProgress()
     currentIndex = index
     token += 1
     let requestToken = token
     engine.pause()
     playerView.removeFromSuperview()
+    danmakuOverlay.removeFromSuperview()
+    danmakuOverlay.setPlaybackActive(false, at: 0)
+    danmakuOverlay.load(cid: 0)
     prefetch(after: index, count: 3)
 
     let item = items[index]
@@ -277,10 +364,20 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       self.playerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       self.playerView.alpha = 0
       page.mediaHost.addSubview(self.playerView)
+      self.danmakuOverlay.removeFromSuperview()
+      self.danmakuOverlay.frame = page.mediaHost.bounds
+      self.danmakuOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      self.danmakuOverlay.setPlaybackActive(false, at: 0)
+      page.mediaHost.addSubview(self.danmakuOverlay)
+      page.mediaHost.bringSubviewToFront(self.danmakuOverlay)
+      self.loadFeedDanmaku(
+        cid: source.cid > 0 ? source.cid : item.cid,
+        item: item, token: requestToken)
       self.engine.load(
         url: source.url, backup: source.backup, backups: source.backups,
         headers: BiliAPI.shared.mediaHeaders,
-        autoplay: true, muted: false, loop: true, startAt: 0)
+        autoplay: true, muted: false, loop: true,
+        startAt: self.resumeSeconds(for: item))
     }
     if previous != index {
       onToolbarHidden?(scroll.contentOffset.y > 0)
