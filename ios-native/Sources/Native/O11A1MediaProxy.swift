@@ -89,7 +89,13 @@ final class O11A1MediaProxy {
       didStart = true
     }
     do {
-      let listener = try NWListener(using: .tcp, on: .any)
+      let parameters = NWParameters.tcp
+      // Bind to loopback only: no local-network permission prompt and the
+      // proxy is not reachable from the LAN.
+      parameters.requiredLocalEndpoint = .hostPort(
+        host: NWEndpoint.Host("127.0.0.1"),
+        port: .any)
+      let listener = try NWListener(using: parameters)
       listener.stateUpdateHandler = { [weak self] state in
         guard let self = self else { return }
         switch state {
