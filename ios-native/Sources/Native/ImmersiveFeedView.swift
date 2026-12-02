@@ -481,7 +481,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     page.setPaused(false)
     page.showLoading()
     page.prepareActions()
-    BiliAPI.shared.playLow(item) { [weak self] result in
+    BiliAPI.shared.playQuality(item, qn: ThemeManager.shared.quality) { [weak self] result in
       guard let self = self, requestToken == self.token,
             self.active, !self.suspended else { return }
       guard case .success(let source) = result, !source.url.isEmpty else {
@@ -522,7 +522,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       if !item.pic.isEmpty {
         ImageLoader.shared.prefetch(item.pic, maxPixelSize: pixel)
       }
-      BiliAPI.shared.prefetchPlayQuality(item, qn: 16)
+      BiliAPI.shared.prefetchPlayQuality(item, qn: ThemeManager.shared.quality)
     }
   }
 

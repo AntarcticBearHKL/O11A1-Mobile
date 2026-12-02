@@ -978,10 +978,9 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             main.post(() -> {
                 if (destroyed || token != loadToken) return;
                 if (value == null || !value.optBoolean("ok", false)) {
-                    if (!liveRoom && qualityQn > 64) {
-                        loadQuality(64);
-                    } else if (!liveRoom && qualityQn > 32) {
-                        loadQuality(32);
+                    int next = nextQualityBelow(qualityQn);
+                    if (!liveRoom && next > 0) {
+                        loadQuality(next);
                     } else {
                         connecting = false;
                         showError(liveRoom ? "无法获取直播地址\n轻点重试"
@@ -1043,6 +1042,14 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         });
     }
 
+    private static int nextQualityBelow(int qn) {
+        int[] ladder = {120, 116, 112, 80, 74, 64, 32, 16};
+        for (int value : ladder) {
+            if (value < qn) return value;
+        }
+        return 0;
+    }
+
     private static String qualityLabel(int qn) {
         if (qn >= 120) return "4K";
         if (qn >= 116) return "1080P60";
@@ -1060,12 +1067,14 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         LinkedHashSet<Integer> unique = new LinkedHashSet<>(availableQualities);
         List<Integer> values = new ArrayList<>();
         for (Integer qn : unique) {
-            if (qn != null && qn > 0 && qn <= 80) values.add(qn);
+            if (qn != null && qn > 0) values.add(qn);
         }
-        int selected = qualityQn > 80 ? 80 : qualityQn;
+        int selected = qualityQn;
         if (selected > 0 && !values.contains(selected)) values.add(selected);
         if (values.isEmpty()) {
-            Collections.addAll(values, 80, 64, 32, 16);
+            for (int qn : BiliApi.qualityLadder(NativeTheme.quality(getContext()))) {
+                values.add(qn);
+            }
         }
         Collections.sort(values, Collections.reverseOrder());
         for (int qn : values) {

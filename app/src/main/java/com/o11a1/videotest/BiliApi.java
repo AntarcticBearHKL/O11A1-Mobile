@@ -189,7 +189,7 @@ final class BiliApi {
     }
 
     JSONObject play(String bvid, long cid) {
-        return playWithQns(bvid, cid, new int[]{64, 32, 16}, false);
+        return playWithQns(bvid, cid, qualityLadder(120), false);
     }
 
     JSONObject playLow(String bvid, long cid) {
@@ -197,13 +197,13 @@ final class BiliApi {
     }
 
     JSONObject playQuality(String bvid, long cid, int qn) {
-        if (qn <= 0) qn = 32;
+        if (qn <= 0) qn = 80;
         if (qn == 16) return playWithQns(bvid, cid, new int[]{16}, false);
         return playWithQns(bvid, cid, qualityLadder(qn), false);
     }
 
     static int[] qualityLadder(int qn) {
-        int target = qn <= 0 ? 64 : qn;
+        int target = qn <= 0 ? 80 : qn;
         int[] all = {120, 116, 112, 80, 74, 64, 32, 16};
         int[] temp = new int[all.length];
         int count = 0;
@@ -315,10 +315,12 @@ final class BiliApi {
             }
             if (cid <= 0) throw new IllegalStateException("cid not found");
             JSONObject data = null;
+            int bestQuality = 0;
+            boolean matched = false;
             for (int qn : qns) {
                 for (String platform : new String[]{"html5", ""}) {
                     String url = "https://api.bilibili.com/x/player/playurl?bvid=" + bvid + "&cid=" + cid
-                        + "&qn=" + qn + "&fnval=1&fourk=0"
+                        + "&qn=" + qn + "&fnval=1&fourk=1"
                         + (platform.isEmpty() ? "" : "&platform=" + platform);
                     String raw = cookies.request(url, null, null);
                     JSONObject json = new JSONObject(raw);
@@ -329,11 +331,16 @@ final class BiliApi {
                     JSONObject candidate = json.optJSONObject("data");
                     if (candidate != null && candidate.optJSONArray("durl") != null
                         && candidate.getJSONArray("durl").length() > 0) {
-                        data = candidate;
+                        int actual = candidate.optInt("quality", qn);
+                        if (actual > bestQuality) {
+                            data = candidate;
+                            bestQuality = actual;
+                        }
+                        if (actual >= qn) matched = true;
                         break;
                     }
                 }
-                if (data != null) break;
+                if (matched) break;
             }
             if (data == null) throw new IllegalStateException("playurl unavailable");
             JSONArray durl = data.getJSONArray("durl");

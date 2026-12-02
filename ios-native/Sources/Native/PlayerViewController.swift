@@ -98,7 +98,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var danmakuHoldWork: DispatchWorkItem?
   private var panProgress: CGFloat = 0
   private var closing = false
-  private var currentQuality = 80
+  private var currentQuality = ThemeManager.shared.quality
   private var availableQualities: [Int] = []
   private var userPaused = false
   private var lastAppliedPlaying = false
@@ -926,11 +926,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   private func normalizedQualityOptions() -> [Int] {
-    var values = availableQualities.filter { $0 > 0 && $0 <= 80 }
+    var values = availableQualities.filter { $0 > 0 }
     if !values.contains(currentQuality), currentQuality > 0 {
-      values.append(currentQuality > 80 ? 80 : currentQuality)
+      values.append(currentQuality)
     }
-    if values.isEmpty { values = [80, 64, 32, 16] }
+    if values.isEmpty {
+      values = PlaybackSettings.qualityCandidates(
+        upTo: ThemeManager.shared.quality)
+    }
     return Array(Set(values)).sorted(by: >)
   }
 
@@ -942,7 +945,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     title.textColor = UIColor.white.withAlphaComponent(0.82)
     qualityToolbarStack.addArrangedSubview(title)
 
-    let selected = currentQuality > 80 ? 80 : currentQuality
+    let selected = currentQuality
     for qn in normalizedQualityOptions() {
       let button = UIButton(type: .system)
       button.setTitle(o11a1QualityLabel(qn), for: .normal)
@@ -975,7 +978,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   private var isFullscreenStage: Bool {
-    return !isMiniWindow && !isSystemPip && (isLandscapePlayer || !portraitStageIsTop)
+    // The player page is full screen in both portrait stages; the quality
+    // toolbar must be reachable wherever the video is actually playing.
+    return !isMiniWindow && !isSystemPip
   }
 
   private func toggleQualityToolbar() {
@@ -2452,10 +2457,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           "player",
           "source FAIL qn=\(qn) upgrade=\(upgrade) \(O11A1Trace.since(requestStarted)) \(error.localizedDescription)")
         if upgrade {
-          if qn > 64 {
-            self.loadQuality(64, upgrade: true)
-          } else if qn > 32 {
-            self.loadQuality(32, upgrade: true)
+          if let next = PlaybackSettings.nextQualityBelow(qn) {
+            self.loadQuality(next, upgrade: true)
           }
           return
         }
@@ -2465,14 +2468,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           || message.contains("无法获取播放地址")
         if !self.resolutionRetryUsed && transient {
           // The resolver already walked its quality and platform ladder. Wait
-          // briefly and retry once; this recovers from short risk-control or
-          // network hiccups without asking the viewer to tap again.
+          // briefly and retry once from the same ceiling instead of dropping
+          // straight to 360P.
           self.resolutionRetryUsed = true
           self.loadingView.hide()
           self.loadingView.show("正在重试…")
           DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             guard let self = self, !self.closing, token == self.loadToken else { return }
-            self.loadQuality(16)
+            self.loadQuality(qn)
           }
         } else {
           self.loadingView.showError(message + "\n轻点重试")
@@ -2491,7 +2494,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     loadingView.hide()
     resolutionRetryUsed = false
     mediaRefreshCount = 0
-    loadQuality(item.roomId > 0 ? currentQuality : min(currentQuality, 64))
+    loadQuality(item.roomId > 0 ? currentQuality : ThemeManager.shared.quality)
   }
 
   /// Called when every media URL handed to AVPlayer failed. Bust the cached
@@ -2636,9 +2639,15 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
   @objc private func cycleQuality() {
     if item.roomId > 0 { return }
-    if currentQuality > 64 { loadQuality(64) }
-    else if currentQuality > 32 { loadQuality(32) }
-    else { loadQuality(80) }
+    let ladder = PlaybackSettings.qualityCandidates(
+      upTo: ThemeManager.shared.quality)
+    guard !ladder.isEmpty else { return }
+    if let index = ladder.firstIndex(of: currentQuality),
+       index + 1 < ladder.count {
+      loadQuality(ladder[index + 1])
+    } else if let best = ladder.first {
+      loadQuality(best)
+    }
   }
 
   private func startLiveChat() {
@@ -3126,7 +3135,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     initialSeekPending = false
     loadDanmaku(cid: page.cid)
     contentController?.setCurrentPage(page)
-    loadQuality(currentQuality)
+    loadQuality(ThemeManager.shared.quality)
   }
 
   private func openRelatedPanel() {

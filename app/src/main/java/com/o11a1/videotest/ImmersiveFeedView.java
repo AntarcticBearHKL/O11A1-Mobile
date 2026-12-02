@@ -268,7 +268,7 @@ final class ImmersiveFeedView extends FrameLayout {
         page.prepareActions();
         prefetch(index + 1, 3);
 
-        String key = key(item);
+        String key = prefetchKey(item);
         JSONObject cached = prefetched.remove(key);
         if (cached != null) {
             play(page, item, cached);
@@ -276,7 +276,8 @@ final class ImmersiveFeedView extends FrameLayout {
         }
         pool.execute(() -> {
             JSONObject value = item.bvid.isEmpty() ? null
-                : api.playLow(item.bvid, item.cid);
+                : api.playQuality(item.bvid, item.cid,
+                    NativeTheme.quality(getContext()));
             main.post(() -> {
                 if (requestToken != token) return;
                 if (value == null || !value.optBoolean("ok", false)
@@ -547,10 +548,11 @@ final class ImmersiveFeedView extends FrameLayout {
             if (!item.pic.isEmpty()) {
                 Glide.with(this).load(item.pic).preload();
             }
-            String key = key(item);
+            String key = prefetchKey(item);
             if (item.bvid.isEmpty() || prefetched.containsKey(key)) continue;
+            final int preferredQn = NativeTheme.quality(getContext());
             pool.execute(() -> {
-                JSONObject value = api.playLow(item.bvid, item.cid);
+                JSONObject value = api.playQuality(item.bvid, item.cid, preferredQn);
                 if (value != null && value.optBoolean("ok", false)
                     && !value.optString("url", "").isEmpty()) {
                     prefetched.put(key, value);
@@ -561,6 +563,10 @@ final class ImmersiveFeedView extends FrameLayout {
 
     private static String key(VideoItem item) {
         return item.bvid + ":" + item.cid;
+    }
+
+    private String prefetchKey(VideoItem item) {
+        return key(item) + ":" + NativeTheme.quality(getContext());
     }
 
     private final class Adapter extends RecyclerView.Adapter<Adapter.Holder> {

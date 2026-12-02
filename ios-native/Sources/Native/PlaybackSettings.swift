@@ -29,6 +29,20 @@ enum PlaybackLoopMode: String, CaseIterable {
 }
 
 enum PlaybackSettings {
+  /// Ordered from the best picture down. A setting is a ceiling: playback
+  /// always starts at the highest entry at or below it and only steps down
+  /// when the server cannot return that track.
+  static let qualityLadder = [120, 116, 112, 80, 74, 64, 32, 16]
+
+  static func qualityCandidates(upTo ceiling: Int) -> [Int] {
+    let cap = ceiling <= 0 ? 80 : ceiling
+    return qualityLadder.filter { $0 <= cap }
+  }
+
+  static func nextQualityBelow(_ qn: Int) -> Int? {
+    qualityLadder.first { $0 < qn }
+  }
+
   static let qualityOptions = [
     "最高", "4K", "1080P60", "1080P+", "1080P", "720P60", "720P", "480P", "360P",
   ]

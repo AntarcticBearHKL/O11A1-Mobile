@@ -486,13 +486,15 @@ final class O11A1BiliClient {
   private func playLadder(_ requested: [Int]) -> [Int] {
     var ladder: [Int] = []
     func push(_ value: Int) {
-      let qn = value <= 0 ? 0 : min(value, 80)
-      guard qn > 0, !ladder.contains(qn) else { return }
-      ladder.append(qn)
+      guard value > 0, !ladder.contains(value) else { return }
+      ladder.append(value)
     }
+    let ceiling = requested.filter { $0 > 0 }.max() ?? 80
     for value in requested { push(value) }
-    for value in [80, 64, 32, 16] { push(value) }
-    return Array(ladder.prefix(4))
+    for value in PlaybackSettings.qualityLadder where value <= ceiling {
+      push(value)
+    }
+    return Array(ladder.prefix(8))
   }
 
   /// Ordered resolution plan. The signed HTML5 passes come first because that
@@ -502,18 +504,22 @@ final class O11A1BiliClient {
   /// and finally drops to the unsigned endpoint used by older builds.
   private func playAttempts(_ requested: [Int]) -> [PlayAttempt] {
     let ladder = playLadder(requested)
+    let ceiling = ladder.first ?? 80
     var attempts: [PlayAttempt] = []
     for qn in ladder {
       attempts.append(PlayAttempt(qn: qn, signed: true, platform: "html5", tryLook: false))
     }
-    for qn in [64, 16] {
+    for qn in [64, 16] where qn <= ceiling {
       attempts.append(PlayAttempt(qn: qn, signed: true, platform: "html5", tryLook: true))
     }
-    for qn in [80, 64, 32] {
+    for qn in [80, 64, 32] where qn <= ceiling {
       attempts.append(PlayAttempt(qn: qn, signed: true, platform: "", tryLook: false))
     }
-    for qn in [64, 32, 16] {
+    for qn in ladder {
       attempts.append(PlayAttempt(qn: qn, signed: false, platform: "html5", tryLook: false))
+    }
+    for qn in ladder {
+      attempts.append(PlayAttempt(qn: qn, signed: false, platform: "", tryLook: false))
     }
     return attempts
   }
@@ -525,7 +531,7 @@ final class O11A1BiliClient {
       "qn": "\(attempt.qn)",
       "fnval": "1",
       "fnver": "0",
-      "fourk": "0",
+      "fourk": "1",
       "otype": "json"
     ]
     if !attempt.platform.isEmpty {
@@ -596,9 +602,11 @@ final class O11A1BiliClient {
       var lastMessage = ""
       var sawDashOnly = false
       var signedBlocked = false
+      var bestOutput: [String: Any]?
+      var bestQuality = 0
       let plan = playAttempts(qns)
       var index = 0
-      var budget = 12
+      var budget = 16
       while index < plan.count, budget > 0 {
         let attempt = plan[index]
         index += 1
@@ -620,10 +628,26 @@ final class O11A1BiliClient {
           let durl = data["durl"] as? [[String: Any]] ?? []
           if !durl.isEmpty,
              let output = makePlayOutput(data: data, durl: durl, cid: cidValue) {
+            let actual = o11a1Int(data["quality"])
+            if actual > bestQuality {
+              bestOutput = output
+              bestQuality = actual
+            }
+            if actual >= attempt.qn {
+              if actual >= bestQuality {
+                O11A1Trace.mark(
+                  "bili",
+                  "play OK qn=\(attempt.qn) platform=\(attempt.platform.isEmpty ? "default" : attempt.platform) signed=\(attempt.signed) quality=\(actual) \(O11A1Trace.since(attemptStarted))")
+                return PlayResolution(output: output, code: 0, message: "", dashOnly: false)
+              }
+              // A higher track was already seen from a higher request; do not
+              // replace it with this lower match.
+              break
+            }
             O11A1Trace.mark(
               "bili",
-              "play OK qn=\(attempt.qn) platform=\(attempt.platform.isEmpty ? "default" : attempt.platform) signed=\(attempt.signed) quality=\(o11a1Int(data["quality"])) \(O11A1Trace.since(attemptStarted))")
-            return PlayResolution(output: output, code: 0, message: "", dashOnly: false)
+              "play downgraded qn=\(attempt.qn) actual=\(actual); keep trying")
+            continue
           }
           if data["dash"] is [String: Any] { sawDashOnly = true }
           lastCode = 0
@@ -649,6 +673,12 @@ final class O11A1BiliClient {
           signedBlocked = true
           invalidateWbiKey()
         }
+      }
+      if let bestOutput {
+        O11A1Trace.mark(
+          "bili", "play best progressive quality=\(bestQuality) after ladder")
+        return PlayResolution(
+          output: bestOutput, code: 0, message: "", dashOnly: false)
       }
       return PlayResolution(
         output: nil, code: lastCode, message: lastMessage, dashOnly: sawDashOnly)
@@ -769,11 +799,11 @@ final class O11A1BiliClient {
   }
 
   func playQuality(bvid: String, cid: Int64, qn: Int) -> Data {
-    /* Progressive durl tops out at 1080P; 1080P+/4K are DASH-only. Requesting
-       120 from the durl endpoint makes Bilibili return only 720P, so cap the
-       progressive fallback at 1080P instead. */
-    let target = qn <= 0 ? 80 : min(qn, 80)
-    let qns = [target, 80, 74, 64, 32, 16]
+    /* The selected quality is a ceiling. Try it first, then every lower
+       track, so an account/video that cannot serve 4K still lands on the
+       best progressive stream it does have instead of falling to 360P. */
+    let target = qn <= 0 ? 80 : qn
+    let qns = PlaybackSettings.qualityCandidates(upTo: target)
     return play(bvid: bvid, cid: cid, qns: qns)
   }
 
@@ -783,7 +813,9 @@ final class O11A1BiliClient {
     var resolvedCid = cid
     if resolvedCid <= 0 { resolvedCid = firstCid(bvid) }
     guard resolvedCid > 0 else { return o11a1Error("cid not found") }
-    let qns = qn <= 0 ? [80, 64, 32, 16] : [qn, 80, 64, 32, 16]
+    let qns = qn <= 0
+      ? PlaybackSettings.qualityCandidates(upTo: 80)
+      : PlaybackSettings.qualityCandidates(upTo: qn)
     var selected: [String: Any]?
     var seen = Set<Int>()
     for candidate in qns {
@@ -1647,18 +1679,24 @@ final class O11A1BiliClient {
   }
 
   func playPgc(epId: Int64, bvid: String, cid: Int64, qn: Int) -> Data {
-    let target = qn <= 0 ? 80 : min(qn, 80)
+    let target = qn <= 0 ? 80 : qn
     ensureBuvid()
     var plan: [(qn: Int, extra: [String: String])] = []
-    for value in [target, 64, 32, 16] {
-      plan.append((value, ["fnval": "1", "fnver": "0", "fourk": "0"]))
+    for value in PlaybackSettings.qualityCandidates(upTo: target) {
+      plan.append((value, ["fnval": "1", "fnver": "0", "fourk": "1"]))
     }
-    plan.append((64, ["fnval": "1", "platform": "html5", "high_quality": "1"]))
-    plan.append((16, ["fnval": "1", "try_look": "1"]))
-    plan.append((16, ["fnval": "1", "platform": "html5", "try_look": "1"]))
+    if target >= 64 {
+      plan.append((64, ["fnval": "1", "platform": "html5", "high_quality": "1"]))
+    }
+    if target >= 16 {
+      plan.append((16, ["fnval": "1", "try_look": "1"]))
+      plan.append((16, ["fnval": "1", "platform": "html5", "try_look": "1"]))
+    }
     var lastCode = 0
     var lastMessage = ""
     var sawDashOnly = false
+    var bestOutput: [String: Any]?
+    var bestQuality = 0
     for attempt in plan {
       var query = ["ep_id": "\(epId)", "qn": "\(attempt.qn)"]
       query.merge(attempt.extra) { _, new in new }
@@ -1674,7 +1712,16 @@ final class O11A1BiliClient {
          let durl = result["durl"] as? [[String: Any]], !durl.isEmpty,
          var output = makePlayOutput(data: result, durl: durl, cid: cid) {
         output["pgc"] = true
-        return o11a1Data(output)
+        let actual = o11a1Int(result["quality"])
+        if actual > bestQuality {
+          bestOutput = output
+          bestQuality = actual
+        }
+        if actual >= attempt.qn {
+          if actual >= bestQuality { return o11a1Data(output) }
+          break
+        }
+        continue
       }
       if let result = result, result["dash"] is [String: Any] { sawDashOnly = true }
       lastCode = code
@@ -1683,6 +1730,7 @@ final class O11A1BiliClient {
         break
       }
     }
+    if let bestOutput { return o11a1Data(bestOutput) }
     if lastCode == -10403 {
       return o11a1Error("该番剧在当前地区不可播放")
     }
