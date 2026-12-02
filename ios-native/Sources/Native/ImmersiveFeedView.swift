@@ -561,7 +561,6 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
     let source = preloaded.source
     lastSource = source
-    if source.cid > 0 { item.cid = source.cid }
     attachBackdrop(to: page, visible: false)
     playerView.frame = page.mediaHost.bounds
     playerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
