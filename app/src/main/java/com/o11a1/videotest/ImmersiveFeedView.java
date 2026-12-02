@@ -51,6 +51,8 @@ final class ImmersiveFeedView extends FrameLayout {
         void onToolbarHidden(boolean hidden);
     }
 
+    private static final int MEDIA_PRELOAD_AHEAD = 2;
+
     /** The playing page handed to the full player so the animation is seamless. */
     static final class Handoff {
         VideoEngine engine;
@@ -63,6 +65,16 @@ final class ImmersiveFeedView extends FrameLayout {
         long durationMs = 0;
     }
 
+    private static final class Preload {
+        final VideoEngine engine;
+        final JSONObject source;
+
+        Preload(VideoEngine engine, JSONObject source) {
+            this.engine = engine;
+            this.source = source;
+        }
+    }
+
     private final BiliApi api;
     private final CookieStore cookies;
     private final Listener listener;
@@ -71,6 +83,7 @@ final class ImmersiveFeedView extends FrameLayout {
     private final Adapter adapter;
     private final List<VideoItem> items = new ArrayList<>();
     private final Map<String, JSONObject> prefetched = new ConcurrentHashMap<>();
+    private final Map<String, Preload> preloads = new java.util.LinkedHashMap<>();
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private VideoEngine engine;
@@ -133,6 +146,7 @@ final class ImmersiveFeedView extends FrameLayout {
         if (reset) {
             token += 1;
             if (engine != null) engine.pause();
+            releasePreloads();
             removePlayer();
             currentIndex = -1;
             adapter.notifyDataSetChanged();
@@ -187,6 +201,7 @@ final class ImmersiveFeedView extends FrameLayout {
         currentIndex = -1;
         token += 1;
         if (engine != null) engine.pause();
+        releasePreloads();
         removePlayer();
         if (list != null) list.scrollToPosition(0);
     }
@@ -200,6 +215,7 @@ final class ImmersiveFeedView extends FrameLayout {
         token += 1;
         main.removeCallbacksAndMessages(null);
         pool.shutdownNow();
+        releasePreloads();
         if (engine != null) {
             engine.release();
             engine = null;
@@ -407,7 +423,21 @@ final class ImmersiveFeedView extends FrameLayout {
         }
         currentCid = value.optLong("cid", item.cid);
         if (currentCid > 0) item.cid = currentCid;
-        ensureEngine();
+        Preload preloaded = takePreload(item);
+        if (preloaded != null) {
+            if (engine != null && engine != preloaded.engine) {
+                engine.setListener(null);
+                engine.pause();
+                engine.release();
+            }
+            engine = preloaded.engine;
+            playerView = engine.view();
+            engine.setFitMode();
+            engine.setMuted(false);
+            bindEngine(engine);
+        } else {
+            ensureEngine();
+        }
         if (playerView.getParent() instanceof ViewGroup) {
             ((ViewGroup) playerView.getParent()).removeView(playerView);
         }
@@ -423,8 +453,24 @@ final class ImmersiveFeedView extends FrameLayout {
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         danmaku.bringToFront();
         loadFeedDanmaku(item, currentCid);
-        engine.load(url, backup, audio, audioBackup, true, false, true,
-            resumeStartMs(item));
+        if (preloaded != null) {
+            engine.play();
+            // A preloaded player may have rendered its first frame before
+            // the listener was attached. Reveal it even without a new
+            // onFirstFrame callback.
+            final VideoEngine adopted = engine;
+            main.postDelayed(() -> {
+                if (engine == adopted && playerView != null
+                    && playerView.getAlpha() < 1f) {
+                    playerView.setAlpha(1f);
+                    playerView.setVisibility(View.VISIBLE);
+                    page.hideLoading();
+                }
+            }, 160L);
+        } else {
+            engine.load(url, backup, audio, audioBackup, true, false, true,
+                resumeStartMs(item));
+        }
     }
 
     private void ensureEngine() {
@@ -551,16 +597,83 @@ final class ImmersiveFeedView extends FrameLayout {
                 Glide.with(this).load(item.pic).preload();
             }
             String key = prefetchKey(item);
-            if (item.bvid.isEmpty() || prefetched.containsKey(key)) continue;
+            if (item.bvid.isEmpty()) continue;
+            final boolean media = i - start < MEDIA_PRELOAD_AHEAD;
+            JSONObject cached = prefetched.get(key);
+            if (cached != null) {
+                if (media) main.post(() -> preloadMedia(item, cached));
+                continue;
+            }
             final int preferredQn = NativeTheme.quality(getContext());
             pool.execute(() -> {
                 JSONObject value = api.playQuality(item.bvid, item.cid, preferredQn);
                 if (value != null && value.optBoolean("ok", false)
                     && !value.optString("url", "").isEmpty()) {
                     prefetched.put(key, value);
+                    if (media) main.post(() -> preloadMedia(item, value));
                 }
             });
         }
+    }
+
+    /** Prepare the next couple of pages so a swipe starts from a warm player. */
+    private void preloadMedia(VideoItem item, JSONObject value) {
+        if (!active || suspended || item.bvid.isEmpty()) return;
+        int index = items.indexOf(item);
+        if (index <= currentIndex || index > currentIndex + MEDIA_PRELOAD_AHEAD) return;
+        String key = prefetchKey(item);
+        if (preloads.containsKey(key)) return;
+        String url = value.optString("url", "");
+        if (url.isEmpty()) return;
+        VideoEngine preload = new VideoEngine(getContext(), cookies, true);
+        preload.setFitMode();
+        preload.load(
+            url,
+            value.optString("backup", ""),
+            value.optString("audio", ""),
+            value.optString("audioBackup", ""),
+            false,
+            true,
+            true,
+            resumeStartMs(item));
+        preloads.put(key, new Preload(preload, value));
+        trimPreloads();
+    }
+
+    private void trimPreloads() {
+        if (preloads.size() <= MEDIA_PRELOAD_AHEAD) return;
+        java.util.Set<String> keep = new java.util.HashSet<>();
+        for (int i = currentIndex + 1;
+             i <= currentIndex + MEDIA_PRELOAD_AHEAD && i < items.size(); i += 1) {
+            keep.add(prefetchKey(items.get(i)));
+        }
+        java.util.Iterator<Map.Entry<String, Preload>> iterator =
+            preloads.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<String, Preload> entry = iterator.next();
+            if (!keep.contains(entry.getKey())) {
+                entry.getValue().engine.release();
+                iterator.remove();
+            }
+        }
+    }
+
+    private void releasePreloads() {
+        for (Preload preload : preloads.values()) {
+            preload.engine.release();
+        }
+        preloads.clear();
+    }
+
+    private Preload takePreload(VideoItem item) {
+        if (item == null) return null;
+        Preload preload = preloads.remove(prefetchKey(item));
+        if (preload == null) return null;
+        if (preload.engine.player().getPlayerError() != null) {
+            preload.engine.release();
+            return null;
+        }
+        return preload;
     }
 
     private static String key(VideoItem item) {
@@ -877,7 +990,10 @@ final class ImmersiveFeedView extends FrameLayout {
             int height = getHeight();
             if (height <= 0) return;
             int lift = Math.round(height * 0.06f);
-            int avatarCenterY = height / 2 - lift;
+            // Slightly wider gaps: only the avatar moves up, while the
+            // favorite button stays anchored above the title.
+            int spacingBoost = Math.round(height * 0.03f);
+            int avatarCenterY = height / 2 - lift - spacingBoost;
             int titleTop = title.getTop();
             int titleHeight = title.getHeight();
             if (titleHeight <= 0) {

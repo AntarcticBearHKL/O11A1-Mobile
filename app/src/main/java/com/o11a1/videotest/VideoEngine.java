@@ -264,6 +264,10 @@ final class VideoEngine {
         player.setPlaybackParameters(new PlaybackParameters(Math.max(0.1f, Math.min(4f, speed)), 1f));
     }
 
+    void setMuted(boolean muted) {
+        player.setVolume(muted ? 0f : 1f);
+    }
+
     void stop() {
         player.setPlayWhenReady(false);
         player.stop();

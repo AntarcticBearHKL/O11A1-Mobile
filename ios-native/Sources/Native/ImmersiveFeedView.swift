@@ -28,6 +28,12 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
   private let backdropDim = UIView()
   private var lastSource: PlaySource?
+  private struct PreloadedVideo {
+    let engine: VideoEngine
+    let source: PlaySource
+  }
+  private var preloadedVideos: [String: PreloadedVideo] = [:]
+  private let mediaPreloadAhead = 2
   private var handoffTaken = false
   private var lastProgressSave: CFTimeInterval = 0
   private var token = 0
@@ -105,6 +111,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
     if reset {
       token += 1
+      releasePreloads()
       if !handoffTaken {
         engine.pause()
         playerView.removeFromSuperview()
@@ -183,6 +190,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     active = false
     currentIndex = -1
     token += 1
+    releasePreloads()
     if !handoffTaken {
       engine.pause()
       playerView.removeFromSuperview()
@@ -197,6 +205,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   func destroy() {
     saveCurrentProgress()
     token += 1
+    releasePreloads()
     if !handoffTaken {
       engine.stop()
       playerView.removeFromSuperview()
@@ -486,6 +495,10 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     page.setPaused(false)
     page.showLoading()
     page.prepareActions()
+    if let preloaded = takePreload(item) {
+      adoptPreloaded(preloaded, page: page, item: item)
+      return
+    }
     BiliAPI.shared.playQuality(item, qn: ThemeManager.shared.quality) { [weak self] result in
       guard let self = self, requestToken == self.token,
             self.active, !self.suspended else { return }
@@ -519,18 +532,152 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     }
   }
 
+  private func adoptPreloaded(
+    _ preloaded: PreloadedVideo,
+    page: ImmersivePageView,
+    item: VideoItem
+  ) {
+    let old = engine
+    old.onReady = nil
+    old.onError = nil
+    old.onTime = nil
+    old.onPlaying = nil
+    old.onEnd = nil
+    old.onLoadStatus = nil
+    old.onPipStart = nil
+    old.onPipClose = nil
+    old.onPipRestore = nil
+    old.pause()
+    playerView.removeFromSuperview()
+    detachBackdrop()
+
+    engine = preloaded.engine
+    engine.playerLayer.videoGravity = .resizeAspect
+    engine.setMuted(false)
+    playerView = PlayerLayerView(playerLayer: engine.playerLayer)
+    playerView.isUserInteractionEnabled = false
+    playerView.alpha = 0
+    configureEngine()
+
+    let source = preloaded.source
+    lastSource = source
+    if source.cid > 0 { item.cid = source.cid }
+    attachBackdrop(to: page, visible: false)
+    playerView.frame = page.mediaHost.bounds
+    playerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    page.mediaHost.addSubview(playerView)
+    danmakuOverlay.removeFromSuperview()
+    danmakuOverlay.frame = page.mediaHost.bounds
+    danmakuOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    danmakuOverlay.setPlaybackActive(false, at: 0)
+    page.mediaHost.addSubview(danmakuOverlay)
+    page.mediaHost.bringSubviewToFront(danmakuOverlay)
+    loadFeedDanmaku(
+      cid: source.cid > 0 ? source.cid : item.cid,
+      item: item, token: token)
+
+    if engine.player.currentItem?.status == .readyToPlay {
+      playerView.alpha = 1
+      backdropHost.alpha = 1
+      page.hideLoading()
+    }
+    engine.play()
+    danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
+    old.stop()
+  }
+
   private func prefetch(after index: Int, count: Int) {
     guard !items.isEmpty else { return }
     let start = index + 1
     guard start < items.count else { return }
     let end = min(items.count, start + count)
     let pixel = max(900, UIScreen.main.bounds.width * UIScreen.main.scale * 1.25)
-    for item in items[start..<end] {
+    for (offset, item) in items[start..<end].enumerated() {
       if !item.pic.isEmpty {
         ImageLoader.shared.prefetch(item.pic, maxPixelSize: pixel)
       }
-      BiliAPI.shared.prefetchPlayQuality(item, qn: ThemeManager.shared.quality)
+      let key = feedKey(item)
+      if offset < mediaPreloadAhead, preloadedVideos[key] == nil {
+        BiliAPI.shared.playQuality(item, qn: ThemeManager.shared.quality) {
+          [weak self] result in
+          guard let self = self, self.active, !self.suspended,
+                !self.handoffTaken,
+                case .success(let source) = result,
+                !source.url.isEmpty,
+                self.preloadedVideos[key] == nil else { return }
+          self.preloadVideo(item: item, source: source, key: key)
+        }
+      } else if offset >= mediaPreloadAhead {
+        BiliAPI.shared.prefetchPlayQuality(
+          item, qn: ThemeManager.shared.quality)
+      }
     }
+    trimPreloads()
+  }
+
+  private func feedKey(_ item: VideoItem) -> String {
+    return "\(item.bvid):\(item.cid):\(ThemeManager.shared.quality)"
+  }
+
+  private func preloadVideo(item: VideoItem, source: PlaySource, key: String) {
+    guard active, !suspended, !handoffTaken,
+          preloadedVideos[key] == nil,
+          let index = items.firstIndex(where: {
+            $0.bvid == item.bvid && $0.cid == item.cid
+          }),
+          index > currentIndex,
+          index <= currentIndex + mediaPreloadAhead else { return }
+    let preload = VideoEngine(name: "immersive-preload")
+    preload.playerLayer.videoGravity = .resizeAspect
+    preload.load(
+      url: source.url,
+      backup: source.backup,
+      backups: source.backups,
+      audio: source.audio,
+      audioBackup: source.audioBackup,
+      audioBackups: source.audioBackups,
+      headers: BiliAPI.shared.mediaHeaders,
+      autoplay: false,
+      muted: true,
+      loop: true,
+      startAt: resumeSeconds(for: item))
+    preloadedVideos[key] = PreloadedVideo(engine: preload, source: source)
+    trimPreloads()
+  }
+
+  private func trimPreloads() {
+    guard preloadedVideos.count > mediaPreloadAhead else { return }
+    var keep = Set<String>()
+    if currentIndex >= 0 {
+      for i in (currentIndex + 1)...(currentIndex + mediaPreloadAhead)
+      where items.indices.contains(i) {
+        keep.insert(feedKey(items[i]))
+      }
+    }
+    let stale = preloadedVideos.keys.filter { !keep.contains($0) }
+    for key in stale {
+      preloadedVideos.removeValue(forKey: key)?.engine.stop()
+    }
+  }
+
+  private func releasePreloads() {
+    for value in preloadedVideos.values {
+      value.engine.stop()
+    }
+    preloadedVideos.removeAll()
+  }
+
+  private func takePreload(_ item: VideoItem) -> PreloadedVideo? {
+    let key = feedKey(item)
+    guard let preload = preloadedVideos.removeValue(forKey: key) else {
+      return nil
+    }
+    guard let current = preload.engine.player.currentItem,
+          current.status != .failed else {
+      preload.engine.stop()
+      return nil
+    }
+    return preload
   }
 
   private func updateMoreIfNeeded() {
@@ -779,7 +926,11 @@ private final class ImmersivePageView: UIView {
     guard bounds.height > 1, rail.bounds.height > 1 else { return }
     let centerX = rail.bounds.midX
     let lift = bounds.height * 0.06
-    let avatarCenterY = bounds.height * 0.5 - lift
+    // Spread the rail a little more while keeping the favorite button
+    // anchored above the title. Moving only the avatar up increases all
+    // three gaps evenly instead of stretching the whole column.
+    let spacingBoost = bounds.height * 0.03
+    let avatarCenterY = bounds.height * 0.5 - lift - spacingBoost
 
     var sizes: [CGSize] = []
     for group in [likeGroup, coinGroup, favoriteGroup] {
