@@ -11,6 +11,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
   var item: VideoItem
   var onClose: (() -> Void)?
+  var onImmersiveReturn: ((VideoEngine, Int64) -> Void)?
   var onProfile: ((Int64) -> Void)?
   var onMinimize: (() -> Void)?
   var onExpand: (() -> Void)?
@@ -1120,6 +1121,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
   }
 
+  private var isImmersiveHandoff: Bool {
+    return previewHandoff?.fromImmersive == true
+  }
+
   private func sourceBackdropTransform(_ rect: CGRect) -> CGAffineTransform {
     let full = view.bounds
     let scaleX = max(0.05, rect.width / max(1, full.width))
@@ -1163,6 +1168,53 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         if !self.isLandscapePlayer {
           self.applyPortraitTransition(self.portraitTransition)
         }
+      }
+    }
+    openingTimer = timer
+    RunLoop.main.add(timer, forMode: .common)
+  }
+
+  /// Reverse the opening morph: expand the still-playing picture back over the
+  /// whole screen, then hand the same engine to the feed underneath.
+  private func animateImmersiveReturn() {
+    openingTimer?.invalidate()
+    openingTransition = true
+    openingFrom = videoContainer.frame
+    openingTo = view.bounds
+    openingStartedAt = CACurrentMediaTime()
+    view.transform = .identity
+    view.alpha = 1
+    videoContainer.isHidden = false
+    videoContainer.backgroundColor = .black
+    videoContainer.layer.cornerRadius = 0
+    danmakuLogPanel.isHidden = true
+    topBar.alpha = 0
+    bottomPanel.alpha = 0
+    playButton.alpha = 0
+    dim.alpha = 0
+    ensurePlayerContent().setReveal(1)
+    engine.play()
+    let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+      guard let self = self else {
+        timer.invalidate()
+        return
+      }
+      let raw = min(1, max(0, (CACurrentMediaTime() - self.openingStartedAt) / 0.4))
+      let eased = CGFloat(1 - pow(1 - raw, 3))
+      let rect = self.lerpRect(self.openingFrom, self.openingTo, eased)
+      self.videoContainer.frame = rect
+      self.layoutVideoSubviews()
+      self.ensurePlayerContent().setReveal(1 - eased)
+      self.applyBackdrop(
+        transform: self.sourceBackdropTransform(rect),
+        alpha: 1 - 0.55 * eased)
+      if raw >= 1 {
+        timer.invalidate()
+        self.openingTimer = nil
+        self.openingTransition = false
+        self.videoContainer.backgroundColor = .clear
+        self.onImmersiveReturn?(self.engine, self.item.cid)
+        self.onClose?()
       }
     }
     openingTimer = timer
@@ -2986,8 +3038,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     loadingView.hide()
     danmakuErrorView.hide()
     cancelDanmakuHold()
-    danmakuOverlay.load(cid: 0)
     saveWatchProgress()
+    if isImmersiveHandoff, !isMiniWindow, !isSystemPip,
+       !isLandscapePlayer {
+      engine.stopPip()
+      animateImmersiveReturn()
+      return
+    }
+    danmakuOverlay.load(cid: 0)
     engine.stop()
     engine.stopPip()
     if animated {

@@ -267,6 +267,7 @@ struct PreviewHandoff {
   var qualityLabel = ""
   var engine: VideoEngine?
   var cid: Int64 = 0
+  var fromImmersive = false
 }
 
 struct FavoriteFolder {

@@ -202,13 +202,64 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       quality: source.quality,
       qualityLabel: source.qualityLabel,
       engine: engine,
-      cid: source.cid)
+      cid: source.cid,
+      fromImmersive: true)
   }
 
   func cancelHandoff() {
     guard handoffTaken else { return }
     engine.pause()
     rebuildEngine()
+  }
+
+  /// Take the player's still-running engine back so closing the player can
+  /// expand the same picture into the feed instead of reloading the video.
+  func adoptPlayerHandback(engine: VideoEngine, bvid: String, cid: Int64) {
+    guard active, pages.indices.contains(currentIndex),
+          currentItem?.bvid == bvid else {
+      engine.stop()
+      return
+    }
+    handoffTaken = false
+    suspended = false
+    self.engine = engine
+    engine.playerLayer.videoGravity = .resizeAspect
+    engine.setLoop(true)
+    engine.onEnd = nil
+    engine.onLoadStatus = nil
+    engine.onPipStart = nil
+    engine.onPipClose = nil
+    engine.onPipRestore = nil
+    configureEngine()
+
+    playerView.removeFromSuperview()
+    playerView = PlayerLayerView(playerLayer: engine.playerLayer)
+    playerView.isUserInteractionEnabled = false
+    playerView.alpha = 1
+    let page = pages[currentIndex]
+    playerView.frame = page.mediaHost.bounds
+    playerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    page.mediaHost.addSubview(playerView)
+    page.mediaHost.bringSubviewToFront(playerView)
+
+    danmakuOverlay.removeFromSuperview()
+    danmakuOverlay.frame = page.mediaHost.bounds
+    danmakuOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    danmakuOverlay.setPlaybackActive(false, at: 0)
+    page.mediaHost.addSubview(danmakuOverlay)
+    page.mediaHost.bringSubviewToFront(danmakuOverlay)
+
+    if let item = currentItem {
+      let resolvedCid = cid > 0 ? cid : (lastSource?.cid ?? item.cid)
+      if resolvedCid > 0 {
+        items[currentIndex].cid = resolvedCid
+      }
+      loadFeedDanmaku(cid: resolvedCid, item: item, token: token)
+    }
+    danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
+    engine.play()
+    lastProgressSave = CACurrentMediaTime()
+    page.hideLoading()
   }
 
   private func rebuildEngine() {

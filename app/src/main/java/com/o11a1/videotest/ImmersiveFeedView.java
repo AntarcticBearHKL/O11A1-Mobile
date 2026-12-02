@@ -46,6 +46,7 @@ final class ImmersiveFeedView extends FrameLayout {
     /** The playing page handed to the full player so the animation is seamless. */
     static final class Handoff {
         VideoEngine engine;
+        String bvid = "";
         String qualityLabel = "";
         int quality = 16;
         long cid = 0;
@@ -272,6 +273,7 @@ final class ImmersiveFeedView extends FrameLayout {
         saveCurrentProgress();
         Handoff handoff = new Handoff();
         handoff.engine = engine;
+        handoff.bvid = items.get(currentIndex).bvid;
         handoff.qualityLabel = currentQualityLabel;
         handoff.quality = currentQuality;
         handoff.cid = currentCid > 0 ? currentCid
@@ -286,13 +288,67 @@ final class ImmersiveFeedView extends FrameLayout {
             if (danmaku.getParent() instanceof ViewGroup) {
                 ((ViewGroup) danmaku.getParent()).removeView(danmaku);
             }
-            danmaku.load(0);
         }
         engine.setListener(null);
         engine.adoptAsPlayer();
         engine = null;
         playerView = null;
         return handoff;
+    }
+
+    boolean isCurrentBvid(String bvid) {
+        VideoItem item = currentItem();
+        return item != null && item.bvid != null && item.bvid.equals(bvid);
+    }
+
+    void adoptPlayerHandback(Handoff handoff) {
+        if (handoff == null || handoff.engine == null) return;
+        if (!active || !isCurrentBvid(handoff.bvid)) {
+            handoff.engine.release();
+            return;
+        }
+        suspended = false;
+        engine = handoff.engine;
+        VideoItem item = items.get(currentIndex);
+        currentCid = handoff.cid > 0 ? handoff.cid : item.cid;
+        if (currentCid > 0) item.cid = currentCid;
+        currentQualityLabel = handoff.qualityLabel;
+        currentQuality = handoff.quality;
+        ensureDanmaku();
+        playerView = engine.view();
+        playerView.setClickable(false);
+        playerView.setFocusable(false);
+        engine.setFitMode();
+        engine.player().setRepeatMode(
+            androidx.media3.common.Player.REPEAT_MODE_ONE);
+        bindEngine(engine);
+
+        View child = layoutManager.findViewByPosition(currentIndex);
+        if (!(child instanceof ImmersivePageView)) {
+            engine.release();
+            return;
+        }
+        ImmersivePageView page = (ImmersivePageView) child;
+        if (playerView.getParent() instanceof ViewGroup) {
+            ((ViewGroup) playerView.getParent()).removeView(playerView);
+        }
+        page.mediaHost().addView(playerView, new LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        playerView.setAlpha(1f);
+        playerView.setVisibility(View.VISIBLE);
+
+        if (danmaku.getParent() instanceof ViewGroup) {
+            ((ViewGroup) danmaku.getParent()).removeView(danmaku);
+        }
+        page.mediaHost().addView(danmaku, new LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        danmaku.bringToFront();
+        loadFeedDanmaku(item, currentCid);
+        danmaku.setPlaying(true, engine.player().getCurrentPosition());
+
+        engine.play();
+        page.hideLoading();
+        lastProgressSaveAt = System.currentTimeMillis();
     }
 
     private void play(ImmersivePageView page, VideoItem item, JSONObject value) {
@@ -333,7 +389,11 @@ final class ImmersiveFeedView extends FrameLayout {
         playerView = engine.view();
         playerView.setClickable(false);
         playerView.setFocusable(false);
-        engine.setListener(new VideoEngine.Listener() {
+        bindEngine(engine);
+    }
+
+    private void bindEngine(VideoEngine value) {
+        value.setListener(new VideoEngine.Listener() {
             @Override public void onProgress(long positionMs, long durationMs, boolean playing) {
                 if (danmaku != null) danmaku.setPlaying(playing, positionMs);
                 if (playing && positionMs >= 3000) {

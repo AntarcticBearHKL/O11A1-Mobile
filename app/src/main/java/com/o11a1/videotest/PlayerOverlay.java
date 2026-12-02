@@ -61,6 +61,8 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private final View sourceView;
     private final boolean handedOff;
     private final String handoffQualityLabel;
+    private boolean returningToFeed = false;
+    private boolean handedBack = false;
     private boolean openingTransition = false;
     private boolean openingStarted = false;
     private final FrameLayout videoStage;
@@ -1827,8 +1829,72 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         closing = true;
         saveProgress();
         stopLiveChat();
+        if (handedOff) {
+            animateReturnToFeed();
+            return;
+        }
         engine.stop();
         onClose.run();
+    }
+
+    String immersiveBvid() {
+        return item.bvid;
+    }
+
+    ImmersiveFeedView.Handoff takeImmersiveHandback() {
+        if (!handedOff || !returningToFeed) return null;
+        ImmersiveFeedView.Handoff handoff = new ImmersiveFeedView.Handoff();
+        handoff.engine = engine;
+        handoff.bvid = item.bvid;
+        handoff.cid = item.cid;
+        handoff.positionMs = Math.max(0, engine.player().getCurrentPosition());
+        handoff.durationMs = Math.max(0, engine.player().getDuration());
+        handoff.quality = qualityQn;
+        handoff.qualityLabel = quality.getText() == null ? "" : quality.getText().toString();
+        handedBack = true;
+        return handoff;
+    }
+
+    private void animateReturnToFeed() {
+        if (destroyed || getHeight() <= 0) {
+            onClose.run();
+            return;
+        }
+        returningToFeed = true;
+        FrameLayout.LayoutParams params =
+            (FrameLayout.LayoutParams) videoStage.getLayoutParams();
+        final int startTop = params.topMargin;
+        final int startHeight = params.height;
+        final int finalTop = 0;
+        final int finalHeight = getHeight();
+        bringChildToFront(videoStage);
+        contentHost.setAlpha(1f);
+        topBar.setAlpha(0f);
+        bottomPanel.setAlpha(0f);
+        playButton.setAlpha(0f);
+        loadingPill.setAlpha(0f);
+        danmakuLogPanel.setVisibility(View.GONE);
+        dim.setAlpha(0f);
+        engine.play();
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(400L);
+        animator.setInterpolator(new DecelerateInterpolator(1.4f));
+        animator.addUpdateListener(animation -> {
+            float t = animation.getAnimatedFraction();
+            FrameLayout.LayoutParams value =
+                (FrameLayout.LayoutParams) videoStage.getLayoutParams();
+            value.topMargin = Math.round(startTop + (finalTop - startTop) * t);
+            value.height = Math.round(startHeight + (finalHeight - startHeight) * t);
+            videoStage.setLayoutParams(value);
+            contentHost.setAlpha(1f - t);
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                contentHost.setAlpha(0f);
+                onClose.run();
+            }
+        });
+        animator.start();
     }
 
     private void saveProgress() {
@@ -1854,7 +1920,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             danmakuDialog = null;
         }
         danmaku.destroy();
-        engine.release();
+        if (!handedBack) engine.release();
         pool.shutdownNow();
         main.removeCallbacksAndMessages(null);
     }

@@ -539,6 +539,14 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     controller.onClose = { [weak self] in
       self?.closePlayer()
     }
+    controller.onImmersiveReturn = { [weak self, weak controller] engine, cid in
+      guard let self = self, let controller = controller else {
+        engine.stop()
+        return
+      }
+      self.feed?.adoptImmersiveHandback(
+        engine: engine, bvid: controller.item.bvid, cid: cid)
+    }
     controller.onProfile = { [weak self] mid in
       self?.openProfile(mid, pausePlayer: true)
     }

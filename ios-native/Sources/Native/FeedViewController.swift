@@ -1546,6 +1546,14 @@ final class FeedViewController: UIViewController,
     BiliAPI.shared.prefetchPlayQuality(item, qn: ThemeManager.shared.quality)
   }
 
+  func adoptImmersiveHandback(engine: VideoEngine, bvid: String, cid: Int64) {
+    guard HomeFeedLayout.isImmersive else {
+      engine.stop()
+      return
+    }
+    immersiveView.adoptPlayerHandback(engine: engine, bvid: bvid, cid: cid)
+  }
+
   func suspendPreviewForProfile() {
     profilePausedPreview = true
     suspendPreview()

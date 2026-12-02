@@ -446,7 +446,7 @@ public final class MainActivity extends Activity
             profileDialog.dismiss();
         }
         if (overlay != null) {
-            closeOverlay();
+            closeOverlay(false);
         }
         if (feed != null) feed.onPauseFeed();
         tabBar.setHidden(true, true);
@@ -454,7 +454,7 @@ public final class MainActivity extends Activity
         PlayerOverlay view = new PlayerOverlay(this, api, cookies, item, source,
             handoff, () -> closeOverlay(), this::openProfile);
         view.setOnOpenVideo(value -> {
-            closeOverlay();
+            closeOverlay(false);
             openPlayer(value, null);
         });
         overlay = view;
@@ -464,9 +464,21 @@ public final class MainActivity extends Activity
     }
 
     private void closeOverlay() {
+        closeOverlay(true);
+    }
+
+    private void closeOverlay(boolean allowHandback) {
         if (overlay == null) return;
         PlayerOverlay view = overlay;
         overlay = null;
+        ImmersiveFeedView.Handoff handback = null;
+        if (allowHandback && feed != null
+            && feed.canAdoptImmersiveHandback(view.immersiveBvid())) {
+            handback = view.takeImmersiveHandback();
+        }
+        if (handback != null && feed != null) {
+            feed.adoptImmersiveHandback(handback);
+        }
         root.removeView(view);
         view.destroy();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);

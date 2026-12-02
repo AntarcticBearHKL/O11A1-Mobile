@@ -835,6 +835,19 @@ final class FeedView extends FrameLayout {
         if (immersive != null) immersive.setItems(new ArrayList<>(items));
     }
 
+    boolean isImmersiveMode() {
+        return immersiveMode;
+    }
+
+    boolean canAdoptImmersiveHandback(String bvid) {
+        return immersiveMode && immersive != null && immersive.isCurrentBvid(bvid);
+    }
+
+    void adoptImmersiveHandback(ImmersiveFeedView.Handoff handoff) {
+        if (immersive != null) immersive.adoptPlayerHandback(handoff);
+        else if (handoff != null && handoff.engine != null) handoff.engine.release();
+    }
+
     private boolean isFeedMoving() {
         return frictionlessActive || frictionlessMonitoring || frictionlessPending
             || (list != null && list.getScrollState() != RecyclerView.SCROLL_STATE_IDLE);
