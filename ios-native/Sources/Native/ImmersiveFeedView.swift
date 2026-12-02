@@ -218,6 +218,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     danmakuOverlay.removeFromSuperview()
     playerView.removeFromSuperview()
     detachBackdrop()
+    if pages.indices.contains(currentIndex) {
+      pages[currentIndex].setPaused(false)
+    }
     return PreviewHandoff(
       url: source.url,
       backup: source.backup,
@@ -286,6 +289,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
     engine.play()
     lastProgressSave = CACurrentMediaTime()
+    page.setPaused(false)
     page.hideLoading()
     page.prepareActions()
   }
@@ -308,12 +312,15 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
   private func togglePlayback() {
     guard active, !handoffTaken, engine.player.currentItem != nil else { return }
+    let page = page(at: currentIndex)
     if engine.isPlaying {
       engine.pause()
       danmakuOverlay.setPlaybackActive(false, at: engine.currentTime)
+      page?.setPaused(true)
     } else {
       engine.play()
       danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
+      page?.setPaused(false)
     }
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
   }
@@ -471,6 +478,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
     let item = items[index]
     let page = pages[index]
+    page.setPaused(false)
     page.showLoading()
     page.prepareActions()
     BiliAPI.shared.playLow(item) { [weak self] result in
@@ -558,6 +566,7 @@ private final class ImmersivePageView: UIView {
   private let loading = UIActivityIndicatorView(style: .medium)
   private let title = UILabel()
   private let playLabel = UILabel()
+  private let pauseGlyph = FrostedGlyphView()
   private let rail = ImmersiveRailView()
   private let avatar = UIImageView()
   private let owner = UILabel()
@@ -641,10 +650,17 @@ private final class ImmersivePageView: UIView {
     rail.translatesAutoresizingMaskIntoConstraints = false
     addSubview(rail)
 
+    pauseGlyph.setSymbol("pause.fill", pointSize: 38)
+    pauseGlyph.isHidden = true
+    addSubview(pauseGlyph)
+    pauseGlyph.translatesAutoresizingMaskIntoConstraints = false
+
     avatar.contentMode = .scaleAspectFill
     avatar.clipsToBounds = true
-    avatar.layer.cornerRadius = 23
+    avatar.layer.cornerRadius = 24
     avatar.layer.cornerCurve = .continuous
+    avatar.layer.borderWidth = 1.5
+    avatar.layer.borderColor = UIColor.white.withAlphaComponent(0.9).cgColor
     avatar.backgroundColor = UIColor.white.withAlphaComponent(0.18)
     avatar.isUserInteractionEnabled = true
     avatar.addGestureRecognizer(
@@ -653,14 +669,16 @@ private final class ImmersivePageView: UIView {
 
     owner.font = UIFont.systemFont(ofSize: 11.5, weight: .semibold)
     owner.textColor = .white
-    owner.textAlignment = .center
+    owner.textAlignment = .left
     owner.numberOfLines = 1
     owner.lineBreakMode = .byTruncatingTail
     owner.layer.shadowColor = UIColor.black.cgColor
     owner.layer.shadowOpacity = 0.5
     owner.layer.shadowRadius = 3
     owner.layer.shadowOffset = CGSize(width: 0, height: 1)
-    rail.addSubview(owner)
+    addSubview(owner)
+    owner.translatesAutoresizingMaskIntoConstraints = false
+    owner.isHidden = true
 
     let like = makeStat(icon: likeIcon, label: likeLabel)
     let coin = makeStat(icon: coinIcon, label: coinLabel)
@@ -707,16 +725,26 @@ private final class ImmersivePageView: UIView {
 
       title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
       title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-      title.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -132),
+      title.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -146),
+
+      owner.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+      owner.trailingAnchor.constraint(
+        lessThanOrEqualTo: trailingAnchor, constant: -94),
+      owner.bottomAnchor.constraint(equalTo: title.topAnchor, constant: -4),
 
       playLabel.leadingAnchor.constraint(equalTo: title.leadingAnchor),
       playLabel.trailingAnchor.constraint(lessThanOrEqualTo: title.trailingAnchor),
-      playLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -108),
+      playLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -122),
 
       rail.widthAnchor.constraint(equalToConstant: 74),
       rail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
       rail.topAnchor.constraint(equalTo: topAnchor),
       rail.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+      pauseGlyph.centerXAnchor.constraint(equalTo: centerXAnchor),
+      pauseGlyph.centerYAnchor.constraint(equalTo: centerYAnchor),
+      pauseGlyph.widthAnchor.constraint(equalToConstant: 68),
+      pauseGlyph.heightAnchor.constraint(equalToConstant: 68),
     ])
 
     let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -755,20 +783,8 @@ private final class ImmersivePageView: UIView {
     let favoriteCenterY = title.frame.minY - 10 - sizes[2].height / 2
     let gap = max(0, (favoriteCenterY - avatarCenterY) / 3)
 
-    avatar.frame = CGRect(x: centerX - 23, y: avatarCenterY - 23,
-                          width: 46, height: 46)
-
-    let ownerHeight = ceil(owner.font.lineHeight)
-    let ownerBelowTop = avatar.frame.maxY + 6
-    let ownerAboveTop = avatar.frame.minY - 6 - ownerHeight
-    let likeTop = avatarCenterY + gap - sizes[0].height / 2
-    let ownerBelow = ownerBelowTop + ownerHeight + 4 <= likeTop
-    owner.isHidden = (owner.text ?? "").isEmpty
-    if !owner.isHidden {
-      owner.frame = CGRect(x: 0,
-                           y: ownerBelow ? ownerBelowTop : ownerAboveTop,
-                           width: rail.bounds.width, height: ownerHeight)
-    }
+    avatar.frame = CGRect(x: centerX - 24, y: avatarCenterY - 24,
+                          width: 48, height: 48)
 
     let centers = [avatarCenterY + gap, avatarCenterY + gap * 2, favoriteCenterY]
     for (index, group) in [likeGroup, coinGroup, favoriteGroup].enumerated() {
@@ -780,12 +796,17 @@ private final class ImmersivePageView: UIView {
     }
   }
 
+  func setPaused(_ paused: Bool) {
+    pauseGlyph.isHidden = !paused
+  }
+
   func configure(_ item: VideoItem) {
     let changed = currentBvid != item.bvid
     mid = item.mid
     title.text = item.title
     playLabel.text = "\(item.playText) 播放"
     owner.text = item.owner
+    owner.isHidden = item.owner.isEmpty
     if changed {
       currentBvid = item.bvid
       actionAid = item.aid
@@ -835,10 +856,10 @@ private final class ImmersivePageView: UIView {
     icon.layer.shadowOpacity = 0.45
     icon.layer.shadowRadius = 3
     icon.layer.shadowOffset = CGSize(width: 0, height: 1)
-    icon.widthAnchor.constraint(equalToConstant: 26).isActive = true
-    icon.heightAnchor.constraint(equalToConstant: 26).isActive = true
+    icon.widthAnchor.constraint(equalToConstant: 30).isActive = true
+    icon.heightAnchor.constraint(equalToConstant: 30).isActive = true
 
-    label.font = NativeTheme.numberFont(10.5)
+    label.font = NativeTheme.numberFont(11.5)
     label.textColor = .white
     label.textAlignment = .center
     label.layer.shadowColor = UIColor.black.cgColor
@@ -849,7 +870,7 @@ private final class ImmersivePageView: UIView {
     let group = UIStackView(arrangedSubviews: [icon, label])
     group.axis = .vertical
     group.alignment = .trailing
-    group.spacing = 2
+    group.spacing = 3
     return group
   }
 

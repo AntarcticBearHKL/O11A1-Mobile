@@ -239,6 +239,10 @@ final class ImmersiveFeedView extends FrameLayout {
             danmaku.setPlaying(
                 engine.isPlaying(), engine.player().getCurrentPosition());
         }
+        View child = layoutManager.findViewByPosition(currentIndex);
+        if (child instanceof ImmersivePageView) {
+            ((ImmersivePageView) child).setPaused(!engine.isPlaying());
+        }
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
     }
 
@@ -259,6 +263,7 @@ final class ImmersiveFeedView extends FrameLayout {
         if (!(child instanceof ImmersivePageView)) return;
         final ImmersivePageView page = (ImmersivePageView) child;
         final VideoItem item = items.get(index);
+        page.setPaused(false);
         page.showLoading();
         page.prepareActions();
         prefetch(index + 1, 3);
@@ -366,6 +371,7 @@ final class ImmersiveFeedView extends FrameLayout {
 
         engine.play();
         page.hideLoading();
+        page.setPaused(false);
         page.prepareActions();
         lastProgressSaveAt = System.currentTimeMillis();
     }
@@ -605,6 +611,7 @@ final class ImmersiveFeedView extends FrameLayout {
         private final ProgressBar loading;
         private final TextView title;
         private final TextView playCount;
+        private final FrameLayout avatarBox;
         private final ImageView avatar;
         private final TextView owner;
         private final LinearLayout rail;
@@ -614,6 +621,7 @@ final class ImmersiveFeedView extends FrameLayout {
         private final TextView likeValue;
         private final TextView coinValue;
         private final TextView favoriteValue;
+        private final ImageView pauseGlyph;
         private final GestureDetector pageGestureDetector;
         private Runnable onPageTap;
         private Runnable onPageDoubleTap;
@@ -721,7 +729,7 @@ final class ImmersiveFeedView extends FrameLayout {
             titleParams.gravity = Gravity.BOTTOM;
             titleParams.leftMargin = NativeTheme.dp(context, 16);
             titleParams.rightMargin = NativeTheme.dp(context, 16);
-            titleParams.bottomMargin = NativeTheme.dp(context, 132) + nav;
+            titleParams.bottomMargin = NativeTheme.dp(context, 146) + nav;
             addView(title, titleParams);
 
             playCount = new TextView(context);
@@ -733,8 +741,24 @@ final class ImmersiveFeedView extends FrameLayout {
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             metaParams.gravity = Gravity.BOTTOM;
             metaParams.leftMargin = NativeTheme.dp(context, 16);
-            metaParams.bottomMargin = NativeTheme.dp(context, 108) + nav;
+            metaParams.bottomMargin = NativeTheme.dp(context, 122) + nav;
             addView(playCount, metaParams);
+
+            owner = new TextView(context);
+            owner.setTextColor(Color.WHITE);
+            owner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            owner.setTypeface(NativeTheme.titleTypeface());
+            owner.setGravity(Gravity.START);
+            owner.setSingleLine(true);
+            owner.setEllipsize(TextUtils.TruncateAt.END);
+            owner.setShadowLayer(NativeTheme.dp(context, 4), 0, 1, 0xB3000000);
+            LayoutParams ownerPageParams = new LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            ownerPageParams.gravity = Gravity.BOTTOM;
+            ownerPageParams.leftMargin = NativeTheme.dp(context, 16);
+            ownerPageParams.rightMargin = NativeTheme.dp(context, 94);
+            ownerPageParams.bottomMargin = NativeTheme.dp(context, 146) + nav;
+            addView(owner, ownerPageParams);
 
             rail = new LinearLayout(context);
             rail.setOrientation(LinearLayout.VERTICAL);
@@ -745,25 +769,27 @@ final class ImmersiveFeedView extends FrameLayout {
             railParams.rightMargin = NativeTheme.dp(context, 10);
             addView(rail, railParams);
 
+            avatarBox = new FrameLayout(context);
+            rail.addView(avatarBox, new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 50), NativeTheme.dp(context, 50)));
+
             avatar = new ImageView(context);
             avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
             avatar.setClipToOutline(true);
             avatar.setBackground(NativeTheme.rounded(0x33FFFFFF, NativeTheme.dp(context, 23)));
-            rail.addView(avatar, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 46), NativeTheme.dp(context, 46)));
+            avatarBox.addView(avatar, new FrameLayout.LayoutParams(
+                NativeTheme.dp(context, 46), NativeTheme.dp(context, 46), Gravity.CENTER));
 
-            owner = new TextView(context);
-            owner.setTextColor(Color.WHITE);
-            owner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            owner.setTypeface(NativeTheme.titleTypeface());
-            owner.setGravity(Gravity.CENTER);
-            owner.setSingleLine(true);
-            owner.setEllipsize(TextUtils.TruncateAt.END);
-            owner.setShadowLayer(NativeTheme.dp(context, 4), 0, 1, 0xB3000000);
-            LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            ownerParams.topMargin = NativeTheme.dp(context, 12);
-            rail.addView(owner, ownerParams);
+            View avatarRing = new View(context);
+            GradientDrawable ringBg = new GradientDrawable();
+            ringBg.setShape(GradientDrawable.OVAL);
+            ringBg.setColor(Color.TRANSPARENT);
+            ringBg.setStroke(Math.max(1, Math.round(NativeTheme.dp(context, 1.5f))),
+                0xE6FFFFFF);
+            avatarRing.setBackground(ringBg);
+            avatarRing.setClickable(false);
+            avatarBox.addView(avatarRing, new FrameLayout.LayoutParams(
+                NativeTheme.dp(context, 50), NativeTheme.dp(context, 50)));
 
             likeIcon = actionIcon(R.drawable.ic_heart, 0xFFF99FB7);
             coinIcon = actionIcon(R.drawable.ic_coin, 0xFFFACD72);
@@ -783,6 +809,19 @@ final class ImmersiveFeedView extends FrameLayout {
             rail.addView(likeGroup, statParams());
             rail.addView(coinGroup, statParams());
             rail.addView(favGroup, statParams());
+
+            pauseGlyph = new ImageView(context);
+            pauseGlyph.setImageResource(R.drawable.ic_pause_filled);
+            pauseGlyph.setColorFilter(Color.WHITE);
+            pauseGlyph.setBackground(NativeTheme.rounded(0x4D000000,
+                NativeTheme.dp(context, 32)));
+            pauseGlyph.setPadding(NativeTheme.dp(context, 18), NativeTheme.dp(context, 18),
+                NativeTheme.dp(context, 18), NativeTheme.dp(context, 18));
+            pauseGlyph.setVisibility(GONE);
+            LayoutParams glyphParams = new LayoutParams(
+                NativeTheme.dp(context, 64), NativeTheme.dp(context, 64));
+            glyphParams.gravity = Gravity.CENTER;
+            addView(pauseGlyph, glyphParams);
         }
 
         private ImageView actionIcon(int resource, int tint) {
@@ -790,14 +829,14 @@ final class ImmersiveFeedView extends FrameLayout {
             icon.setImageResource(resource);
             icon.setColorFilter(tint);
             icon.setLayoutParams(new LinearLayout.LayoutParams(
-                NativeTheme.dp(getContext(), 24), NativeTheme.dp(getContext(), 24)));
+                NativeTheme.dp(getContext(), 30), NativeTheme.dp(getContext(), 30)));
             return icon;
         }
 
         private TextView actionValue() {
             TextView value = new TextView(getContext());
             value.setTextColor(Color.WHITE);
-            value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             value.setTypeface(NativeTheme.numberTypeface());
             value.setGravity(Gravity.CENTER);
             value.setShadowLayer(NativeTheme.dp(getContext(), 4), 0, 1, 0xB3000000);
@@ -810,7 +849,7 @@ final class ImmersiveFeedView extends FrameLayout {
             row.setGravity(Gravity.END);
             row.setClickable(true);
             row.addView(icon, new LinearLayout.LayoutParams(
-                NativeTheme.dp(getContext(), 24), NativeTheme.dp(getContext(), 24)));
+                NativeTheme.dp(getContext(), 30), NativeTheme.dp(getContext(), 30)));
             row.addView(value, new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
             return row;
@@ -836,7 +875,7 @@ final class ImmersiveFeedView extends FrameLayout {
                 titleHeight = Math.max(NativeTheme.dp(getContext(), 24),
                     title.getMeasuredHeight());
                 titleTop = height - navigationBar(getContext())
-                    - NativeTheme.dp(getContext(), 132) - titleHeight;
+                    - NativeTheme.dp(getContext(), 146) - titleHeight;
             }
 
             // The rail sits above the full-width title instead of covering its
@@ -845,27 +884,17 @@ final class ImmersiveFeedView extends FrameLayout {
             int favoriteCenterY = titleTop - NativeTheme.dp(getContext(), 10)
                 - favoriteGroup.getHeight() / 2;
             int gap = Math.max(0, (favoriteCenterY - avatarCenterY) / 3);
-            placeCenter(avatar, avatarCenterY);
+            placeCenter(avatarBox, avatarCenterY);
             placeCenter(likeGroup, avatarCenterY + gap);
             placeCenter(coinGroup, avatarCenterY + gap * 2);
             placeCenter(favoriteGroup, favoriteCenterY);
 
-            // The creator caption sits under the avatar when there is room,
-            // otherwise above it, so it never collides with the like row.
-            int avatarHalf = avatar.getHeight() / 2;
-            int ownerTop = avatarCenterY + avatarHalf
-                + NativeTheme.dp(getContext(), 6);
-            int ownerAboveTop = avatarCenterY - avatarHalf
-                - NativeTheme.dp(getContext(), 6) - owner.getHeight();
-            int likeTop = avatarCenterY + gap - likeGroup.getHeight() / 2;
-            boolean ownerBelow = ownerTop + owner.getHeight()
-                + NativeTheme.dp(getContext(), 4) <= likeTop;
-            if (owner.getText().length() > 0) {
-                owner.setVisibility(VISIBLE);
-                placeCenter(owner, (ownerBelow ? ownerTop : ownerAboveTop)
-                    + owner.getHeight() / 2);
-            } else {
-                owner.setVisibility(INVISIBLE);
+            // Username sits just above the title, bottom-left, like Douyin.
+            LayoutParams ownerParams = (LayoutParams) owner.getLayoutParams();
+            int ownerBottom = height - titleTop + NativeTheme.dp(getContext(), 4);
+            if (ownerParams.bottomMargin != ownerBottom) {
+                ownerParams.bottomMargin = ownerBottom;
+                owner.setLayoutParams(ownerParams);
             }
         }
 
@@ -900,6 +929,12 @@ final class ImmersiveFeedView extends FrameLayout {
             loading.setVisibility(GONE);
         }
 
+        void setPaused(boolean paused) {
+            if (pauseGlyph != null) {
+                pauseGlyph.setVisibility(paused ? VISIBLE : GONE);
+            }
+        }
+
         void bind(VideoItem item) {
             boolean changed = currentItem == null
                 || !currentItem.bvid.equals(item.bvid);
@@ -928,6 +963,8 @@ final class ImmersiveFeedView extends FrameLayout {
                 ? NativeTheme.count(item.play) : item.playText;
             playCount.setText(count + " 播放");
             owner.setText(item.owner);
+            owner.setVisibility(item.owner == null || item.owner.isEmpty()
+                ? INVISIBLE : VISIBLE);
             cover.setImageDrawable(null);
             backdrop.setImageDrawable(null);
             if (!item.pic.isEmpty()) {
