@@ -667,7 +667,7 @@ private final class ImmersivePageView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     guard bounds.height > 1 else { return }
-    let target = bounds.height * 0.75 - 23
+    let target = bounds.height * 0.25 - 23
     let bottom = max(8, safeAreaInsets.bottom + 8)
     let limit = bounds.height - bottom - rail.bounds.height
     let y = max(0, min(target, limit))

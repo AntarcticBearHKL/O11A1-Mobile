@@ -755,7 +755,7 @@ final class ImmersiveFeedView extends FrameLayout {
         private void positionRail() {
             int height = getHeight();
             if (height <= 0) return;
-            int target = Math.round(height * 0.75f)
+            int target = Math.round(height * 0.25f)
                 - NativeTheme.dp(getContext(), 23);
             int bottomLimit = height - navigationBar(getContext())
                 - NativeTheme.dp(getContext(), 8);
