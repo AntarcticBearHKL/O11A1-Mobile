@@ -8,7 +8,7 @@ final class HomeFeedLayout {
     static final int GRID = 1;
     static final int IMMERSIVE = 2;
 
-    static final int[] displayModes = {IMMERSIVE, GRID, LIST};
+    static final int[] displayModes = {IMMERSIVE, LIST, GRID};
     static final String[] labels = {"抖音", "YouTube", "Bilibili"};
 
     private static final String MODE_KEY = "home_feed_mode";

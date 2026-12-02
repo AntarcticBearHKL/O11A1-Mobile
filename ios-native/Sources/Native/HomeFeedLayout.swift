@@ -34,7 +34,7 @@ enum HomeFeedLayout {
     return mode == .immersive
   }
 
-  static let displayOrder: [Mode] = [.immersive, .grid, .list]
+  static let displayOrder: [Mode] = [.immersive, .list, .grid]
 
   static var displayTitles: [String] {
     return displayOrder.map { title(for: $0) }
@@ -43,8 +43,8 @@ enum HomeFeedLayout {
   static func title(for mode: Mode) -> String {
     switch mode {
     case .immersive: return "抖音"
-    case .grid: return "YouTube"
-    case .list: return "Bilibili"
+    case .grid: return "Bilibili"
+    case .list: return "YouTube"
     }
   }
 
