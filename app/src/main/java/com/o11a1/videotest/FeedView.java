@@ -35,6 +35,7 @@ final class FeedView extends FrameLayout {
         void onOpenPlayer(VideoItem item, View source, ImmersiveFeedView.Handoff handoff);
         void onOpenProfile(long mid);
         void onToolbarHidden(boolean hidden);
+        void onImmersiveChanged(boolean immersive);
         void onSearchVisibility(boolean visible);
         void onOpenSidebar();
         void onFeedReady();
@@ -939,6 +940,7 @@ final class FeedView extends FrameLayout {
         if (grid == nextGrid && immersiveMode == nextImmersive) return;
         grid = nextGrid;
         immersiveMode = nextImmersive;
+        if (host != null) host.onImmersiveChanged(nextImmersive);
 
         stopFrictionless(false);
         previewHidden(true);

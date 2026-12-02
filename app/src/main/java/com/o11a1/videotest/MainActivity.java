@@ -332,8 +332,15 @@ public final class MainActivity extends Activity
         setBottomBarHidden(hidden);
     }
 
+    @Override public void onImmersiveChanged(boolean immersive) {
+        // The recommended feed can switch layout without leaving the tab, so
+        // refresh the Douyin-only dark bar here as well as on tab changes.
+        updateTabBarStyle();
+    }
+
     /** Used by Dynamic/Settings/Module pages for the same scroll behaviour. */
     void setBottomBarHidden(boolean hidden) {
+        updateTabBarStyle();
         toolbarHidden = hidden;
         if (searchVisible) return;
         tabBar.setHidden(hidden, true);
@@ -889,6 +896,7 @@ public final class MainActivity extends Activity
 
     @Override protected void onResume() {
         super.onResume();
+        updateTabBarStyle();
         if (feed != null && !isInPictureInPictureMode()) feed.onResumeFeed();
     }
 

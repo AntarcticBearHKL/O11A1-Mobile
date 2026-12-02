@@ -150,7 +150,8 @@ final class GlassTabBarView extends FrameLayout {
 
     private void applyAppearance() {
         boolean dark = forcedDark || NativeTheme.isDark(getContext());
-        contentClip.setBackgroundColor(dark ? 0x94000000 : 0x99FFFFFF);
+        contentClip.setBackgroundColor(
+            forcedDark ? 0xE6141414 : (dark ? 0x94000000 : 0x99FFFFFF));
         if (getBackground() instanceof GradientDrawable) {
             ((GradientDrawable) getBackground()).setStroke(
                 Math.max(1, NativeTheme.dp(getContext(), 0.5f)),

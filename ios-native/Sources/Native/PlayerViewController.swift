@@ -893,7 +893,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     qualityToolbarScroll.addSubview(qualityToolbarStack)
 
     let toolbarFit = qualityToolbar.widthAnchor.constraint(
-      equalTo: qualityToolbarStack.widthAnchor, constant: 24)
+      equalTo: view.safeAreaLayoutGuide.widthAnchor, constant: -32)
     toolbarFit.priority = .defaultHigh
 
     NSLayoutConstraint.activate([
@@ -905,6 +905,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       qualityToolbar.trailingAnchor.constraint(
         lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
       qualityToolbar.heightAnchor.constraint(equalToConstant: 54),
+      qualityToolbar.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
       toolbarFit,
       qualityToolbarTint.leadingAnchor.constraint(
         equalTo: qualityToolbar.contentView.leadingAnchor),

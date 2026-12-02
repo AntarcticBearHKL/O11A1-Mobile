@@ -238,6 +238,9 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   func setForcedDark(_ value: Bool) {
     guard forcedDark != value else { return }
     forcedDark = value
+    // Force the whole bar and every subview onto the dark trait so no
+    // dynamic material, icon or separator can fall back to the light theme.
+    overrideUserInterfaceStyle = value ? .dark : .unspecified
     applyBarAppearance()
   }
 
@@ -250,9 +253,10 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
       style: dark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
     blur.contentView.backgroundColor =
       NativeTheme.glassWhite.resolvedColor(with: traits)
-    tint.backgroundColor = dark
-      ? UIColor(white: 0, alpha: 0.06)
-      : UIColor(white: 1, alpha: 0.55)
+    tint.backgroundColor = forcedDark
+      ? UIColor(white: 0, alpha: 0.5)
+      : (dark ? UIColor(white: 0, alpha: 0.06)
+              : UIColor(white: 1, alpha: 0.55))
     let hairline = NativeTheme.hairline.resolvedColor(with: traits)
     layer.borderColor = hairline.cgColor
     for line in separators {

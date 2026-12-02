@@ -182,6 +182,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     ThemeManager.shared.apply()
+    updateTabBarStyle()
     ClipboardShareWatcher.shared.onOpen = { [weak self] target in
       self?.openShared(target)
     }
@@ -604,6 +605,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
   }
 
   private func setTopChromeHidden(_ hidden: Bool, animated: Bool) {
+    // Keep the Douyin-only dark bar in sync with every chrome visibility
+    // update, including the first show after the home loading screen.
+    updateTabBarStyle()
     // Scroll-driven visibility must never override a full-screen player or the
     // home search overlay. A minimized player still leaves the home toolbar up.
     let hide = hidden || homeSearchOpen || playerCoversHome
