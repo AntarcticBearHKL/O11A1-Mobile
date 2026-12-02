@@ -245,6 +245,7 @@ struct PlaySource {
   var quality = 0
   var qualityLabel = ""
   var cid: Int64 = 0
+  var availableQn: [Int] = []
 }
 
 struct VideoPage: Equatable {
@@ -268,6 +269,7 @@ struct PreviewHandoff {
   var engine: VideoEngine?
   var cid: Int64 = 0
   var fromImmersive = false
+  var availableQn: [Int] = []
 }
 
 struct FavoriteFolder {

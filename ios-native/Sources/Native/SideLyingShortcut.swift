@@ -134,6 +134,13 @@ final class SideLyingShortcut: NSObject, UIGestureRecognizerDelegate {
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
   ) -> Bool {
+    // The player uses a deliberate two-finger upward pan for its quality
+    // toolbar. Let both recognizers observe it; the side-lying gate cancels
+    // itself once the fingers move past its hold slop.
+    if let pan = otherGestureRecognizer as? UIPanGestureRecognizer,
+       pan.minimumNumberOfTouches == 2 {
+      return true
+    }
     return false
   }
 }

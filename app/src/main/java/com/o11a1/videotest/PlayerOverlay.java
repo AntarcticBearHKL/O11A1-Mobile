@@ -30,6 +30,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -72,6 +74,11 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private final View dim;
     private final LinearLayout topBar;
     private final LinearLayout bottomPanel;
+    private final LinearLayout qualityToolbar;
+    private final LinearLayout qualityOptions;
+    private boolean qualityToolbarVisible = false;
+    private boolean twoFingerTracking = false;
+    private float twoFingerStartY = 0f;
     private final TextView titleView;
     private final TextView followButton;
     private final TextView ownerText;
@@ -122,6 +129,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private long dockLastChange = 0;
     private int contentScrollPosition = 0;
     private int qualityQn;
+    private final List<Integer> availableQualities = new ArrayList<>();
     private int loadToken = 0;
     private long initialStartMs = 0;
     private long durationMs = 0;
@@ -193,6 +201,13 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         live = item.roomId > 0;
         qualityQn = handedOff && handoff.quality > 0
             ? handoff.quality : NativeTheme.quality(context);
+        if (handedOff && handoff.availableQn != null) {
+            for (int qn : handoff.availableQn) {
+                if (qn > 0 && !availableQualities.contains(qn)) {
+                    availableQualities.add(qn);
+                }
+            }
+        }
         initialStartMs = initialStart(context, item);
 
         videoStage = new FrameLayout(context);
@@ -603,6 +618,47 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         bubbleParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         addView(seekBubble, bubbleParams);
 
+        qualityToolbar = new LinearLayout(context);
+        qualityToolbar.setOrientation(LinearLayout.HORIZONTAL);
+        qualityToolbar.setGravity(Gravity.CENTER_VERTICAL);
+        qualityToolbar.setPadding(NativeTheme.dp(context, 10), NativeTheme.dp(context, 6),
+            NativeTheme.dp(context, 8), NativeTheme.dp(context, 6));
+        GradientDrawable qualityBg = NativeTheme.rounded(0xE6141414,
+            NativeTheme.dp(context, 8));
+        qualityBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), 0x26FFFFFF);
+        qualityToolbar.setBackground(qualityBg);
+        qualityToolbar.setElevation(NativeTheme.dp(context, 10));
+        qualityToolbar.setVisibility(View.GONE);
+        TextView qualityTitle = new TextView(context);
+        qualityTitle.setText("清晰度");
+        qualityTitle.setTextColor(0xD1FFFFFF);
+        qualityTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        qualityTitle.setTypeface(NativeTheme.titleTypeface());
+        qualityToolbar.addView(qualityTitle, new LinearLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        qualityOptions = new LinearLayout(context);
+        qualityOptions.setOrientation(LinearLayout.HORIZONTAL);
+        qualityOptions.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        optionsParams.leftMargin = NativeTheme.dp(context, 8);
+        qualityToolbar.addView(qualityOptions, optionsParams);
+        TextView qualityClose = new TextView(context);
+        qualityClose.setText("×");
+        qualityClose.setTextColor(0xA6FFFFFF);
+        qualityClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        qualityClose.setGravity(Gravity.CENTER);
+        qualityClose.setPadding(NativeTheme.dp(context, 8), 0,
+            NativeTheme.dp(context, 4), 0);
+        qualityClose.setOnClickListener(v -> hideQualityToolbar());
+        qualityToolbar.addView(qualityClose, new LinearLayout.LayoutParams(
+            NativeTheme.dp(context, 28), NativeTheme.dp(context, 28)));
+        FrameLayout.LayoutParams qualityParams = new FrameLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        qualityParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        qualityParams.bottomMargin = NativeTheme.dp(context, 24) + navInset;
+        addView(qualityToolbar, qualityParams);
+
         danmakuLogPanel = new LinearLayout(context);
         danmakuLogPanel.setOrientation(LinearLayout.VERTICAL);
         danmakuLogPanel.setPadding(NativeTheme.dp(context, 12), NativeTheme.dp(context, 8),
@@ -934,6 +990,21 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 String backup = value.optString("backup", value.optString("backupRemote", ""));
                 String label = value.optString("qualityLabel", "");
                 if (!liveRoom && !label.isEmpty()) quality.setText(label);
+                if (!liveRoom) {
+                    int actualQn = value.optInt("quality", 0);
+                    if (actualQn > 0) qualityQn = actualQn;
+                }
+                JSONArray availableQn = value.optJSONArray("availableQn");
+                if (availableQn != null && availableQn.length() > 0) {
+                    availableQualities.clear();
+                    for (int i = 0; i < availableQn.length(); i += 1) {
+                        int valueQn = availableQn.optInt(i, 0);
+                        if (valueQn > 0 && !availableQualities.contains(valueQn)) {
+                            availableQualities.add(valueQn);
+                        }
+                    }
+                    refreshQualityToolbar();
+                }
                 if (!value.optString("title", "").isEmpty()) {
                     titleView.setText(value.optString("title"));
                     item.title = value.optString("title");
@@ -970,10 +1041,100 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     }
 
     private static String qualityLabel(int qn) {
+        if (qn >= 120) return "4K";
+        if (qn >= 116) return "1080P60";
+        if (qn >= 112) return "1080P+";
         if (qn >= 80) return "1080P";
+        if (qn >= 74) return "720P60";
         if (qn >= 64) return "720P";
         if (qn >= 32) return "480P";
         return "360P";
+    }
+
+    private void refreshQualityToolbar() {
+        if (qualityOptions == null) return;
+        qualityOptions.removeAllViews();
+        LinkedHashSet<Integer> unique = new LinkedHashSet<>(availableQualities);
+        List<Integer> values = new ArrayList<>();
+        for (Integer qn : unique) {
+            if (qn != null && qn > 0 && qn <= 80) values.add(qn);
+        }
+        int selected = qualityQn > 80 ? 80 : qualityQn;
+        if (selected > 0 && !values.contains(selected)) values.add(selected);
+        if (values.isEmpty()) {
+            Collections.addAll(values, 80, 64, 32, 16);
+        }
+        Collections.sort(values, Collections.reverseOrder());
+        for (int qn : values) {
+            TextView button = new TextView(getContext());
+            button.setText(qualityLabel(qn));
+            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            button.setTypeface(NativeTheme.titleTypeface());
+            button.setGravity(Gravity.CENTER);
+            button.setPadding(NativeTheme.dp(getContext(), 8), NativeTheme.dp(getContext(), 5),
+                NativeTheme.dp(getContext(), 8), NativeTheme.dp(getContext(), 5));
+            boolean active = qn == selected;
+            button.setTextColor(active ? Color.WHITE : 0xB3FFFFFF);
+            button.setBackground(NativeTheme.rounded(
+                active ? 0x38FFFFFF : 0x14FFFFFF, NativeTheme.dp(getContext(), 6)));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            params.leftMargin = NativeTheme.dp(getContext(), 4);
+            final int target = qn;
+            button.setOnClickListener(v -> {
+                hideQualityToolbar();
+                if (target != qualityQn) loadQuality(target);
+            });
+            qualityOptions.addView(button, params);
+        }
+    }
+
+    private void toggleQualityToolbar() {
+        if (qualityToolbarVisible) hideQualityToolbar();
+        else showQualityToolbar();
+    }
+
+    private void showQualityToolbar() {
+        if (live || closing || destroyed || qualityToolbar == null) return;
+        if (!isFullscreenStage()) return;
+        refreshQualityToolbar();
+        hideControls();
+        qualityToolbarVisible = true;
+        qualityToolbar.setVisibility(View.VISIBLE);
+        qualityToolbar.setAlpha(0f);
+        qualityToolbar.setTranslationY(NativeTheme.dp(getContext(), 10));
+        qualityToolbar.bringToFront();
+        qualityToolbar.animate().alpha(1f).translationY(0f)
+            .setDuration(220).start();
+    }
+
+    private void hideQualityToolbar() {
+        if (!qualityToolbarVisible || qualityToolbar == null) return;
+        qualityToolbarVisible = false;
+        qualityToolbar.animate().alpha(0f)
+            .translationY(NativeTheme.dp(getContext(), 8))
+            .setDuration(180)
+            .withEndAction(() -> {
+                if (!qualityToolbarVisible) qualityToolbar.setVisibility(View.GONE);
+            }).start();
+    }
+
+    private boolean isFullscreenStage() {
+        // The Android player page itself is full screen; the video stage may be
+        // the top half. The gesture is only meaningful while a quality choice
+        // exists, so allow it for every VOD page.
+        return !live && getWidth() > 0 && getHeight() > 0;
+    }
+
+    void showQualityToolbarGesture() {
+        showQualityToolbar();
+    }
+
+    private float averagePointerY(MotionEvent event) {
+        int count = Math.max(1, event.getPointerCount());
+        float total = 0f;
+        for (int i = 0; i < count; i += 1) total += event.getY(i);
+        return total / count;
     }
 
     private void cycleQuality() {
@@ -1290,6 +1451,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 dragging = false;
                 pulling = false;
                 edgeClosing = false;
+                twoFingerTracking = false;
                 animate().cancel();
                 setTranslationX(0);
                 setAlpha(1f);
@@ -1299,7 +1461,29 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 main.removeCallbacks(singleTapRunnable);
                 main.postDelayed(longPressRunnable, 350);
                 return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (event.getPointerCount() >= 2 && isFullscreenStage()) {
+                    main.removeCallbacks(longPressRunnable);
+                    longPressed = false;
+                    dragging = false;
+                    pulling = false;
+                    edgeClosing = false;
+                    twoFingerTracking = true;
+                    twoFingerStartY = averagePointerY(event);
+                }
+                return true;
+            case MotionEvent.ACTION_POINTER_UP:
+                if (event.getPointerCount() <= 2) twoFingerTracking = false;
+                return true;
             case MotionEvent.ACTION_MOVE:
+                if (twoFingerTracking) {
+                    if (twoFingerStartY - averagePointerY(event)
+                        > NativeTheme.dp(getContext(), 48)) {
+                        twoFingerTracking = false;
+                        toggleQualityToolbar();
+                    }
+                    return true;
+                }
                 float moveDx = event.getX() - touchStartX;
                 float moveDy = event.getY() - touchStartY;
                 float slop = NativeTheme.dp(getContext(), 12);
@@ -1354,6 +1538,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                twoFingerTracking = false;
                 main.removeCallbacks(longPressRunnable);
                 if (edgeClosing) {
                     float dx = event.getX() - touchStartX;

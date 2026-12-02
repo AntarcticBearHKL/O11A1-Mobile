@@ -458,6 +458,11 @@ public final class MainActivity extends Activity
             openPlayer(value, null);
         });
         overlay = view;
+        if (sideLyingGesture != null) {
+            sideLyingGesture.setOnTwoFingerSwipeUp(() -> {
+                if (overlay != null) overlay.showQualityToolbarGesture();
+            });
+        }
         root.addView(view, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         view.start();
@@ -471,6 +476,9 @@ public final class MainActivity extends Activity
         if (overlay == null) return;
         PlayerOverlay view = overlay;
         overlay = null;
+        if (sideLyingGesture != null) {
+            sideLyingGesture.setOnTwoFingerSwipeUp(null);
+        }
         ImmersiveFeedView.Handoff handback = null;
         if (allowHandback && feed != null
             && feed.canAdoptImmersiveHandback(view.immersiveBvid())) {

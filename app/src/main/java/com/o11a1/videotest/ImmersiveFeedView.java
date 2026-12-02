@@ -52,6 +52,7 @@ final class ImmersiveFeedView extends FrameLayout {
         String qualityLabel = "";
         int quality = 16;
         long cid = 0;
+        int[] availableQn = new int[0];
         long positionMs = 0;
         long durationMs = 0;
     }
@@ -72,6 +73,7 @@ final class ImmersiveFeedView extends FrameLayout {
     private long lastProgressSaveAt = 0;
     private String currentQualityLabel = "";
     private int currentQuality = 16;
+    private int[] currentAvailableQn = new int[0];
     private long currentCid = 0;
     private int currentIndex = -1;
     private int token = 0;
@@ -279,6 +281,7 @@ final class ImmersiveFeedView extends FrameLayout {
         handoff.bvid = items.get(currentIndex).bvid;
         handoff.qualityLabel = currentQualityLabel;
         handoff.quality = currentQuality;
+        handoff.availableQn = currentAvailableQn;
         handoff.cid = currentCid > 0 ? currentCid
             : items.get(currentIndex).cid;
         handoff.positionMs = Math.max(0, engine.player().getCurrentPosition());
@@ -364,6 +367,13 @@ final class ImmersiveFeedView extends FrameLayout {
         }
         currentQualityLabel = value.optString("qualityLabel", "");
         currentQuality = value.optInt("quality", currentQuality);
+        JSONArray qnRows = value.optJSONArray("availableQn");
+        if (qnRows != null && qnRows.length() > 0) {
+            currentAvailableQn = new int[qnRows.length()];
+            for (int i = 0; i < qnRows.length(); i += 1) {
+                currentAvailableQn[i] = qnRows.optInt(i, 0);
+            }
+        }
         currentCid = value.optLong("cid", item.cid);
         if (currentCid > 0) item.cid = currentCid;
         ensureEngine();

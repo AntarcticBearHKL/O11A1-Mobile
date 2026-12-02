@@ -259,6 +259,9 @@ final class BiliAPI {
       source.quality = o11a1Int(json["quality"])
       source.qualityLabel = o11a1String(json["qualityLabel"])
       source.cid = o11a1Int64(json["cid"])
+      source.availableQn = (json["availableQn"] as? [Any])?
+        .map { o11a1Int($0) }
+        .filter { $0 > 0 } ?? []
       if source.url.isEmpty {
         completion(.failure(NativeError.message("没有可播放地址")))
       } else {

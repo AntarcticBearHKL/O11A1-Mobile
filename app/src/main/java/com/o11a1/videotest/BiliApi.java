@@ -265,10 +265,26 @@ final class BiliApi {
             out.put("quality", quality);
             out.put("qualityLabel", qualityLabel(quality));
             out.put("available", availableQualities(data, quality));
+            out.put("availableQn", availableQualityCodes(data, quality));
             out.put("format", data.optString("format", "mp4"));
         } catch (Throwable error) {
             out = error(error);
         }
+        return out;
+    }
+
+    private static JSONArray availableQualityCodes(JSONObject data, int quality) {
+        java.util.LinkedHashSet<Integer> codes = new java.util.LinkedHashSet<>();
+        JSONArray accept = data == null ? null : data.optJSONArray("accept_quality");
+        if (accept != null) {
+            for (int i = 0; i < accept.length(); i += 1) {
+                int qn = accept.optInt(i, 0);
+                if (qn > 0) codes.add(qn);
+            }
+        }
+        if (codes.isEmpty() && quality > 0) codes.add(quality);
+        JSONArray out = new JSONArray();
+        for (int qn : codes) out.put(qn);
         return out;
     }
 
@@ -340,6 +356,7 @@ final class BiliApi {
             out.put("quality", quality);
             out.put("qualityLabel", qualityLabel(quality));
             out.put("available", availableQualities(data, quality));
+            out.put("availableQn", availableQualityCodes(data, quality));
             out.put("format", data.optString("format", "mp4"));
         } catch (Throwable error) {
             Log.w(TAG, "play failed", error);

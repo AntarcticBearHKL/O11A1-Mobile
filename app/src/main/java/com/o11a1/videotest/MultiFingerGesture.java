@@ -17,7 +17,9 @@ final class MultiFingerGesture {
     private static final long DOUBLE_TAP_WINDOW_MS = 520;
 
     private final int slop;
+    private final int swipeThreshold;
     private final Listener listener;
+    private Runnable onTwoFingerSwipeUp;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final float[] startX = new float[10];
     private final float[] startY = new float[10];
@@ -37,6 +39,8 @@ final class MultiFingerGesture {
     MultiFingerGesture(Context context, Listener listener) {
         this.listener = listener;
         slop = ViewConfiguration.get(context).getScaledTouchSlop() * 2;
+        swipeThreshold = Math.round(
+            48f * context.getResources().getDisplayMetrics().density);
         longPressRunnable = () -> {
             if (!active || triggered) return;
             triggered = true;
@@ -86,6 +90,18 @@ final class MultiFingerGesture {
                     cancelHold();
                 } else if (swallowing) {
                     int pointers = Math.min(event.getPointerCount(), 10);
+                    if (!triggered && !invalid && pointers == 2) {
+                        float up = ((startY[0] - event.getY(0))
+                            + (startY[1] - event.getY(1))) / 2f;
+                        float sideways = (Math.abs(event.getX(0) - startX[0])
+                            + Math.abs(event.getX(1) - startX[1])) / 2f;
+                        if (up > swipeThreshold && up > sideways * 1.2f) {
+                            triggered = true;
+                            cancelHold();
+                            lastTapAt = 0;
+                            if (onTwoFingerSwipeUp != null) onTwoFingerSwipeUp.run();
+                        }
+                    }
                     for (int i = 0; i < pointers; i += 1) {
                         if (Math.abs(event.getX(i) - startX[i]) > slop
                             || Math.abs(event.getY(i) - startY[i]) > slop) {
@@ -127,6 +143,10 @@ final class MultiFingerGesture {
                 break;
         }
         return false;
+    }
+
+    void setOnTwoFingerSwipeUp(Runnable value) {
+        onTwoFingerSwipeUp = value;
     }
 
     /** True while a two-finger gesture should suppress the single-tap action. */

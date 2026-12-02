@@ -723,10 +723,13 @@ final class O11A1BiliClient {
       output["backups"] = Array(ranked.dropFirst())
     }
     if let accept = data["accept_quality"] as? [Any] {
+      let codes = accept.map { o11a1Int($0) }.filter { $0 > 0 }
       let labels = accept.map { o11a1QualityLabel(o11a1Int($0)) }.filter { !$0.isEmpty && $0 != "0P" }
       if !labels.isEmpty { output["available"] = labels }
+      if !codes.isEmpty { output["availableQn"] = codes }
     }
     if output["available"] == nil { output["available"] = [o11a1QualityLabel(quality)] }
+    if output["availableQn"] == nil { output["availableQn"] = [quality] }
     return output
   }
 
@@ -2740,10 +2743,13 @@ final class O11A1BiliClient {
     ]
     if let accept = data["accept_quality"] { output["acceptQuality"] = accept }
     if let accept = data["accept_quality"] as? [Any] {
+      let codes = accept.map { o11a1Int($0) }.filter { $0 > 0 }
       let labels = accept.map { o11a1QualityLabel(o11a1Int($0)) }.filter { !$0.isEmpty }
       if !labels.isEmpty { output["available"] = labels }
+      if !codes.isEmpty { output["availableQn"] = codes }
     }
     if output["available"] == nil { output["available"] = [o11a1QualityLabel(quality)] }
+    if output["availableQn"] == nil { output["availableQn"] = [quality] }
     let durationMs = o11a1Int(data["timelength"])
     if durationMs > 0 {
       output["durationMs"] = durationMs

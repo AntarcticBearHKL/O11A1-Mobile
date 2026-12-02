@@ -908,7 +908,8 @@ final class FeedViewController: UIViewController,
       duration: previewEngine.duration,
       quality: source.quality,
       qualityLabel: source.qualityLabel,
-      engine: previewEngine
+      engine: previewEngine,
+      availableQn: source.availableQn
     )
   }
 

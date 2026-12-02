@@ -46,6 +46,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private let bottomPanel = UIView()
   private let bottomBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
   private let bottomTint = UIView()
+  private let qualityToolbar = UIVisualEffectView(effect: nil)
+  private let qualityToolbarTint = UIView()
+  private let qualityToolbarStack = UIStackView()
+  private var qualityToolbarVisible = false
+  private var qualitySwipe: UIPanGestureRecognizer?
   private let ownerLabel = UILabel()
   private let ownerButton = UIButton(type: .system)
   private let wheel = ProgressWheel()
@@ -94,6 +99,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var panProgress: CGFloat = 0
   private var closing = false
   private var currentQuality = 80
+  private var availableQualities: [Int] = []
   private var userPaused = false
   private var lastAppliedPlaying = false
   private var loadToken = 0
@@ -460,6 +466,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
     view.addSubview(danmakuOverlay)
     configureDanmakuLogPanel()
+    configureQualityToolbar()
 
     liveChat.isHidden = true
     videoContainer.addSubview(liveChat)
@@ -575,7 +582,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
     pan.delegate = self
+    pan.maximumNumberOfTouches = 1
     view.addGestureRecognizer(pan)
+
+    let qualitySwipe = UIPanGestureRecognizer(
+      target: self, action: #selector(handleQualitySwipe(_:)))
+    qualitySwipe.minimumNumberOfTouches = 2
+    qualitySwipe.maximumNumberOfTouches = 2
+    qualitySwipe.cancelsTouchesInView = false
+    qualitySwipe.delegate = self
+    view.addGestureRecognizer(qualitySwipe)
+    self.qualitySwipe = qualitySwipe
 
     let scrub = UIPanGestureRecognizer(target: self, action: #selector(handleScrubPan(_:)))
     scrub.delegate = self
@@ -766,6 +783,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       if !handoff.qualityLabel.isEmpty {
         qualityLabel.text = handoff.qualityLabel
       }
+      if !handoff.availableQn.isEmpty {
+        availableQualities = handoff.availableQn
+      }
       if handoff.cid > 0 {
         adoptPlaybackCid(handoff.cid)
       }
@@ -829,6 +849,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       if !handoff.qualityLabel.isEmpty {
         qualityLabel.text = handoff.qualityLabel
       }
+      if !handoff.availableQn.isEmpty {
+        availableQualities = handoff.availableQn
+      }
     } else {
       loadQuality(ThemeManager.shared.quality)
     }
@@ -837,6 +860,180 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     } else {
       appendDanmakuLog("直播模式，不加载视频弹幕")
       danmakuOverlay.isHidden = true
+    }
+  }
+
+  private func configureQualityToolbar() {
+    qualityToolbar.layer.cornerRadius = 8
+    qualityToolbar.layer.cornerCurve = .continuous
+    qualityToolbar.clipsToBounds = true
+    qualityToolbar.layer.borderWidth = 1
+    qualityToolbar.isHidden = true
+    qualityToolbar.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(qualityToolbar)
+
+    qualityToolbarTint.isUserInteractionEnabled = false
+    qualityToolbarTint.translatesAutoresizingMaskIntoConstraints = false
+    qualityToolbar.contentView.addSubview(qualityToolbarTint)
+
+    qualityToolbarStack.axis = .horizontal
+    qualityToolbarStack.alignment = .center
+    qualityToolbarStack.spacing = 8
+    qualityToolbarStack.translatesAutoresizingMaskIntoConstraints = false
+    qualityToolbar.contentView.addSubview(qualityToolbarStack)
+
+    NSLayoutConstraint.activate([
+      qualityToolbar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      qualityToolbar.bottomAnchor.constraint(
+        equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
+      qualityToolbar.leadingAnchor.constraint(
+        greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+      qualityToolbar.trailingAnchor.constraint(
+        lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+      qualityToolbar.heightAnchor.constraint(equalToConstant: 54),
+      qualityToolbar.widthAnchor.constraint(
+        equalTo: qualityToolbarStack.widthAnchor, constant: 24),
+      qualityToolbarTint.leadingAnchor.constraint(
+        equalTo: qualityToolbar.contentView.leadingAnchor),
+      qualityToolbarTint.trailingAnchor.constraint(
+        equalTo: qualityToolbar.contentView.trailingAnchor),
+      qualityToolbarTint.topAnchor.constraint(
+        equalTo: qualityToolbar.contentView.topAnchor),
+      qualityToolbarTint.bottomAnchor.constraint(
+        equalTo: qualityToolbar.contentView.bottomAnchor),
+      qualityToolbarStack.leadingAnchor.constraint(
+        equalTo: qualityToolbar.contentView.leadingAnchor, constant: 12),
+      qualityToolbarStack.trailingAnchor.constraint(
+        equalTo: qualityToolbar.contentView.trailingAnchor, constant: -12),
+      qualityToolbarStack.topAnchor.constraint(
+        equalTo: qualityToolbar.contentView.topAnchor, constant: 8),
+      qualityToolbarStack.bottomAnchor.constraint(
+        equalTo: qualityToolbar.contentView.bottomAnchor, constant: -8),
+    ])
+    applyQualityToolbarChrome()
+  }
+
+  private func applyQualityToolbarChrome() {
+    let light = traitCollection.userInterfaceStyle == .light
+    qualityToolbar.effect = UIBlurEffect(
+      style: light ? .systemUltraThinMaterialLight : .systemUltraThinMaterialDark)
+    qualityToolbarTint.backgroundColor = light
+      ? UIColor(white: 1, alpha: 0.55) : UIColor(white: 0, alpha: 0.38)
+    qualityToolbar.layer.borderColor = light
+      ? UIColor(white: 0, alpha: 0.08).cgColor
+      : UIColor(white: 1, alpha: 0.14).cgColor
+  }
+
+  private func normalizedQualityOptions() -> [Int] {
+    var values = availableQualities.filter { $0 > 0 && $0 <= 80 }
+    if !values.contains(currentQuality), currentQuality > 0 {
+      values.append(currentQuality > 80 ? 80 : currentQuality)
+    }
+    if values.isEmpty { values = [80, 64, 32, 16] }
+    return Array(Set(values)).sorted(by: >)
+  }
+
+  private func refreshQualityToolbar() {
+    qualityToolbarStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    let title = UILabel()
+    title.text = "清晰度"
+    title.font = UIFont.systemFont(ofSize: 11, weight: .semibold)
+    title.textColor = UIColor.white.withAlphaComponent(0.82)
+    qualityToolbarStack.addArrangedSubview(title)
+
+    let selected = currentQuality > 80 ? 80 : currentQuality
+    for qn in normalizedQualityOptions() {
+      let button = UIButton(type: .system)
+      button.setTitle(o11a1QualityLabel(qn), for: .normal)
+      button.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .semibold)
+      button.tag = qn
+      button.contentEdgeInsets = UIEdgeInsets(
+        top: 6, left: 9, bottom: 6, right: 9)
+      button.layer.cornerRadius = 6
+      button.layer.cornerCurve = .continuous
+      if qn == selected {
+        button.backgroundColor = UIColor.white.withAlphaComponent(0.22)
+        button.setTitleColor(.white, for: .normal)
+      } else {
+        button.backgroundColor = .clear
+        button.setTitleColor(UIColor.white.withAlphaComponent(0.72), for: .normal)
+      }
+      button.addTarget(self, action: #selector(qualityOptionTapped(_:)),
+                       for: .touchUpInside)
+      qualityToolbarStack.addArrangedSubview(button)
+    }
+
+    let close = UIButton(type: .system)
+    close.setTitle("×", for: .normal)
+    close.setTitleColor(UIColor.white.withAlphaComponent(0.62), for: .normal)
+    close.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .regular)
+    close.contentEdgeInsets = UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
+    close.addTarget(self, action: #selector(hideQualityToolbar),
+                    for: .touchUpInside)
+    qualityToolbarStack.addArrangedSubview(close)
+  }
+
+  private var isFullscreenStage: Bool {
+    return !isMiniWindow && !isSystemPip && (isLandscapePlayer || !portraitStageIsTop)
+  }
+
+  private func toggleQualityToolbar() {
+    if qualityToolbarVisible {
+      hideQualityToolbar()
+    } else {
+      showQualityToolbar()
+    }
+  }
+
+  private func showQualityToolbar() {
+    guard isFullscreenStage, !closing else { return }
+    hideControls()
+    refreshQualityToolbar()
+    qualityToolbar.isHidden = false
+    qualityToolbar.alpha = 0
+    qualityToolbar.transform = CGAffineTransform(translationX: 0, y: 10)
+    view.bringSubviewToFront(qualityToolbar)
+    qualityToolbarVisible = true
+    UIView.animate(withDuration: 0.22, delay: 0,
+                   options: [.curveEaseOut, .beginFromCurrentState]) {
+      self.qualityToolbar.alpha = 1
+      self.qualityToolbar.transform = .identity
+    }
+  }
+
+  @objc private func hideQualityToolbar() {
+    guard qualityToolbarVisible else { return }
+    qualityToolbarVisible = false
+    UIView.animate(withDuration: 0.18, delay: 0,
+                   options: [.curveEaseIn, .beginFromCurrentState]) {
+      self.qualityToolbar.alpha = 0
+      self.qualityToolbar.transform = CGAffineTransform(translationX: 0, y: 8)
+    } completion: { _ in
+      if !self.qualityToolbarVisible {
+        self.qualityToolbar.isHidden = true
+      }
+    }
+  }
+
+  @objc private func qualityOptionTapped(_ sender: UIButton) {
+    let qn = sender.tag
+    hideQualityToolbar()
+    if qn > 0, qn != currentQuality {
+      loadQuality(qn)
+    }
+  }
+
+  @objc private func handleQualitySwipe(_ gesture: UIPanGestureRecognizer) {
+    guard isFullscreenStage, !closing else { return }
+    let translation = gesture.translation(in: view)
+    switch gesture.state {
+    case .ended:
+      if translation.y < -56,
+         abs(translation.y) > abs(translation.x) * 1.2 {
+        toggleQualityToolbar()
+      }
+    default:
+      break
     }
   }
 
@@ -1086,6 +1283,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     bottomBlur.effect = UIBlurEffect(
       style: light ? .systemUltraThinMaterialLight : .systemUltraThinMaterialDark)
     seekBubble.apply(light: light)
+    applyQualityToolbarChrome()
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -2112,6 +2310,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       danmakuLogPanel.isHidden = false
       view.bringSubviewToFront(danmakuLogPanel)
     }
+    if qualityToolbarVisible && !isFullscreenStage {
+      hideQualityToolbar()
+    }
     if volumeSlider == nil {
       volumeSlider = findVolumeSlider(in: volumeView)
     }
@@ -2168,6 +2369,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       switch result {
       case .success(let source):
         self.qualityLabel.text = source.qualityLabel.isEmpty ? "\(qn)P" : source.qualityLabel
+        if source.quality > 0 {
+          self.currentQuality = source.quality
+        }
+        if !source.availableQn.isEmpty {
+          self.availableQualities = source.availableQn
+          self.refreshQualityToolbar()
+        }
         O11A1Trace.mark(
           "player",
           "source qn=\(qn) upgrade=\(upgrade) label=\(source.qualityLabel) host=\(URL(string: source.url)?.host ?? "?") \(O11A1Trace.since(requestStarted))")
@@ -3279,6 +3487,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    if let qualitySwipe = qualitySwipe,
+       gestureRecognizer === qualitySwipe {
+      return !closing && isFullscreenStage
+    }
     if gestureRecognizer === scrubPan {
       guard canScrubVideo,
             longPressRecognizer?.state != .began,
