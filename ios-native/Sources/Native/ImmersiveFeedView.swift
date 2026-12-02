@@ -488,7 +488,6 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     danmakuOverlay.removeFromSuperview()
     danmakuOverlay.setPlaybackActive(false, at: 0)
     danmakuOverlay.load(cid: 0)
-    prefetch(after: index, count: 3)
 
     let item = items[index]
     let page = pages[index]
@@ -529,6 +528,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         headers: BiliAPI.shared.mediaHeaders,
         autoplay: true, muted: false, loop: true,
         startAt: self.resumeSeconds(for: item))
+      self.prefetch(after: index, count: 3)
     }
   }
 
@@ -584,6 +584,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.play()
     danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
     old.stop()
+    prefetch(after: currentIndex, count: 3)
   }
 
   private func prefetch(after index: Int, count: Int) {

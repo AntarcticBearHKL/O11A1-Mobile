@@ -281,12 +281,12 @@ final class ImmersiveFeedView extends FrameLayout {
         page.setPaused(false);
         page.showLoading();
         page.prepareActions();
-        prefetch(index + 1, 3);
 
         String key = prefetchKey(item);
         JSONObject cached = prefetched.remove(key);
         if (cached != null) {
             play(page, item, cached);
+            prefetch(index + 1, 3);
             return;
         }
         pool.execute(() -> {
@@ -301,6 +301,7 @@ final class ImmersiveFeedView extends FrameLayout {
                     return;
                 }
                 play(page, item, value);
+                prefetch(index + 1, 3);
             });
         });
     }
