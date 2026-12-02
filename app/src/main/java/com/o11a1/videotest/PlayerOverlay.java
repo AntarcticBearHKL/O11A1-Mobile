@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -645,10 +646,15 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         qualityOptions = new LinearLayout(context);
         qualityOptions.setOrientation(LinearLayout.HORIZONTAL);
         qualityOptions.setGravity(Gravity.CENTER_VERTICAL);
+        HorizontalScrollView qualityScroller = new HorizontalScrollView(context);
+        qualityScroller.setHorizontalScrollBarEnabled(false);
+        qualityScroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        qualityScroller.addView(qualityOptions, new FrameLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            0, LayoutParams.WRAP_CONTENT, 1f);
         optionsParams.leftMargin = NativeTheme.dp(context, 8);
-        qualityToolbar.addView(qualityOptions, optionsParams);
+        qualityToolbar.addView(qualityScroller, optionsParams);
         TextView qualityClose = new TextView(context);
         qualityClose.setText("×");
         qualityClose.setTextColor(0xA6FFFFFF);
@@ -660,8 +666,10 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         qualityToolbar.addView(qualityClose, new LinearLayout.LayoutParams(
             NativeTheme.dp(context, 28), NativeTheme.dp(context, 28)));
         FrameLayout.LayoutParams qualityParams = new FrameLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         qualityParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        qualityParams.leftMargin = NativeTheme.dp(context, 16);
+        qualityParams.rightMargin = NativeTheme.dp(context, 16);
         qualityParams.bottomMargin = NativeTheme.dp(context, 24) + navInset;
         addView(qualityToolbar, qualityParams);
 

@@ -48,6 +48,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private let bottomTint = UIView()
   private let qualityToolbar = UIVisualEffectView(effect: nil)
   private let qualityToolbarTint = UIView()
+  private let qualityToolbarScroll = UIScrollView()
   private let qualityToolbarStack = UIStackView()
   private var qualityToolbarVisible = false
   private var qualitySwipe: UIPanGestureRecognizer?
@@ -884,7 +885,16 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     qualityToolbarStack.alignment = .center
     qualityToolbarStack.spacing = 8
     qualityToolbarStack.translatesAutoresizingMaskIntoConstraints = false
-    qualityToolbar.contentView.addSubview(qualityToolbarStack)
+
+    qualityToolbarScroll.showsHorizontalScrollIndicator = false
+    qualityToolbarScroll.alwaysBounceHorizontal = true
+    qualityToolbarScroll.translatesAutoresizingMaskIntoConstraints = false
+    qualityToolbar.contentView.addSubview(qualityToolbarScroll)
+    qualityToolbarScroll.addSubview(qualityToolbarStack)
+
+    let toolbarFit = qualityToolbar.widthAnchor.constraint(
+      equalTo: qualityToolbarStack.widthAnchor, constant: 24)
+    toolbarFit.priority = .defaultHigh
 
     NSLayoutConstraint.activate([
       qualityToolbar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
@@ -895,8 +905,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       qualityToolbar.trailingAnchor.constraint(
         lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
       qualityToolbar.heightAnchor.constraint(equalToConstant: 54),
-      qualityToolbar.widthAnchor.constraint(
-        equalTo: qualityToolbarStack.widthAnchor, constant: 24),
+      toolbarFit,
       qualityToolbarTint.leadingAnchor.constraint(
         equalTo: qualityToolbar.contentView.leadingAnchor),
       qualityToolbarTint.trailingAnchor.constraint(
@@ -905,14 +914,24 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         equalTo: qualityToolbar.contentView.topAnchor),
       qualityToolbarTint.bottomAnchor.constraint(
         equalTo: qualityToolbar.contentView.bottomAnchor),
-      qualityToolbarStack.leadingAnchor.constraint(
+      qualityToolbarScroll.leadingAnchor.constraint(
         equalTo: qualityToolbar.contentView.leadingAnchor, constant: 12),
-      qualityToolbarStack.trailingAnchor.constraint(
+      qualityToolbarScroll.trailingAnchor.constraint(
         equalTo: qualityToolbar.contentView.trailingAnchor, constant: -12),
-      qualityToolbarStack.topAnchor.constraint(
+      qualityToolbarScroll.topAnchor.constraint(
         equalTo: qualityToolbar.contentView.topAnchor, constant: 8),
-      qualityToolbarStack.bottomAnchor.constraint(
+      qualityToolbarScroll.bottomAnchor.constraint(
         equalTo: qualityToolbar.contentView.bottomAnchor, constant: -8),
+      qualityToolbarStack.leadingAnchor.constraint(
+        equalTo: qualityToolbarScroll.contentLayoutGuide.leadingAnchor),
+      qualityToolbarStack.trailingAnchor.constraint(
+        equalTo: qualityToolbarScroll.contentLayoutGuide.trailingAnchor),
+      qualityToolbarStack.topAnchor.constraint(
+        equalTo: qualityToolbarScroll.contentLayoutGuide.topAnchor),
+      qualityToolbarStack.bottomAnchor.constraint(
+        equalTo: qualityToolbarScroll.contentLayoutGuide.bottomAnchor),
+      qualityToolbarStack.heightAnchor.constraint(
+        equalTo: qualityToolbarScroll.frameLayoutGuide.heightAnchor),
     ])
     applyQualityToolbarChrome()
   }
@@ -2642,7 +2661,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     poster.isHidden = true
     loadingView.hide()
     backdropVideo.alpha = 1
-    upgrade.player.isMuted = false
+    upgrade.setMuted(false)
     playerView.alpha = 0
     upgradeView?.frame = videoContainer.bounds
     upgradeView?.alpha = 1

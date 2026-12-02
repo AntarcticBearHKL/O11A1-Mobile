@@ -779,12 +779,12 @@ final class BiliExtras {
                                boolean allowDash) {
         try {
             if (allowDash) {
+                JSONObject pgcDash = api.playPgcDash(epId, cid, qn <= 0 ? 80 : qn);
+                if (pgcDash != null && pgcDash.optBoolean("ok")) return pgcDash;
                 if (bvid != null && !bvid.isEmpty() && cid > 0) {
                     JSONObject normal = api.playQns(bvid, cid, BiliApi.qualityLadder(qn));
                     if (normal.optBoolean("ok")) return normal;
                 }
-                JSONObject pgcDash = api.playPgcDash(epId, cid, qn <= 0 ? 80 : qn);
-                if (pgcDash != null && pgcDash.optBoolean("ok")) return pgcDash;
             }
             JSONObject json = fetch("https://api.bilibili.com/pgc/player/web/playurl?ep_id=" + epId
                 + "&qn=" + (qn <= 0 ? 64 : qn) + "&fnval=1&fourk=0");
