@@ -150,7 +150,10 @@ final class VideoEngine: NSObject {
     self.userPaused = false
     self.wantsMuted = muted
     self.startAt = max(0, startAt)
-    self.disableProxy = false
+    // Direct AVURLAsset playback with the browser UA is the reliable path on
+    // device; the resource-loader container is kept only as an explicit
+    // fallback and must not delay or stall the first frame.
+    self.disableProxy = true
     isPreparingStart = self.startAt > 0.01
     onPreparedForPlayback = nil
     var chain: [String] = []
@@ -368,7 +371,21 @@ final class VideoEngine: NSObject {
       }
     }
     loadWatchdog = watchdog
-    DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: watchdog)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: watchdog)
+    let diagnose = DispatchWorkItem { [weak self, weak item] in
+      guard let self = self, let item = item,
+            self.player.currentItem === item else { return }
+      let error = item.error.map {
+        "\(($0 as NSError).domain)/\(($0 as NSError).code) \($0.localizedDescription)"
+      } ?? "-"
+      let audio = self.audioItem.map {
+        "\($0.status.rawValue)/\($0.error?.localizedDescription ?? "-")"
+      } ?? "none"
+      O11A1Trace.mark(
+        "media",
+        "\(self.traceName) diag item=\(item.status.rawValue) err=\(error) tcs=\(self.player.timeControlStatus.rawValue) wait=\(self.player.reasonForWaitingToPlay?.rawValue ?? "-") audio=\(audio)")
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: diagnose)
     statusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] observed, _ in
       guard let self = self else { return }
       if observed.status == .readyToPlay {
@@ -417,9 +434,17 @@ final class VideoEngine: NSObject {
           }
         }
       } else if observed.status == .failed {
+        let error = observed.error.map {
+          "\(($0 as NSError).domain)/\(($0 as NSError).code) \($0.localizedDescription)"
+        } ?? "?"
         O11A1Trace.mark(
           "media",
-          "\(self.traceName) failed \(O11A1Trace.since(self.installStartedAt)) \(observed.error?.localizedDescription ?? "?")")
+          "\(self.traceName) failed \(O11A1Trace.since(self.installStartedAt)) \(error)")
+        if let event = observed.errorLog()?.events.last {
+          O11A1Trace.mark(
+            "media",
+            "\(self.traceName) errorLog \(event.errorStatusCode) \(event.errorDomain) \(event.errorComment ?? "-")")
+        }
         self.loadWatchdog?.cancel()
         self.loadWatchdog = nil
         DispatchQueue.main.async {
