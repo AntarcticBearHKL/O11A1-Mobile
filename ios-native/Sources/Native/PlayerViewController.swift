@@ -112,6 +112,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var horizontalCloseProgress: CGFloat = 0
   private var horizontalSlideRight = false
   private var horizontalSlideLeft = false
+  private var immersiveCloseStartFrame = CGRect.zero
   private var landscapeDrag = false
   private var landscapeControl: LandscapeVerticalControl = .none
   private var landscapeAdjusting = false
@@ -1383,14 +1384,15 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     view.transform = .identity
     view.alpha = 1
     videoContainer.isHidden = false
-    videoContainer.backgroundColor = .black
+    videoContainer.backgroundColor = .clear
     videoContainer.layer.cornerRadius = 0
     danmakuLogPanel.isHidden = true
+    danmakuOverlay.alpha = 0
     topBar.alpha = 0
     bottomPanel.alpha = 0
     playButton.alpha = 0
     dim.alpha = 0
-    ensurePlayerContent().setReveal(1)
+    ensurePlayerContent().setReveal(0)
     engine.play()
     let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
       guard let self = self else {
@@ -1402,10 +1404,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       let rect = self.lerpRect(self.openingFrom, self.openingTo, eased)
       self.videoContainer.frame = rect
       self.layoutVideoSubviews()
-      self.ensurePlayerContent().setReveal(1 - eased)
-      self.applyBackdrop(
-        transform: self.sourceBackdropTransform(rect),
-        alpha: 1 - 0.55 * eased)
+      self.ensurePlayerContent().setReveal(0)
+      self.applyBackdrop(transform: .identity, alpha: 1)
       if raw >= 1 {
         timer.invalidate()
         self.openingTimer = nil
@@ -2114,7 +2114,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
     contentController?.cancelTabSwipe()
     hideControls()
-    if !horizontalSlideRight && !horizontalSlideLeft {
+    if isImmersiveHandoff {
+      immersiveCloseStartFrame = videoContainer.frame
+    } else if !horizontalSlideRight && !horizontalSlideLeft {
       collapseBackdrop(animated: true)
     }
   }
@@ -2123,6 +2125,21 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     guard horizontalCloseActive else { return }
     let p = max(0, min(1, progress))
     horizontalCloseProgress = p
+    if isImmersiveHandoff {
+      // Closing back into the Douyin feed grows the playing picture into the
+      // feed's full-screen blurred stage instead of sliding the whole page.
+      let rect = lerpRect(immersiveCloseStartFrame, view.bounds, p)
+      videoContainer.frame = rect
+      layoutVideoSubviews()
+      danmakuOverlay.alpha = max(0, 1 - p * 2)
+      contentController?.view.alpha = max(0, 1 - p * 1.5)
+      topBar.alpha = 0
+      bottomPanel.alpha = 0
+      playButton.alpha = 0
+      dim.alpha = max(0, 1 - p * 0.9)
+      applyBackdrop(transform: .identity, alpha: 1)
+      return
+    }
     if horizontalSlideRight || horizontalSlideLeft {
       let width = max(1, view.bounds.width)
       let direction: CGFloat = horizontalSlideRight ? 1 : -1
@@ -2146,6 +2163,35 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private func finishHorizontalClose(_ shouldClose: Bool) {
     guard horizontalCloseActive else {
       if shouldClose { closeFromRightSwipe() }
+      return
+    }
+    if isImmersiveHandoff {
+      if shouldClose {
+        horizontalCloseActive = false
+        horizontalSlideLeft = false
+        horizontalSlideRight = false
+        portraitDragActive = false
+        releaseContentAfterHorizontalClose()
+        closePlayer(animated: false, feedback: false)
+      } else {
+        UIView.animate(withDuration: 0.34, delay: 0,
+                       usingSpringWithDamping: 0.9,
+                       initialSpringVelocity: 0.3,
+                       options: [.beginFromCurrentState, .allowUserInteraction]) {
+          self.danmakuOverlay.alpha = 1
+          self.contentController?.view.alpha = 1
+          self.dim.alpha = 1
+          self.applyBackdrop(transform: .identity, alpha: 1)
+          self.applyPortraitTransition(self.portraitTransition)
+        } completion: { _ in
+          self.horizontalCloseActive = false
+          self.portraitDragActive = false
+          self.horizontalSlideLeft = false
+          self.horizontalSlideRight = false
+          self.releaseContentAfterHorizontalClose()
+          self.expandBackdrop(animated: false)
+        }
+      }
       return
     }
     if horizontalSlideRight || horizontalSlideLeft {

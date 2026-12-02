@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 
 /// Full-page home feed: one video per screen, autoplay and a right-side rail.
@@ -16,6 +17,16 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var engine = VideoEngine(name: "immersive")
   private lazy var playerView = PlayerLayerView(playerLayer: engine.playerLayer)
   private let danmakuOverlay = DanmakuOverlayView()
+  private let backdropHost = UIView()
+  private lazy var backdropLayer: AVPlayerLayer = {
+    let layer = AVPlayerLayer(player: engine.player)
+    layer.videoGravity = .resizeAspectFill
+    return layer
+  }()
+  private lazy var backdropView = PlayerLayerView(playerLayer: backdropLayer)
+  private let backdropBlur = UIVisualEffectView(
+    effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+  private let backdropDim = UIView()
   private var lastSource: PlaySource?
   private var handoffTaken = false
   private var lastProgressSave: CFTimeInterval = 0
@@ -23,6 +34,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var active = false
   private var suspended = false
   private var moreRequested = false
+  private var lastHapticIndex = -1
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -60,6 +72,16 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.playerLayer.videoGravity = .resizeAspect
     playerView.isUserInteractionEnabled = false
     playerView.alpha = 0
+    backdropHost.isUserInteractionEnabled = false
+    backdropHost.backgroundColor = .clear
+    backdropView.isUserInteractionEnabled = false
+    backdropBlur.isUserInteractionEnabled = false
+    backdropDim.isUserInteractionEnabled = false
+    backdropDim.backgroundColor = UIColor.black.withAlphaComponent(0.42)
+    backdropHost.addSubview(backdropView)
+    backdropHost.addSubview(backdropBlur)
+    backdropHost.addSubview(backdropDim)
+    backdropHost.alpha = 0
     configureEngine()
   }
 
@@ -81,6 +103,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         engine.pause()
         playerView.removeFromSuperview()
       }
+      detachBackdrop()
       danmakuOverlay.removeFromSuperview()
       danmakuOverlay.setPlaybackActive(false, at: 0)
       danmakuOverlay.load(cid: 0)
@@ -157,6 +180,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     if !handoffTaken {
       engine.pause()
       playerView.removeFromSuperview()
+      detachBackdrop()
     }
     danmakuOverlay.removeFromSuperview()
     danmakuOverlay.setPlaybackActive(false, at: 0)
@@ -170,6 +194,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     if !handoffTaken {
       engine.stop()
       playerView.removeFromSuperview()
+      detachBackdrop()
     }
     danmakuOverlay.removeFromSuperview()
     danmakuOverlay.setPlaybackActive(false, at: 0)
@@ -192,6 +217,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     danmakuOverlay.setPlaybackActive(false, at: engine.currentTime)
     danmakuOverlay.removeFromSuperview()
     playerView.removeFromSuperview()
+    detachBackdrop()
     return PreviewHandoff(
       url: source.url,
       backup: source.backup,
@@ -237,6 +263,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     playerView.isUserInteractionEnabled = false
     playerView.alpha = 1
     let page = pages[currentIndex]
+    attachBackdrop(to: page, visible: true)
     playerView.frame = page.mediaHost.bounds
     playerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     page.mediaHost.addSubview(playerView)
@@ -266,6 +293,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private func rebuildEngine() {
     handoffTaken = false
     playerView.removeFromSuperview()
+    detachBackdrop()
     engine = VideoEngine(name: "immersive")
     engine.playerLayer.videoGravity = .resizeAspect
     playerView = PlayerLayerView(playerLayer: engine.playerLayer)
@@ -300,6 +328,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       guard let self = self, self.active, !self.suspended,
             !self.handoffTaken else { return }
       self.playerView.alpha = 1
+      self.backdropHost.alpha = 1
       self.page(at: self.currentIndex)?.hideLoading()
       self.engine.play()
       self.danmakuOverlay.setPlaybackActive(true, at: self.engine.currentTime)
@@ -307,6 +336,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.onError = { [weak self] _ in
       guard let self = self else { return }
       self.playerView.alpha = 0
+      self.backdropHost.alpha = 0
       self.danmakuOverlay.setPlaybackActive(false, at: self.engine.currentTime)
       self.page(at: self.currentIndex)?.hideLoading()
     }
@@ -325,6 +355,26 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
           bvid: item.bvid, seconds: seconds, duration: duration)
       }
     }
+  }
+
+  private func attachBackdrop(to page: ImmersivePageView, visible: Bool) {
+    backdropLayer.player = engine.player
+    backdropHost.removeFromSuperview()
+    backdropHost.frame = page.mediaHost.bounds
+    backdropHost.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    backdropView.frame = backdropHost.bounds
+    backdropView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    backdropBlur.frame = backdropHost.bounds
+    backdropBlur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    backdropDim.frame = backdropHost.bounds
+    backdropDim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    page.mediaHost.insertSubview(backdropHost, at: 0)
+    backdropHost.alpha = visible ? 1 : 0
+  }
+
+  private func detachBackdrop() {
+    backdropHost.removeFromSuperview()
+    backdropLayer.player = nil
   }
 
   private func page(at index: Int) -> ImmersivePageView? {
@@ -388,12 +438,17 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
        engine.isPlaying {
       return
     }
+    if currentIndex >= 0, index != lastHapticIndex {
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+    lastHapticIndex = index
     saveCurrentProgress()
     currentIndex = index
     token += 1
     let requestToken = token
     engine.pause()
     playerView.removeFromSuperview()
+    detachBackdrop()
     danmakuOverlay.removeFromSuperview()
     danmakuOverlay.setPlaybackActive(false, at: 0)
     danmakuOverlay.load(cid: 0)
@@ -415,6 +470,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       self.playerView.frame = page.mediaHost.bounds
       self.playerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       self.playerView.alpha = 0
+      self.attachBackdrop(to: page, visible: false)
       page.mediaHost.addSubview(self.playerView)
       self.danmakuOverlay.removeFromSuperview()
       self.danmakuOverlay.frame = page.mediaHost.bounds

@@ -2,13 +2,17 @@ package com.o11a1.videotest;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -229,6 +233,9 @@ final class ImmersiveFeedView extends FrameLayout {
     private void activate(int index) {
         if (!active || suspended || index < 0 || index >= items.size()) return;
         if (index == currentIndex && engine != null && engine.isPlaying()) return;
+        if (currentIndex >= 0 && index != currentIndex) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        }
         saveCurrentProgress();
         currentIndex = index;
         token += 1;
@@ -332,8 +339,7 @@ final class ImmersiveFeedView extends FrameLayout {
         if (playerView.getParent() instanceof ViewGroup) {
             ((ViewGroup) playerView.getParent()).removeView(playerView);
         }
-        page.mediaHost().addView(playerView, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        page.mediaHost().addView(playerView, feedVideoParams(page));
         playerView.setAlpha(1f);
         playerView.setVisibility(View.VISIBLE);
 
@@ -350,6 +356,17 @@ final class ImmersiveFeedView extends FrameLayout {
         page.hideLoading();
         page.prepareActions();
         lastProgressSaveAt = System.currentTimeMillis();
+    }
+
+    /** Center the video at its natural 16:9 frame so the blurred poster shows
+     *  around it instead of the player's black letterbox. */
+    private FrameLayout.LayoutParams feedVideoParams(ImmersivePageView page) {
+        int width = page.getWidth();
+        if (width <= 0) width = getWidth();
+        if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
+        int height = Math.max(1, Math.round(width * 9f / 16f));
+        return new FrameLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, height, Gravity.CENTER);
     }
 
     private void play(ImmersivePageView page, VideoItem item, JSONObject value) {
@@ -374,8 +391,7 @@ final class ImmersiveFeedView extends FrameLayout {
         if (playerView.getParent() instanceof ViewGroup) {
             ((ViewGroup) playerView.getParent()).removeView(playerView);
         }
-        page.mediaHost().addView(playerView, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        page.mediaHost().addView(playerView, feedVideoParams(page));
         playerView.setAlpha(0f);
         playerView.setVisibility(View.INVISIBLE);
         page.attachPlayer(playerView);
@@ -570,6 +586,8 @@ final class ImmersiveFeedView extends FrameLayout {
         private final BiliApi api;
         private final BiliExtras extras;
         private final Handler main = new Handler(Looper.getMainLooper());
+        private final ImageView backdrop;
+        private final View backdropScrim;
         private final ImageView cover;
         private final FrameLayout mediaHost;
         private final ProgressBar loading;
@@ -610,6 +628,21 @@ final class ImmersiveFeedView extends FrameLayout {
             setBackgroundColor(Color.BLACK);
             setClickable(true);
             int nav = navigationBar(context);
+
+            backdrop = new ImageView(context);
+            backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            if (Build.VERSION.SDK_INT >= 31) {
+                backdrop.setRenderEffect(RenderEffect.createBlurEffect(
+                    NativeTheme.dp(context, 28), NativeTheme.dp(context, 28),
+                    Shader.TileMode.CLAMP));
+            }
+            addView(backdrop, new LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+            backdropScrim = new View(context);
+            backdropScrim.setBackgroundColor(0x66000000);
+            addView(backdropScrim, new LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
             cover = new ImageView(context);
             cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -860,8 +893,10 @@ final class ImmersiveFeedView extends FrameLayout {
             playCount.setText(count + " 播放");
             owner.setText(item.owner);
             cover.setImageDrawable(null);
+            backdrop.setImageDrawable(null);
             if (!item.pic.isEmpty()) {
                 Glide.with(this).load(item.pic).fitCenter().into(cover);
+                Glide.with(this).load(item.pic).centerCrop().into(backdrop);
             }
             if (item.ownerFace.isEmpty()) {
                 Glide.with(this).clear(avatar);

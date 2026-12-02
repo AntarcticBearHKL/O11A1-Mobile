@@ -163,6 +163,9 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private boolean lastPlaybackPlaying = false;
     private boolean singleTapPending = false;
     private boolean edgeClosing = false;
+    private boolean immersiveEdgeClose = false;
+    private int edgeCloseStartTop = 0;
+    private int edgeCloseStartHeight = 0;
     private float edgeStartX = 0;
     private long lastTapAt = 0;
     private final float[] speeds = {1f, 1.25f, 1.5f, 2f};
@@ -1451,6 +1454,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 dragging = false;
                 pulling = false;
                 edgeClosing = false;
+                immersiveEdgeClose = false;
                 twoFingerTracking = false;
                 animate().cancel();
                 setTranslationX(0);
@@ -1468,6 +1472,10 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                     dragging = false;
                     pulling = false;
                     edgeClosing = false;
+                    if (immersiveEdgeClose) {
+                        immersiveEdgeClose = false;
+                        cancelImmersiveEdgeClose();
+                    }
                     twoFingerTracking = true;
                     twoFingerStartY = averagePointerY(event);
                 }
@@ -1499,12 +1507,26 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                         main.removeCallbacks(longPressRunnable);
                         longPressed = false;
                         edgeClosing = true;
+                        if (handedOff) {
+                            immersiveEdgeClose = true;
+                            FrameLayout.LayoutParams params =
+                                (FrameLayout.LayoutParams) videoStage.getLayoutParams();
+                            edgeCloseStartTop = params.topMargin;
+                            edgeCloseStartHeight = params.height;
+                            bringChildToFront(videoStage);
+                        }
                     }
                 }
                 if (edgeClosing) {
-                    setTranslationX(moveDx);
-                    setAlpha(Math.max(0.55f, 1f - Math.abs(moveDx)
-                        / (Math.max(1, getWidth()) * 1.4f)));
+                    if (immersiveEdgeClose) {
+                        float p = Math.min(1f, Math.abs(moveDx)
+                            / Math.max(1f, getWidth() * 0.42f));
+                        applyImmersiveEdgeProgress(p);
+                    } else {
+                        setTranslationX(moveDx);
+                        setAlpha(Math.max(0.55f, 1f - Math.abs(moveDx)
+                            / (Math.max(1, getWidth()) * 1.4f)));
+                    }
                     return true;
                 }
                 if (!dragging && !pulling && Math.abs(moveDx) > slop
@@ -1547,7 +1569,14 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                     edgeClosing = false;
                     boolean closeNow = Math.abs(dx) > getWidth() * 0.22f
                         || velocity > 380f;
-                    if (closeNow) {
+                    if (immersiveEdgeClose) {
+                        immersiveEdgeClose = false;
+                        if (closeNow) {
+                            close();
+                        } else {
+                            cancelImmersiveEdgeClose();
+                        }
+                    } else if (closeNow) {
                         close();
                     } else {
                         animate().translationX(0).alpha(1f)
@@ -2044,6 +2073,35 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         return handoff;
     }
 
+    private void applyImmersiveEdgeProgress(float p) {
+        FrameLayout.LayoutParams params =
+            (FrameLayout.LayoutParams) videoStage.getLayoutParams();
+        params.topMargin = Math.round(edgeCloseStartTop * (1f - p));
+        params.height = Math.round(edgeCloseStartHeight
+            + (getHeight() - edgeCloseStartHeight) * p);
+        videoStage.setLayoutParams(params);
+        contentHost.setAlpha(Math.max(0f, 1f - p * 1.4f));
+        topBar.setAlpha(0f);
+        bottomPanel.setAlpha(0f);
+        playButton.setAlpha(0f);
+        loadingPill.setAlpha(0f);
+        dim.setAlpha(Math.max(0f, 1f - p * 0.9f));
+    }
+
+    private void cancelImmersiveEdgeClose() {
+        FrameLayout.LayoutParams params =
+            (FrameLayout.LayoutParams) videoStage.getLayoutParams();
+        params.topMargin = edgeCloseStartTop;
+        params.height = edgeCloseStartHeight;
+        videoStage.setLayoutParams(params);
+        contentHost.setAlpha(1f);
+        topBar.setAlpha(controlsVisible ? 1f : 0f);
+        bottomPanel.setAlpha(controlsVisible ? 1f : 0f);
+        playButton.setAlpha(engine.isPlaying() ? 0f : 1f);
+        loadingPill.setAlpha(1f);
+        dim.setAlpha(1f);
+    }
+
     private void animateReturnToFeed() {
         if (destroyed || getHeight() <= 0) {
             onClose.run();
@@ -2068,7 +2126,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         final int finalTop = 0;
         final int finalHeight = getHeight();
         bringChildToFront(videoStage);
-        contentHost.setAlpha(1f);
+        contentHost.setAlpha(0f);
         topBar.setAlpha(0f);
         bottomPanel.setAlpha(0f);
         playButton.setAlpha(0f);
@@ -2086,7 +2144,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             value.topMargin = Math.round(startTop + (finalTop - startTop) * t);
             value.height = Math.round(startHeight + (finalHeight - startHeight) * t);
             videoStage.setLayoutParams(value);
-            contentHost.setAlpha(1f - t);
+            contentHost.setAlpha(0f);
         });
         animator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
