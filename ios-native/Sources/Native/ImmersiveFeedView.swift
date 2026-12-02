@@ -306,6 +306,18 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     return scroll.isDragging || scroll.isDecelerating
   }
 
+  private func togglePlayback() {
+    guard active, !handoffTaken, engine.player.currentItem != nil else { return }
+    if engine.isPlaying {
+      engine.pause()
+      danmakuOverlay.setPlaybackActive(false, at: engine.currentTime)
+    } else {
+      engine.play()
+      danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
+    }
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+  }
+
   private func makePage(_ item: VideoItem) -> ImmersivePageView {
     let page = ImmersivePageView()
     page.configure(item)
@@ -315,6 +327,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     }
     page.onProfile = { [weak self] mid in
       self?.onProfile?(mid)
+    }
+    page.onTogglePlayback = { [weak self] in
+      self?.togglePlayback()
     }
     stack.addArrangedSubview(page)
     let height = page.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
@@ -535,6 +550,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
 private final class ImmersivePageView: UIView {
   var onOpen: (() -> Void)?
+  var onTogglePlayback: (() -> Void)?
   var onProfile: ((Int64) -> Void)?
 
   let mediaHost = UIView()
@@ -705,6 +721,12 @@ private final class ImmersivePageView: UIView {
 
     let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
     tap.cancelsTouchesInView = false
+    let doubleTap = UITapGestureRecognizer(
+      target: self, action: #selector(doubleTapped))
+    doubleTap.numberOfTapsRequired = 2
+    doubleTap.cancelsTouchesInView = false
+    tap.require(toFail: doubleTap)
+    mediaHost.addGestureRecognizer(doubleTap)
     mediaHost.addGestureRecognizer(tap)
   }
 
@@ -752,7 +774,7 @@ private final class ImmersivePageView: UIView {
     for (index, group) in [likeGroup, coinGroup, favoriteGroup].enumerated() {
       guard let group = group else { continue }
       let size = sizes[index]
-      group.frame = CGRect(x: centerX - size.width / 2,
+      group.frame = CGRect(x: avatar.frame.maxX - size.width,
                            y: centers[index] - size.height / 2,
                            width: size.width, height: size.height)
     }
@@ -826,7 +848,7 @@ private final class ImmersivePageView: UIView {
 
     let group = UIStackView(arrangedSubviews: [icon, label])
     group.axis = .vertical
-    group.alignment = .center
+    group.alignment = .trailing
     group.spacing = 2
     return group
   }
@@ -1088,6 +1110,10 @@ private final class ImmersivePageView: UIView {
 
   @objc private func tapped() {
     onOpen?()
+  }
+
+  @objc private func doubleTapped() {
+    onTogglePlayback?()
   }
 
   @objc private func avatarTapped() {

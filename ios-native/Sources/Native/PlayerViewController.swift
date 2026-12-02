@@ -3046,7 +3046,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         panDirectionDecided = false
         portraitDragActive = false
         if translation.y > 80 || endVelocity.y > 500 {
-          startSystemPiPFromGesture()
+          if isImmersiveHandoff {
+            // Douyin mode has no mini window on a downward swipe: go straight
+            // back to the feed with the same expand/handoff animation.
+            closePlayer(animated: false, feedback: false)
+          } else {
+            startSystemPiPFromGesture()
+          }
         }
         return
       }

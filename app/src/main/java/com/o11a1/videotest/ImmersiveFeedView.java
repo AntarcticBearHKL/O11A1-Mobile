@@ -12,7 +12,9 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.GestureDetector;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -228,6 +230,16 @@ final class ImmersiveFeedView extends FrameLayout {
             moreRequested = true;
             if (listener != null) listener.onNeedMore();
         }
+    }
+
+    private void togglePlayback() {
+        if (engine == null) return;
+        if (engine.isPlaying()) engine.pause(); else engine.play();
+        if (danmaku != null) {
+            danmaku.setPlaying(
+                engine.isPlaying(), engine.player().getCurrentPosition());
+        }
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
     }
 
     private void activate(int index) {
@@ -557,11 +569,11 @@ final class ImmersiveFeedView extends FrameLayout {
         @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
             VideoItem item = items.get(position);
             holder.page.bind(item);
-            holder.page.setOnClickListener(v -> {
+            holder.page.setPageTapActions(() -> {
                 if (listener != null) {
                     listener.onOpen(item, holder.page, takeHandoff(holder.page));
                 }
-            });
+            }, ImmersiveFeedView.this::togglePlayback);
             holder.page.avatarView().setOnClickListener(v -> {
                 if (item.mid > 0 && listener != null) listener.onProfile(item.mid);
             });
@@ -602,6 +614,9 @@ final class ImmersiveFeedView extends FrameLayout {
         private final TextView likeValue;
         private final TextView coinValue;
         private final TextView favoriteValue;
+        private final GestureDetector pageGestureDetector;
+        private Runnable onPageTap;
+        private Runnable onPageDoubleTap;
         private LinearLayout likeGroup;
         private LinearLayout coinGroup;
         private LinearLayout favoriteGroup;
@@ -627,6 +642,22 @@ final class ImmersiveFeedView extends FrameLayout {
             this.extras = new BiliExtras(cookies, api);
             setBackgroundColor(Color.BLACK);
             setClickable(true);
+            pageGestureDetector = new GestureDetector(context,
+                new GestureDetector.SimpleOnGestureListener() {
+                    @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                        if (onPageTap != null) onPageTap.run();
+                        return true;
+                    }
+
+                    @Override public boolean onDoubleTap(MotionEvent e) {
+                        if (onPageDoubleTap != null) onPageDoubleTap.run();
+                        return true;
+                    }
+                });
+            setOnTouchListener((v, event) -> {
+                pageGestureDetector.onTouchEvent(event);
+                return true;
+            });
             int nav = navigationBar(context);
 
             backdrop = new ImageView(context);
@@ -776,7 +807,7 @@ final class ImmersiveFeedView extends FrameLayout {
         private LinearLayout actionGroup(ImageView icon, TextView value) {
             LinearLayout row = new LinearLayout(getContext());
             row.setOrientation(LinearLayout.VERTICAL);
-            row.setGravity(Gravity.CENTER_HORIZONTAL);
+            row.setGravity(Gravity.END);
             row.setClickable(true);
             row.addView(icon, new LinearLayout.LayoutParams(
                 NativeTheme.dp(getContext(), 24), NativeTheme.dp(getContext(), 24)));
@@ -849,6 +880,11 @@ final class ImmersiveFeedView extends FrameLayout {
 
         ImageView avatarView() {
             return avatar;
+        }
+
+        void setPageTapActions(Runnable open, Runnable toggle) {
+            onPageTap = open;
+            onPageDoubleTap = toggle;
         }
 
         void attachPlayer(View view) {
@@ -1197,7 +1233,7 @@ final class ImmersiveFeedView extends FrameLayout {
 
         private LinearLayout.LayoutParams statParams() {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+                NativeTheme.dp(getContext(), 46), LayoutParams.WRAP_CONTENT);
             params.topMargin = NativeTheme.dp(getContext(), 20);
             return params;
         }
