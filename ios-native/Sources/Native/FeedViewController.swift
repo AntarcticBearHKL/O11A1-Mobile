@@ -1478,7 +1478,8 @@ final class FeedViewController: UIViewController,
         autoplay: true,
         muted: false,
         loop: true,
-        startAt: resume
+        startAt: resume,
+        isPreload: true
       )
     }
   }

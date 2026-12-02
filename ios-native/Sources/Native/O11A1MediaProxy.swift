@@ -1,0 +1,663 @@
+import Foundation
+import Network
+import QuartzCore
+
+/// Local HTTP media proxy with a small range cache and parallel read-ahead.
+///
+/// AVPlayer cannot be told to download one track over several connections.
+/// This proxy gives AVPlayer a normal `http://127.0.0.1` URL, fetches the
+/// bytes it asks for, and prefetches the next window with two range requests.
+/// The fastest CDN is chosen once per asset; a stalled CDN is dropped quickly.
+final class O11A1MediaProxy {
+
+  static let shared = O11A1MediaProxy()
+
+  private final class Asset {
+    let token: String
+    let urls: [String]
+    let headers: [String: String]
+    let contentType: String
+    var preload: Bool
+    let isAudio: Bool
+    let lock = NSLock()
+    let probeGroup = DispatchGroup()
+
+    var total: Int64 = 0
+    var best: String
+    var bad = Set<String>()
+    var chunks: [Int64: Data] = [:]
+    var lastRequestedChunk: Int64 = 0
+    var prefetchCursor: Int64 = 0
+    var lastPrefetchAt: CFTimeInterval = 0
+    var lastAccess = Date()
+    var cancelled = false
+    var preloadLimit: Int64?
+
+    init(token: String, urls: [String], headers: [String: String],
+         contentType: String, preload: Bool) {
+      self.token = token
+      self.urls = urls
+      self.headers = headers
+      self.contentType = contentType
+      self.preload = preload
+      self.isAudio = contentType.hasPrefix("audio")
+      self.best = urls.first ?? ""
+      self.preloadLimit = preload
+        ? (contentType.hasPrefix("audio") ? 4 * 1024 * 1024 : 16 * 1024 * 1024)
+        : nil
+      self.probeGroup.enter()
+    }
+  }
+
+  private let stateQueue = DispatchQueue(label: "o11a1.media.proxy.state")
+  private let workQueue = DispatchQueue(
+    label: "o11a1.media.proxy.work", qos: .userInitiated, attributes: .concurrent)
+  private let chunkSize: Int64 = 1024 * 1024
+  private let maxChunks = 48
+  private let startSemaphore = DispatchSemaphore(value: 0)
+
+  private var listener: NWListener?
+  private var port: UInt16 = 0
+  private var didStart = false
+  private var assets: [String: Asset] = [:]
+  private var cleanupTimer: DispatchSourceTimer?
+  private let bufferingLock = NSLock()
+  private var currentBuffering = false
+
+  private let sessions: [URLSession]
+
+  private init() {
+    var list: [URLSession] = []
+    for _ in 0..<3 {
+      let config = URLSessionConfiguration.ephemeral
+      config.timeoutIntervalForRequest = 8
+      config.timeoutIntervalForResource = 60
+      config.requestCachePolicy = .reloadIgnoringLocalCacheData
+      config.httpShouldSetCookies = false
+      config.httpCookieStorage = nil
+      config.httpMaximumConnectionsPerHost = 2
+      list.append(URLSession(configuration: config))
+    }
+    sessions = list
+  }
+
+  // MARK: - Public
+
+  func start() {
+    stateQueue.sync {
+      guard !didStart else { return }
+      didStart = true
+    }
+    do {
+      let listener = try NWListener(using: .tcp, on: .any)
+      listener.stateUpdateHandler = { [weak self] state in
+        guard let self = self else { return }
+        switch state {
+        case .ready:
+          let value = listener.port?.rawValue ?? 0
+          self.stateQueue.sync { self.port = value }
+          self.startSemaphore.signal()
+        case .failed, .cancelled:
+          self.startSemaphore.signal()
+        default:
+          break
+        }
+      }
+      listener.newConnectionHandler = { [weak self] connection in
+        self?.handle(connection)
+      }
+      listener.start(queue: workQueue)
+      self.listener = listener
+    } catch {
+      startSemaphore.signal()
+      return
+    }
+    let timer = DispatchSource.makeTimerSource(queue: stateQueue)
+    timer.schedule(deadline: .now() + 60, repeating: 60)
+    timer.setEventHandler { [weak self] in self?.cleanup() }
+    timer.resume()
+    cleanupTimer = timer
+  }
+
+  /// Returns a localhost URL for AVPlayer. Nil means "use the CDN directly".
+  func localURL(
+    for urls: [String],
+    headers: [String: String],
+    contentType: String,
+    preload: Bool
+  ) -> URL? {
+    let clean = unique(urls.filter { $0.hasPrefix("http://") || $0.hasPrefix("https://") })
+    guard !clean.isEmpty else { return nil }
+    start()
+    if port == 0 {
+      _ = startSemaphore.wait(timeout: .now() + 1.0)
+    }
+    guard port != 0 else { return nil }
+    let token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+    let asset = Asset(
+      token: token, urls: clean, headers: headers,
+      contentType: contentType, preload: preload)
+    stateQueue.sync { assets[token] = asset }
+    probe(asset)
+    var components = URLComponents()
+    components.scheme = "http"
+    components.host = "127.0.0.1"
+    components.port = Int(port)
+    let ext = contentType.hasPrefix("audio") ? "m4a" : "mp4"
+    components.path = "/media/\(token).\(ext)"
+    return components.url
+  }
+
+  func promote(token: String?) {
+    guard let token = token else { return }
+    stateQueue.sync {
+      guard let asset = assets[token] else { return }
+      asset.lock.lock()
+      asset.preload = false
+      asset.preloadLimit = nil
+      asset.prefetchCursor = 0
+      asset.lock.unlock()
+    }
+  }
+
+  func release(token: String?) {
+    guard let token = token else { return }
+    stateQueue.sync {
+      guard let asset = assets.removeValue(forKey: token) else { return }
+      asset.lock.lock()
+      asset.cancelled = true
+      asset.chunks.removeAll()
+      asset.lock.unlock()
+    }
+  }
+
+  func setCurrentBuffering(_ value: Bool) {
+    bufferingLock.lock()
+    currentBuffering = value
+    bufferingLock.unlock()
+  }
+
+  // MARK: - HTTP
+
+  private func handle(_ connection: NWConnection) {
+    connection.start(queue: workQueue)
+    receive(connection, buffer: Data())
+  }
+
+  private func receive(_ connection: NWConnection, buffer: Data) {
+    connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) {
+      [weak self] data, _, isComplete, _ in
+      guard let self = self else { connection.cancel(); return }
+      var merged = buffer
+      if let data = data { merged.append(data) }
+      let end = Data("\r\n\r\n".utf8)
+      if let range = merged.range(of: end) {
+        let headerData = merged.subdata(in: 0..<range.lowerBound)
+        let header = String(decoding: headerData, as: UTF8.self)
+        self.respond(connection, header: header)
+      } else if isComplete || merged.count > 64 * 1024 {
+        connection.cancel()
+      } else {
+        self.receive(connection, buffer: merged)
+      }
+    }
+  }
+
+  private func respond(_ connection: NWConnection, header: String) {
+    let lines = header.components(separatedBy: "\r\n")
+    guard let request = lines.first else {
+      send(connection, status: 400, body: Data()); return
+    }
+    let parts = request.split(separator: " ", maxSplits: 2).map(String.init)
+    guard parts.count >= 2 else {
+      send(connection, status: 400, body: Data()); return
+    }
+    let method = parts[0].uppercased()
+    let path = parts[1]
+    guard method == "GET" || method == "HEAD" else {
+      send(connection, status: 405, body: Data()); return
+    }
+    var headers: [String: String] = [:]
+    for line in lines.dropFirst() {
+      guard let colon = line.firstIndex(of: ":") else { continue }
+      let key = String(line[..<colon])
+        .trimmingCharacters(in: .whitespaces).lowercased()
+      let value = String(line[line.index(after: colon)...])
+        .trimmingCharacters(in: .whitespaces)
+      if !key.isEmpty { headers[key] = value }
+    }
+    let name = path.split(separator: "/").last.map(String.init) ?? ""
+    let token = (name as NSString).deletingPathExtension
+    let asset: Asset? = stateQueue.sync { assets[token] }
+    guard let asset = asset else {
+      send(connection, status: 404, body: Data()); return
+    }
+    asset.lock.lock()
+    asset.lastAccess = Date()
+    asset.lock.unlock()
+    serve(connection, asset: asset, method: method,
+          range: headers["range"], isHead: method == "HEAD")
+  }
+
+  private func serve(
+    _ connection: NWConnection,
+    asset: Asset,
+    method: String,
+    range: String?,
+    isHead: Bool
+  ) {
+    _ = asset.probeGroup.wait(timeout: .now() + 2.0)
+    let total = ensureTotal(asset)
+    guard total > 0 else {
+      send(connection, status: 502, body: Data()); return
+    }
+    let parsed = parseRange(range, total: total)
+    let start = parsed?.0 ?? 0
+    let end = parsed?.1 ?? (total - 1)
+    guard start >= 0, start < total, end >= start else {
+      send(connection, status: 416, body: Data()); return
+    }
+    let clampedEnd = min(end, total - 1)
+    if isHead {
+      sendHeaders(connection, asset: asset, start: start, end: clampedEnd,
+                  total: total, ranged: parsed != nil,
+                  bodyLength: Int(clampedEnd - start + 1), headOnly: true)
+      return
+    }
+    guard let body = getData(asset, start: start, end: clampedEnd) else {
+      send(connection, status: 502, body: Data()); return
+    }
+    sendHeaders(connection, asset: asset, start: start, end: clampedEnd,
+                total: total, ranged: parsed != nil,
+                bodyLength: body.count, headOnly: false)
+    connection.send(content: body, completion: .contentProcessed { _ in
+      connection.cancel()
+    })
+    schedulePrefetch(asset, from: clampedEnd + 1)
+  }
+
+  private func sendHeaders(
+    _ connection: NWConnection,
+    asset: Asset,
+    start: Int64,
+    end: Int64,
+    total: Int64,
+    ranged: Bool,
+    bodyLength: Int,
+    headOnly: Bool
+  ) {
+    var head = ranged
+      ? "HTTP/1.1 206 Partial Content\r\n"
+      : "HTTP/1.1 200 OK\r\n"
+    head += "Content-Type: \(asset.contentType)\r\n"
+    head += "Content-Length: \(bodyLength)\r\n"
+    if ranged {
+      head += "Content-Range: bytes \(start)-\(end)/\(total)\r\n"
+    }
+    head += "Accept-Ranges: bytes\r\nConnection: close\r\n\r\n"
+    connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in
+      if headOnly || bodyLength == 0 { connection.cancel() }
+    })
+  }
+
+  private func send(_ connection: NWConnection, status: Int, body: Data) {
+    let reason = status == 404 ? "Not Found"
+      : status == 416 ? "Range Not Satisfiable"
+      : status == 405 ? "Method Not Allowed" : "Bad Gateway"
+    let head = "HTTP/1.1 \(status) \(reason)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+    var data = Data(head.utf8)
+    data.append(body)
+    connection.send(content: data, completion: .contentProcessed { _ in
+      connection.cancel()
+    })
+  }
+
+  private func parseRange(_ value: String?, total: Int64) -> (Int64, Int64)? {
+    guard let value = value, value.hasPrefix("bytes=") else { return nil }
+    let spec = value.dropFirst(6).split(separator: ",").first.map(String.init) ?? ""
+    let parts = spec.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+    guard parts.count == 2 else { return nil }
+    if parts[0].isEmpty {
+      guard let suffix = Int64(parts[1]), suffix > 0 else { return nil }
+      return (max(0, total - suffix), total - 1)
+    }
+    guard let start = Int64(parts[0]), start >= 0 else { return nil }
+    if parts[1].isEmpty { return (start, total - 1) }
+    guard let end = Int64(parts[1]) else { return nil }
+    return (start, min(end, total - 1))
+  }
+
+  // MARK: - Data / cache
+
+  private func getData(_ asset: Asset, start: Int64, end: Int64) -> Data? {
+    var result = Data()
+    var position = start
+    asset.lock.lock()
+    asset.lastRequestedChunk = start / chunkSize
+    asset.lock.unlock()
+    while position <= end {
+      if assetIsCancelled(asset) { return nil }
+      let index = position / chunkSize
+      asset.lock.lock()
+      let cached = asset.chunks[index]
+      asset.lock.unlock()
+      let data: Data
+      if let cached = cached {
+        data = cached
+      } else if let fetched = fetchChunk(asset, index: index) {
+        data = fetched
+      } else {
+        return nil
+      }
+      let chunkStart = index * chunkSize
+      let from = Int(position - chunkStart)
+      guard from >= 0, from < data.count else { return nil }
+      let availableEnd = chunkStart + Int64(data.count) - 1
+      let toByte = min(end, availableEnd)
+      let to = Int(toByte - chunkStart) + 1
+      guard to > from, to <= data.count else { return nil }
+      result.append(data.subdata(in: from..<to))
+      position = chunkStart + Int64(to)
+      if data.count < Int(chunkSize) && toByte < end { return result }
+    }
+    return result
+  }
+
+  private func fetchChunk(_ asset: Asset, index: Int64, lane: Int = 0) -> Data? {
+    let chunkStart = index * chunkSize
+    asset.lock.lock()
+    if let cached = asset.chunks[index] {
+      asset.lock.unlock()
+      return cached
+    }
+    let total = asset.total
+    let best = asset.best
+    let bad = asset.bad
+    let urls = asset.urls
+    asset.lock.unlock()
+    if total > 0 && chunkStart >= total { return nil }
+    let end = total > 0
+      ? min(total - 1, chunkStart + chunkSize - 1)
+      : chunkStart + chunkSize - 1
+    var candidates = [best]
+    for url in urls where url != best && !bad.contains(url) { candidates.append(url) }
+    for url in candidates {
+      if assetIsCancelled(asset) { return nil }
+      let (status, data, totalFrom) = fetchRawSync(
+        url: url, headers: asset.headers, start: chunkStart, end: end,
+        timeout: 6, lane: lane)
+      if totalFrom > 0 {
+        asset.lock.lock()
+        if asset.total == 0 { asset.total = totalFrom }
+        asset.lock.unlock()
+      }
+      if (status == 206 || (status == 200 && chunkStart == 0)),
+         let data = data, !data.isEmpty {
+        asset.lock.lock()
+        asset.chunks[index] = data
+        asset.lastAccess = Date()
+        evictLocked(asset)
+        asset.lock.unlock()
+        return data
+      }
+      asset.lock.lock()
+      asset.bad.insert(url)
+      asset.lock.unlock()
+      O11A1Trace.mark("media", "proxy chunk failed host=\(URL(string: url)?.host ?? "?") status=\(status)")
+    }
+    return nil
+  }
+
+  private func ensureTotal(_ asset: Asset) -> Int64 {
+    asset.lock.lock()
+    let known = asset.total
+    let best = asset.best
+    let urls = asset.urls
+    let bad = asset.bad
+    asset.lock.unlock()
+    if known > 0 { return known }
+    var candidates = [best]
+    for url in urls where url != best && !bad.contains(url) { candidates.append(url) }
+    for url in candidates {
+      let (status, _, total) = fetchRawSync(
+        url: url, headers: asset.headers, start: 0, end: 0, timeout: 4)
+      if total > 0, status == 206 || status == 200 {
+        asset.lock.lock()
+        asset.total = total
+        asset.lock.unlock()
+        return total
+      }
+      asset.lock.lock()
+      asset.bad.insert(url)
+      asset.lock.unlock()
+    }
+    return 0
+  }
+
+  private func evictLocked(_ asset: Asset) {
+    guard asset.chunks.count > maxChunks else { return }
+    let keepFrom = max(0, asset.lastRequestedChunk - 6)
+    let behind = asset.chunks.keys.filter { $0 < keepFrom }.sorted()
+    for key in behind {
+      asset.chunks.removeValue(forKey: key)
+      if asset.chunks.count <= maxChunks { break }
+    }
+    while asset.chunks.count > maxChunks {
+      guard let oldest = asset.chunks.keys.min() else { break }
+      asset.chunks.removeValue(forKey: oldest)
+    }
+  }
+
+  private func assetIsCancelled(_ asset: Asset) -> Bool {
+    asset.lock.lock()
+    let value = asset.cancelled
+    asset.lock.unlock()
+    return value
+  }
+
+  // MARK: - CDN probe / prefetch
+
+  private func probe(_ asset: Asset) {
+    if asset.isAudio {
+      asset.probeGroup.leave()
+      return
+    }
+    let urls = Array(asset.urls.prefix(3))
+    guard !urls.isEmpty else {
+      asset.probeGroup.leave()
+      return
+    }
+    let group = DispatchGroup()
+    let lock = NSLock()
+    var results: [(String, Double)] = []
+    for (index, url) in urls.enumerated() {
+      group.enter()
+      let started = CACurrentMediaTime()
+      fetchRaw(url: url, headers: asset.headers, start: 0,
+               end: 256 * 1024 - 1, timeout: 2, lane: index) { status, _, total in
+        if (status == 206 || status == 200) {
+          lock.lock()
+          results.append((url, CACurrentMediaTime() - started))
+          lock.unlock()
+          if total > 0 {
+            asset.lock.lock()
+            if asset.total == 0 { asset.total = total }
+            asset.lock.unlock()
+          }
+        }
+        group.leave()
+      }
+    }
+    group.notify(queue: .global(qos: .utility)) {
+      lock.lock()
+      let best = results.min(by: { $0.1 < $1.1 })?.0
+      lock.unlock()
+      if let best = best {
+        asset.lock.lock()
+        asset.best = best
+        asset.lock.unlock()
+        O11A1Trace.mark("media", "proxy probe best host=\(URL(string: best)?.host ?? "?")")
+      }
+      asset.probeGroup.leave()
+    }
+  }
+
+  private func schedulePrefetch(_ asset: Asset, from: Int64) {
+    asset.lock.lock()
+    if asset.cancelled {
+      asset.lock.unlock()
+      return
+    }
+    let now = CACurrentMediaTime()
+    let preload = asset.preload
+    let limit = asset.preloadLimit
+    let total = asset.total
+    if now - asset.lastPrefetchAt < 0.35 {
+      asset.lock.unlock()
+      return
+    }
+    if preload, let limit = limit, from >= limit {
+      asset.lock.unlock()
+      return
+    }
+    if from < asset.prefetchCursor - 16 * 1024 * 1024 {
+      asset.prefetchCursor = from
+    }
+    var start = max(from, asset.prefetchCursor)
+    if let limit = limit, preload { start = min(start, limit) }
+    if total > 0, start >= total {
+      asset.lock.unlock()
+      return
+    }
+    asset.lastPrefetchAt = now
+    asset.prefetchCursor = start + (asset.isAudio ? 2 * 1024 * 1024 : 8 * 1024 * 1024)
+    asset.lock.unlock()
+    let workers = asset.isAudio ? 1 : (preload ? 1 : 2)
+    let span: Int64 = asset.isAudio ? 2 * 1024 * 1024 : 4 * 1024 * 1024
+    for index in 0..<workers {
+      let rangeStart = start + Int64(index) * span
+      if let limit = limit, preload, rangeStart >= limit { break }
+      if total > 0, rangeStart >= total { break }
+      let rangeEnd = min(
+        min(rangeStart + span - 1,
+            total > 0 ? total - 1 : rangeStart + span - 1),
+        limit ?? Int64.max)
+      guard rangeEnd >= rangeStart else { continue }
+      DispatchQueue.global(qos: .utility).async { [weak self] in
+        self?.prefetchRange(asset, start: rangeStart, end: rangeEnd, lane: index + 1)
+      }
+    }
+  }
+
+  private func prefetchRange(_ asset: Asset, start: Int64, end: Int64, lane: Int) {
+    if assetIsCancelled(asset) { return }
+    asset.lock.lock()
+    let preload = asset.preload
+    asset.lock.unlock()
+    if preload {
+      for _ in 0..<40 {
+        if !isCurrentBuffering() { break }
+        Thread.sleep(forTimeInterval: 0.2)
+      }
+      if isCurrentBuffering() { return }
+    }
+    var position = start
+    while position <= end {
+      if assetIsCancelled(asset) { return }
+      let index = position / chunkSize
+      asset.lock.lock()
+      let cached = asset.chunks[index] != nil
+      asset.lock.unlock()
+      if !cached {
+        _ = fetchChunk(asset, index: index, lane: lane)
+      }
+      position = (index + 1) * chunkSize
+    }
+  }
+
+  private func isCurrentBuffering() -> Bool {
+    bufferingLock.lock()
+    let value = currentBuffering
+    bufferingLock.unlock()
+    return value
+  }
+
+  private func cleanup() {
+    let cutoff = Date().addingTimeInterval(-600)
+    let stale = assets.filter { $0.value.lastAccess < cutoff }.map { $0.key }
+    for key in stale {
+      if let asset = assets.removeValue(forKey: key) {
+        asset.lock.lock()
+        asset.cancelled = true
+        asset.chunks.removeAll()
+        asset.lock.unlock()
+      }
+    }
+  }
+
+  // MARK: - Upstream
+
+  private func fetchRawSync(
+    url: String, headers: [String: String], start: Int64, end: Int64,
+    timeout: TimeInterval, lane: Int = 0
+  ) -> (Int, Data?, Int64) {
+    let semaphore = DispatchSemaphore(value: 0)
+    var status = 0
+    var body: Data?
+    var total: Int64 = 0
+    fetchRaw(url: url, headers: headers, start: start, end: end,
+             timeout: timeout, lane: lane) {
+      s, data, t in
+      status = s
+      body = data
+      total = t
+      semaphore.signal()
+    }
+    _ = semaphore.wait(timeout: .now() + timeout + 1.5)
+    return (status, body, total)
+  }
+
+  private func fetchRaw(
+    url: String, headers: [String: String], start: Int64, end: Int64,
+    timeout: TimeInterval, lane: Int = 0,
+    completion: @escaping (Int, Data?, Int64) -> Void
+  ) {
+    guard let parsed = URL(string: url) else {
+      completion(0, nil, 0)
+      return
+    }
+    var request = URLRequest(url: parsed)
+    request.timeoutInterval = timeout
+    for (key, value) in headers {
+      request.setValue(value, forHTTPHeaderField: key)
+    }
+    request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
+    request.setValue("close", forHTTPHeaderField: "Connection")
+    let session = sessions[min(max(0, lane), sessions.count - 1)]
+    let task = session.dataTask(with: request) { data, response, error in
+      let http = response as? HTTPURLResponse
+      let status = http?.statusCode ?? 0
+      var total: Int64 = 0
+      if let value = http?.value(forHTTPHeaderField: "Content-Range"),
+         let last = value.split(separator: "/").last,
+         let parsed = Int64(last) {
+        total = parsed
+      }
+      if error != nil || status >= 400 {
+        completion(status, nil, total)
+      } else {
+        completion(status, data, total)
+      }
+    }
+    task.resume()
+  }
+
+  private func unique(_ values: [String]) -> [String] {
+    var seen = Set<String>()
+    var output: [String] = []
+    for value in values where !value.isEmpty {
+      if seen.insert(value).inserted { output.append(value) }
+    }
+    return output
+  }
+}

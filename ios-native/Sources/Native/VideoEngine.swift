@@ -50,12 +50,22 @@ final class VideoEngine: NSObject {
   private var pipDelegate: PictureInPictureDelegate?
   private var restoringProgrammatically = false
   private var backupURLs: [String] = []
-  private var disableProxy = false
+  private var useLocalProxy = true
+  private var isPreload = false
+  private var proxyVideoToken: String?
+  private var proxyAudioToken: String?
   private var audioPlayer: AVPlayer?
   private var audioItem: AVPlayerItem?
   private var audioStatusObservation: NSKeyValueObservation?
   private var audioBackupURLs: [String] = []
   private var wantsSeparateAudio = false
+  /// The video track must be ready before the independent audio player is
+  /// allowed to start. Otherwise a quality switch or a slow video track shows
+  /// the poster/spinner while the audio is already playing.
+  private var videoReady = false
+  /// Set while a new quality is being resolved; prevents the progress sync
+  /// from immediately restarting the just-paused audio.
+  private var audioSuspended = false
   private var wantsMuted = false
   private var loop = false
   private var shouldAutoplay = false
@@ -89,6 +99,8 @@ final class VideoEngine: NSObject {
   }
 
   deinit {
+    O11A1MediaProxy.shared.release(token: proxyVideoToken)
+    O11A1MediaProxy.shared.release(token: proxyAudioToken)
     if let observer = timeObserver {
       player.removeTimeObserver(observer)
     }
@@ -142,7 +154,8 @@ final class VideoEngine: NSObject {
     autoplay: Bool,
     muted: Bool,
     loop: Bool,
-    startAt: Double = 0
+    startAt: Double = 0,
+    isPreload: Bool = false
   ) {
     self.headers = headers
     self.loop = loop
@@ -150,10 +163,18 @@ final class VideoEngine: NSObject {
     self.userPaused = false
     self.wantsMuted = muted
     self.startAt = max(0, startAt)
-    // Direct AVURLAsset playback with the browser UA is the reliable path on
-    // device; the resource-loader container is kept only as an explicit
-    // fallback and must not delay or stall the first frame.
-    self.disableProxy = true
+    self.isPreload = isPreload
+    self.useLocalProxy = true
+    self.videoReady = false
+    self.audioSuspended = false
+    O11A1MediaProxy.shared.release(token: proxyVideoToken)
+    O11A1MediaProxy.shared.release(token: proxyAudioToken)
+    proxyVideoToken = nil
+    proxyAudioToken = nil
+    // A reload must never leave the previous track's audio running while the
+    // new video track is still showing its poster/spinner.
+    player.pause()
+    audioPlayer?.pause()
     isPreparingStart = self.startAt > 0.01
     onPreparedForPlayback = nil
     var chain: [String] = []
@@ -171,18 +192,25 @@ final class VideoEngine: NSObject {
     install(url: url)
   }
 
-  private func mediaAsset(for mediaURL: URL, contentType: String) -> AVURLAsset {
-    let path = mediaURL.path.lowercased()
-    if !disableProxy,
-       mediaURL.scheme == "http" || mediaURL.scheme == "https",
-       path.hasSuffix(".m4s") {
-      // AVURLAsset's header option is not honored on every DASH segment
-      // request on newer iOS versions, which makes the CDN answer 403. The
-      // resource loader adds Referer/User-Agent/Cookie to every byte range.
-      // Progressive MP4 keeps the direct path because it already carries the
-      // headers and avoids the resource-loader container quirks.
-      return O11A1MediaLoader.shared.asset(
-        for: mediaURL, headers: headers, contentType: contentType)
+  private func mediaAsset(
+    for mediaURL: URL,
+    contentType: String,
+    backups: [String]
+  ) -> AVURLAsset {
+    if useLocalProxy,
+       mediaURL.scheme == "http" || mediaURL.scheme == "https" {
+      if let local = O11A1MediaProxy.shared.localURL(
+        for: [mediaURL.absoluteString] + backups,
+        headers: headers,
+        contentType: contentType,
+        preload: isPreload) {
+        O11A1Trace.mark(
+          "media", "\(traceName) proxy asset host=\(mediaURL.host ?? "?")")
+        return AVURLAsset(url: local, options: [
+          "AVURLAssetOutOfBandMIMETypeKey": contentType,
+        ])
+      }
+      useLocalProxy = false
     }
     return AVURLAsset(url: mediaURL, options: [
       "AVURLAssetHTTPHeaderFieldsKey": headers,
@@ -193,9 +221,10 @@ final class VideoEngine: NSObject {
   }
 
   private func canFallbackFromProxy(_ url: String) -> Bool {
-    guard !disableProxy, let mediaURL = URL(string: url),
-          mediaURL.scheme == "http" || mediaURL.scheme == "https",
-          mediaURL.path.lowercased().hasSuffix(".m4s") else { return false }
+    guard useLocalProxy, let mediaURL = URL(string: url),
+          mediaURL.scheme == "http" || mediaURL.scheme == "https" else {
+      return false
+    }
     return true
   }
 
@@ -225,7 +254,13 @@ final class VideoEngine: NSObject {
   private func setupAudioItem(url: String) {
     guard let mediaURL = URL(string: url), !url.isEmpty else { return }
     audioStatusObservation?.invalidate()
-    let asset = mediaAsset(for: mediaURL, contentType: "audio/mp4")
+    O11A1MediaProxy.shared.release(token: proxyAudioToken)
+    proxyAudioToken = nil
+    let asset = mediaAsset(
+      for: mediaURL, contentType: "audio/mp4", backups: audioBackupURLs)
+    if asset.url.host == "127.0.0.1" {
+      proxyAudioToken = asset.url.deletingPathExtension().lastPathComponent
+    }
     let item = AVPlayerItem(asset: asset)
     item.preferredForwardBufferDuration = 2
     audioItem = item
@@ -236,6 +271,9 @@ final class VideoEngine: NSObject {
     wantsSeparateAudio = true
     player.isMuted = true
     audio.replaceCurrentItem(with: item)
+    // Replacing an item on a playing AVPlayer keeps the player's rate. Force
+    // the audio to stay silent until the video item becomes ready.
+    audio.pause()
     audioStatusObservation = item.observe(\.status, options: [.new, .initial]) {
       [weak self] observed, _ in
       guard let self = self else { return }
@@ -251,7 +289,8 @@ final class VideoEngine: NSObject {
               completionHandler: { _ in }
             )
           }
-          if self.player.timeControlStatus == .playing {
+          if self.videoReady, !self.audioSuspended,
+             self.player.timeControlStatus == .playing {
             self.resumeAudio()
           }
         }
@@ -259,7 +298,7 @@ final class VideoEngine: NSObject {
         DispatchQueue.main.async {
           guard self.audioPlayer?.currentItem === observed else { return }
           if self.canFallbackFromProxy(url) {
-            self.disableProxy = true
+            self.useLocalProxy = false
             O11A1Trace.mark(
               "media", "\(self.traceName) audio proxy failed, retry direct")
             self.setupAudioItem(url: url)
@@ -296,7 +335,8 @@ final class VideoEngine: NSObject {
   }
 
   private func resumeAudio() {
-    guard let audio = audioPlayer, let item = audio.currentItem,
+    guard !audioSuspended, videoReady, let audio = audioPlayer,
+          let item = audio.currentItem,
           item.status == .readyToPlay else { return }
     audio.play()
     if player.rate > 0.01 {
@@ -307,6 +347,10 @@ final class VideoEngine: NSObject {
   private func syncAudio(videoTime: Double) {
     guard let audio = audioPlayer, let item = audio.currentItem,
           item.status == .readyToPlay else { return }
+    guard !audioSuspended, videoReady else {
+      if audio.timeControlStatus == .playing { audio.pause() }
+      return
+    }
     let playing = player.timeControlStatus == .playing
     if playing {
       if audio.timeControlStatus != .playing {
@@ -342,20 +386,28 @@ final class VideoEngine: NSObject {
     }
     resetSpeed()
     publish(.buffering)
+    videoReady = false
+    audioPlayer?.pause()
     installStartedAt = O11A1Trace.now
     loggedPlaying = false
     lastBufferEmpty = nil
     lastKeepUp = nil
     O11A1Trace.mark("media", "\(traceName) install host=\(mediaURL.host ?? "?") startAt=\(String(format: "%.1f", startAt))")
-    let asset = mediaAsset(for: mediaURL, contentType: "video/mp4")
+    O11A1MediaProxy.shared.release(token: proxyVideoToken)
+    proxyVideoToken = nil
+    let asset = mediaAsset(
+      for: mediaURL, contentType: "video/mp4", backups: backupURLs)
+    if asset.url.host == "127.0.0.1" {
+      proxyVideoToken = asset.url.deletingPathExtension().lastPathComponent
+    }
     let item = AVPlayerItem(asset: asset)
-    item.preferredForwardBufferDuration = 2
+    item.preferredForwardBufferDuration = 8
     let watchdog = DispatchWorkItem { [weak self] in
       guard let self = self, self.player.currentItem === item,
             item.status != .readyToPlay else { return }
       O11A1Trace.mark("media", "\(self.traceName) load watchdog timeout")
       if self.canFallbackFromProxy(url) {
-        self.disableProxy = true
+        self.useLocalProxy = false
         O11A1Trace.mark(
           "media", "\(self.traceName) proxy timeout, retry direct")
         self.install(url: url)
@@ -371,7 +423,7 @@ final class VideoEngine: NSObject {
       }
     }
     loadWatchdog = watchdog
-    DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: watchdog)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: watchdog)
     let diagnose = DispatchWorkItem { [weak self, weak item] in
       guard let self = self, let item = item,
             self.player.currentItem === item else { return }
@@ -389,6 +441,7 @@ final class VideoEngine: NSObject {
     statusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] observed, _ in
       guard let self = self else { return }
       if observed.status == .readyToPlay {
+        guard self.player.currentItem === observed else { return }
         O11A1Trace.mark(
           "media",
           "\(self.traceName) ready duration=\(String(format: "%.1f", observed.duration.seconds)) \(O11A1Trace.since(self.installStartedAt))")
@@ -400,6 +453,7 @@ final class VideoEngine: NSObject {
             "\(self.traceName) accessLog bytes=\(event.numberOfBytesTransferred) bitrate=\(Int(event.observedBitrate)) server=\(event.serverAddress ?? "-")")
         }
         DispatchQueue.main.async {
+          self.videoReady = true
           self.publish(.buffering)
           var start = self.startAt
           let duration = observed.duration.seconds
@@ -419,6 +473,7 @@ final class VideoEngine: NSObject {
               self.publish(.idle)
             } else if self.shouldAutoplay {
               self.player.play()
+              self.resumeAudio()
             }
           }
           if start > 0 {
@@ -434,6 +489,7 @@ final class VideoEngine: NSObject {
           }
         }
       } else if observed.status == .failed {
+        guard self.player.currentItem === observed else { return }
         let error = observed.error.map {
           "\(($0 as NSError).domain)/\(($0 as NSError).code) \($0.localizedDescription)"
         } ?? "?"
@@ -449,8 +505,10 @@ final class VideoEngine: NSObject {
         self.loadWatchdog = nil
         DispatchQueue.main.async {
           self.publish(.idle)
+          self.videoReady = false
+          self.audioPlayer?.pause()
           if self.canFallbackFromProxy(url) {
-            self.disableProxy = true
+            self.useLocalProxy = false
             O11A1Trace.mark(
               "media", "\(self.traceName) proxy failed, retry direct")
             self.install(url: url)
@@ -583,6 +641,10 @@ final class VideoEngine: NSObject {
     }
     let speed = phase == .buffering ? smoothedSpeed : 0
     onLoadStatus?(VideoLoadStatus(phase: phase, bytesPerSecond: speed))
+    if !isPreload {
+      O11A1MediaProxy.shared.setCurrentBuffering(
+        phase == .buffering || phase == .connecting)
+    }
   }
 
   private func resetSpeed() {
@@ -638,7 +700,8 @@ final class VideoEngine: NSObject {
     userPaused = false
     shouldAutoplay = true
     player.play()
-    if audioPlayer?.currentItem?.status == .readyToPlay {
+    if !audioSuspended, videoReady,
+       audioPlayer?.currentItem?.status == .readyToPlay {
       audioPlayer?.play()
     }
   }
@@ -658,6 +721,13 @@ final class VideoEngine: NSObject {
     userPaused = true
     shouldAutoplay = false
     player.pause()
+    audioPlayer?.pause()
+  }
+
+  /// Stop only the independent audio track, keeping the current picture and
+  /// playback intent intact. Used while a new quality is being resolved.
+  func suspendAudio() {
+    audioSuspended = true
     audioPlayer?.pause()
   }
 
@@ -764,7 +834,19 @@ final class VideoEngine: NSObject {
     isPreparingStart = false
     onPreparedForPlayback = nil
     resetSpeed()
+    O11A1MediaProxy.shared.release(token: proxyVideoToken)
+    O11A1MediaProxy.shared.release(token: proxyAudioToken)
+    proxyVideoToken = nil
+    proxyAudioToken = nil
     publish(.idle)
+  }
+
+  /// A preloaded engine keeps its cache but stops being a low-priority asset
+  /// once the user swipes to it.
+  func promoteToCurrent() {
+    isPreload = false
+    O11A1MediaProxy.shared.promote(token: proxyVideoToken)
+    O11A1MediaProxy.shared.promote(token: proxyAudioToken)
   }
 
   fileprivate func pipWillRestore() {

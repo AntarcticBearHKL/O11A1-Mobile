@@ -177,6 +177,11 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     }
     if currentIndex >= 0, engine.player.currentItem != nil,
        playerView.superview != nil {
+      if engine.player.currentItem?.status == .readyToPlay {
+        playerView.alpha = 1
+        backdropHost.alpha = 1
+        page(at: currentIndex)?.hideLoading()
+      }
       engine.play()
       danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
     } else if !items.isEmpty {
@@ -233,6 +238,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     danmakuOverlay.removeFromSuperview()
     playerView.removeFromSuperview()
     detachBackdrop()
+    releasePreloads()
     if pages.indices.contains(currentIndex) {
       pages[currentIndex].setPaused(false)
     }
@@ -270,6 +276,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     handoffTaken = false
     suspended = false
     self.engine = engine
+    engine.promoteToCurrent()
     engine.playerLayer.videoGravity = .resizeAspect
     engine.setLoop(true)
     engine.onEnd = nil
@@ -365,11 +372,13 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
   private func configureEngine() {
     engine.onReady = { [weak self] in
-      guard let self = self, self.active, !self.suspended,
-            !self.handoffTaken else { return }
+      guard let self = self, self.active, !self.handoffTaken else { return }
       self.playerView.alpha = 1
       self.backdropHost.alpha = 1
       self.page(at: self.currentIndex)?.hideLoading()
+      // A ready video that finished loading while the feed was suspended must
+      // update the page UI, but it must not start audio in the background.
+      guard !self.suspended else { return }
       self.engine.play()
       self.danmakuOverlay.setPlaybackActive(true, at: self.engine.currentTime)
     }
@@ -553,6 +562,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     detachBackdrop()
 
     engine = preloaded.engine
+    engine.promoteToCurrent()
     engine.playerLayer.videoGravity = .resizeAspect
     engine.setMuted(false)
     playerView = PlayerLayerView(playerLayer: engine.playerLayer)
@@ -642,7 +652,8 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       autoplay: false,
       muted: true,
       loop: true,
-      startAt: resumeSeconds(for: item))
+      startAt: resumeSeconds(for: item),
+      isPreload: true)
     preloadedVideos[key] = PreloadedVideo(engine: preload, source: source)
     trimPreloads()
   }
