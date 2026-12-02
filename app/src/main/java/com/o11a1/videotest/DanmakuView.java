@@ -68,6 +68,7 @@ final class DanmakuView extends FrameLayout {
     private boolean destroyed = false;
     private ErrorListener onError;
     private Runnable onRecover;
+    private Runnable onEmpty;
     private TraceListener onTrace;
     private boolean loggedSpawn = false;
     private final Runnable loadWatchdog = () -> {
@@ -111,6 +112,11 @@ final class DanmakuView extends FrameLayout {
 
     void setOnRecover(Runnable value) {
         onRecover = value;
+    }
+
+    /** Called only when the server confirms the video genuinely has no danmaku. */
+    void setOnEmpty(Runnable value) {
+        onEmpty = value;
     }
 
     void setOnTrace(TraceListener value) {
@@ -213,10 +219,11 @@ final class DanmakuView extends FrameLayout {
                 }
                 removeCallbacks(loadWatchdog);
                 if (requestOk) {
-                    trace("服务器返回原始弹幕 "
-                        + (array == null ? 0 : array.length()) + " 条");
+                    int rawCount = array == null ? 0 : array.length();
+                    trace("服务器返回原始弹幕 " + rawCount + " 条");
                     trace("解析后可用弹幕 " + count + " 条");
-                    if (count == 0 && attempt == 0) {
+                    if (count == 0 && attempt == 0
+                        && (array == null || array.length() == 0)) {
                         // The CDN occasionally answers with a transient empty
                         // stub; verify once before treating it as "no danmaku".
                         android.util.Log.i("O11A1",
@@ -236,9 +243,20 @@ final class DanmakuView extends FrameLayout {
                     reset();
                     spawnIndex = lowerBound(positionMs);
                     if (count == 0) {
-                        errorShowing = true;
-                        errorMessage = "弹幕未显示：接口返回成功，但没有任何弹幕数据";
-                        if (enabled && onError != null) onError.onError(errorMessage);
+                        errorShowing = false;
+                        errorMessage = null;
+                        if (onRecover != null) onRecover.run();
+                        if (array != null && array.length() == 0) {
+                            trace("弹幕加载完成：该视频没有弹幕");
+                            if (onEmpty != null) onEmpty.run();
+                        } else {
+                            // Successful response, but the rows could not be
+                            // parsed into any usable comment.
+                            errorShowing = true;
+                            errorMessage = "弹幕未显示：接口返回成功，但弹幕数据解析失败";
+                            trace(errorMessage);
+                            if (enabled && onError != null) onError.onError(errorMessage);
+                        }
                     } else {
                         errorShowing = false;
                         if (onRecover != null) onRecover.run();

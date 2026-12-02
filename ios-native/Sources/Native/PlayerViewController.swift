@@ -305,6 +305,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       self?.danmakuErrorView.hide()
       self?.dismissDanmakuAlert()
     }
+    danmakuOverlay.onStatusEmpty = { [weak self] in
+      guard let self = self else { return }
+      self.danmakuErrorView.hide()
+      self.dismissDanmakuAlert()
+    }
     danmakuOverlay.errorEligible = { [weak self] in
       guard let self = self else { return false }
       return !self.isMiniWindow && !self.isSystemPip && self.engine.isPlaying
@@ -796,6 +801,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         guard let self = self, let adopted = adopted,
               self.engine === adopted else { return }
         self.handoffLowReady = true
+        self.videoFrameReady = true
+        self.initialSeekPending = false
         self.poster.isHidden = true
         self.pausedVeil.isHidden = true
         self.loadingView.hide()
@@ -1633,6 +1640,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     wheel.currentText = format(seconds)
     wheel.durationText = format(duration)
     if item.roomId == 0 {
+      // Re-arm here as well as on the play/pause edge. A late CID, an
+      // interrupted resume seek or a load that finishes before videoFrameReady
+      // used to leave the overlay disarmed even though the picture was
+      // already advancing.
+      if videoFrameReady, !initialSeekPending, !isMiniWindow,
+         !isSystemPip, !isScrubbing, engine.isPlaying {
+        danmakuOverlay.setPlaybackActive(true, at: seconds)
+      }
       danmakuOverlay.setTime(seconds)
     }
   }

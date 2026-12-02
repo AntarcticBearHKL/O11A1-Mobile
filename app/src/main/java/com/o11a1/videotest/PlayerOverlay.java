@@ -427,6 +427,15 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 danmakuDialog = null;
             }
         });
+        danmaku.setOnEmpty(() -> {
+            danmakuError.setVisibility(View.GONE);
+            danmakuErrorCid = 0;
+            danmakuErrorAt = 0;
+            if (danmakuDialog != null) {
+                danmakuDialog.dismiss();
+                danmakuDialog = null;
+            }
+        });
         danmaku.setOnTrace(this::appendDanmakuLog);
 
         contentHost = new FrameLayout(context);

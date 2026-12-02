@@ -3,6 +3,7 @@ import UIKit
 final class DanmakuOverlayView: UIView {
   var onStatusError: ((String) -> Void)?
   var onStatusRecover: (() -> Void)?
+  var onStatusEmpty: (() -> Void)?
   var onTrace: ((String) -> Void)?
   /// Set by the player so a failure is only surfaced once the video is actually
   /// playing and visible, never while the player is still preparing or minimized.
@@ -185,12 +186,20 @@ final class DanmakuOverlayView: UIView {
         self.retryWork = nil
         self.loadWatchdog?.cancel()
         self.loadWatchdog = nil
-        if cleaned.isEmpty {
+        if cleaned.isEmpty, values.isEmpty {
+          // A successful, genuinely empty response means the video simply
+          // has no danmaku. This is not a loading failure and must not offer
+          // a retry or show the red error pill.
+          self.errorShowing = false
+          self.loadedCid = cid
+          self.loadingCid = 0
+          self.onTrace?("弹幕加载完成：该视频没有弹幕")
+          self.onStatusRecover?()
+          self.onStatusEmpty?()
+        } else if cleaned.isEmpty {
           self.errorShowing = true
-          let reason = values.isEmpty
-            ? "接口返回成功，但没有任何弹幕数据"
-            : "弹幕数据解析失败（原始 \(values.count) 条，可用 0 条）"
-          self.onStatusError?("弹幕未显示：\(reason)\n轻点重试")
+          self.onStatusError?(
+            "弹幕未显示：弹幕数据解析失败（原始 \(values.count) 条，可用 0 条）\n轻点重试")
         } else {
           self.errorShowing = false
           self.onStatusRecover?()
@@ -198,7 +207,7 @@ final class DanmakuOverlayView: UIView {
         O11A1Trace.mark(
           "danmaku", "ready cid=\(cid) items=\(self.items.count)")
         self.onTrace?("弹幕加载完成，共 \(self.items.count) 条")
-        if self.enabled {
+        if self.enabled, !self.items.isEmpty {
           if self.playbackActive {
             self.pump()
           } else {
@@ -287,6 +296,13 @@ final class DanmakuOverlayView: UIView {
       "danmaku", "playback active=\(active) at=\(String(format: "%.2f", target))")
     if active {
       playbackActive = true
+      if loadedCid == cid {
+        onTrace?(items.isEmpty
+          ? "视频已开始播放；该视频没有弹幕"
+          : "视频已开始播放，弹幕开始同步")
+      } else {
+        onTrace?("视频已开始播放，等待弹幕数据")
+      }
       resetPlayback(clearLabels: true)
       lastTime = target
       guard enabled, cid > 0 else { return }
