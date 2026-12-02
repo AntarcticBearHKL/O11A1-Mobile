@@ -65,6 +65,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private boolean handedBack = false;
     private boolean openingTransition = false;
     private boolean openingStarted = false;
+    private ValueAnimator openingAnimator;
     private final FrameLayout videoStage;
     private final FrameLayout contentHost;
     private final ImageView poster;
@@ -875,6 +876,8 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         animator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 openingTransition = false;
+                openingAnimator = null;
+                if (closing) return;
                 layoutStage();
                 contentHost.setAlpha(1f);
                 bringChildToFront(contentHost);
@@ -887,6 +890,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 updatePlayState(engine.isPlaying());
             }
         });
+        openingAnimator = animator;
         animator.start();
     }
 
@@ -1861,6 +1865,17 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             return;
         }
         returningToFeed = true;
+        if (openingAnimator != null) {
+            openingAnimator.cancel();
+            openingAnimator = null;
+        }
+        openingTransition = false;
+        animate().cancel();
+        setTranslationX(0f);
+        setAlpha(1f);
+        videoStage.setTranslationY(0f);
+        contentHost.setTranslationY(0f);
+        bottomPanel.setTranslationY(0f);
         FrameLayout.LayoutParams params =
             (FrameLayout.LayoutParams) videoStage.getLayoutParams();
         final int startTop = params.topMargin;
