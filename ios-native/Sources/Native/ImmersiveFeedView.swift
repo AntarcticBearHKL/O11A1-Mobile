@@ -34,7 +34,6 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var active = false
   private var suspended = false
   private var moreRequested = false
-  private var lastHapticIndex = -1
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -87,6 +86,13 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    // The feed has no top control bar: let comments use the space just below
+    // the status bar instead of the player's taller inset.
+    danmakuOverlay.setTopInset(max(8, safeAreaInsets.top), animated: false)
   }
 
   func setItems(_ values: [VideoItem]) {
@@ -460,10 +466,6 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
        engine.isPlaying {
       return
     }
-    if currentIndex >= 0, index != lastHapticIndex {
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    }
-    lastHapticIndex = index
     saveCurrentProgress()
     currentIndex = index
     token += 1
@@ -741,8 +743,8 @@ private final class ImmersivePageView: UIView {
       playLabel.trailingAnchor.constraint(lessThanOrEqualTo: title.trailingAnchor),
       playLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -122),
 
-      rail.widthAnchor.constraint(equalToConstant: 74),
-      rail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+      rail.widthAnchor.constraint(equalToConstant: 52),
+      rail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
       rail.topAnchor.constraint(equalTo: topAnchor),
       rail.bottomAnchor.constraint(equalTo: bottomAnchor),
 

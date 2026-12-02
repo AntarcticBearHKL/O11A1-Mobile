@@ -251,9 +251,6 @@ final class ImmersiveFeedView extends FrameLayout {
     private void activate(int index) {
         if (!active || suspended || index < 0 || index >= items.size()) return;
         if (index == currentIndex && engine != null && engine.isPlaying()) return;
-        if (currentIndex >= 0 && index != currentIndex) {
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-        }
         saveCurrentProgress();
         currentIndex = index;
         token += 1;

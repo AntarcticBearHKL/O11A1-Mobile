@@ -408,12 +408,11 @@ final class DanmakuOverlayView: UIView {
     syncLaneCount(layout.lanes, laneHeight: layout.laneHeight)
 
     var chosen = -1
-    var oldestFree = CFTimeInterval.greatestFiniteMagnitude
+    // Prefer the highest lane that is free, so comments fill from the top of
+    // the allowed area downward instead of scattering across it.
     for lane in 0..<layout.lanes where laneFreeAt[lane] <= now {
-      if laneFreeAt[lane] < oldestFree {
-        oldestFree = laneFreeAt[lane]
-        chosen = lane
-      }
+      chosen = lane
+      break
     }
     guard chosen >= 0 else { return false }
 

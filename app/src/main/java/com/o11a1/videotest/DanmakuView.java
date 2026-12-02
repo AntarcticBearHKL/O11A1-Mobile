@@ -53,7 +53,7 @@ final class DanmakuView extends FrameLayout {
     private long positionMs = 0;
     private long lastPositionMs = 0;
     private int spawnIndex = 0;
-    private int lane = 0;
+    private final List<Long> laneFreeAt = new ArrayList<>();
     private int loadToken = 0;
     private long loadStartedAt = 0;
     private int failureCount = 0;
@@ -393,6 +393,7 @@ final class DanmakuView extends FrameLayout {
     private void clearActive() {
         for (Active item : active) removeView(item.view);
         active.clear();
+        laneFreeAt.clear();
     }
 
     private void tick() {
@@ -406,7 +407,7 @@ final class DanmakuView extends FrameLayout {
                 spawnIndex += 1;
                 continue;
             }
-            spawn(item, now);
+            if (!spawn(item, now)) break;
             spawnIndex += 1;
         }
         float width = getWidth();
@@ -429,7 +430,21 @@ final class DanmakuView extends FrameLayout {
         postOnAnimation(ticker);
     }
 
-    private void spawn(Item item, long now) {
+    private boolean spawn(Item item, long now) {
+        float laneHeight = NativeTheme.dp(context, 24);
+        int lanes = Math.max(1, (int) ((getHeight() * 0.55f) / laneHeight));
+        while (laneFreeAt.size() < lanes) laneFreeAt.add(0L);
+        while (laneFreeAt.size() > lanes) laneFreeAt.remove(laneFreeAt.size() - 1);
+        int chosen = -1;
+        // Fill the highest free lane first instead of round-robining across
+        // the whole area.
+        for (int i = 0; i < lanes; i += 1) {
+            if (laneFreeAt.get(i) <= now) {
+                chosen = i;
+                break;
+            }
+        }
+        if (chosen < 0) return false;
         if (active.size() >= MAX_ACTIVE) {
             Active oldest = active.remove(0);
             removeView(oldest.view);
@@ -445,15 +460,14 @@ final class DanmakuView extends FrameLayout {
         int maxWidth = Math.max(NativeTheme.dp(context, 120), getWidth() - NativeTheme.dp(context, 32));
         view.setMaxWidth(maxWidth);
         addView(view, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        float laneHeight = NativeTheme.dp(context, 24);
-        int lanes = Math.max(1, (int) ((getHeight() * 0.55f) / laneHeight));
-        float y = NativeTheme.dp(context, 12) + (lane % lanes) * laneHeight;
-        lane += 1;
+        float y = NativeTheme.dp(context, 12) + chosen * laneHeight;
         view.setY(y);
         view.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         float speed = Math.max(NativeTheme.dp(context, 80), getWidth() * 0.18f);
         view.setTranslationX(getWidth());
+        laneFreeAt.set(chosen, now + Math.round(
+            (view.getMeasuredWidth() + NativeTheme.dp(context, 18)) / speed * 1000f));
         Active entry = new Active();
         entry.view = view;
         entry.startedAt = now;
@@ -465,6 +479,7 @@ final class DanmakuView extends FrameLayout {
             trace("首条弹幕已显示（视频 "
                 + String.format(java.util.Locale.CHINA, "%.1f", item.time) + " 秒）");
         }
+        return true;
     }
 
     void send(String text, long progressMs) {
