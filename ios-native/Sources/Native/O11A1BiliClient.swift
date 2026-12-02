@@ -96,6 +96,11 @@ final class O11A1BiliClient {
   static let userAgent = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
   static let desktopUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
+  /// The CDN answers 403 with the Android WebView UA above on DASH tracks.
+  /// API calls keep that UA, but media byte ranges must use a browser UA the
+  /// CDN accepts (verified on device: Android UA 403, desktop/iPhone 206).
+  static let mediaUserAgent = desktopUserAgent
+
   private let cookies = O11A1CookieStore()
   private let apiSession: URLSession
   private let buvidLock = NSLock()
@@ -3093,7 +3098,7 @@ final class O11A1BiliClient {
 
   func mediaHeaders() -> [String: String] {
     var headers: [String: String] = [
-      "User-Agent": Self.userAgent,
+      "User-Agent": Self.mediaUserAgent,
       "Referer": "https://www.bilibili.com/",
       "Origin": "https://www.bilibili.com",
       "Accept": "*/*",

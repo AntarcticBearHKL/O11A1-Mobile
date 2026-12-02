@@ -28,6 +28,13 @@ import java.util.concurrent.TimeUnit;
 import okhttp3.OkHttpClient;
 
 final class VideoEngine {
+    // The Bilibili CDN answers 403 to the Android WebView UA on DASH byte
+    // ranges; a desktop browser UA is accepted (verified on device). API
+    // requests keep their existing UA, only media requests use this one.
+    private static final String MEDIA_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
     interface Listener {
         void onProgress(long positionMs, long durationMs, boolean playing);
         void onReady();
@@ -76,7 +83,7 @@ final class VideoEngine {
             .retryOnConnectionFailure(true)
             .build();
         Map<String, String> headers = new HashMap<>();
-        headers.put("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
+        headers.put("User-Agent", MEDIA_UA);
         headers.put("Referer", "https://www.bilibili.com/");
         headers.put("Origin", "https://www.bilibili.com");
         headers.put("Accept", "*/*");
@@ -209,7 +216,7 @@ final class VideoEngine {
             .readTimeout(25, TimeUnit.SECONDS)
             .build();
         Map<String, String> headers = new HashMap<>();
-        headers.put("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
+        headers.put("User-Agent", MEDIA_UA);
         headers.put("Referer", "https://www.bilibili.com/");
         headers.put("Origin", "https://www.bilibili.com");
         String cookie = cookies.header();
