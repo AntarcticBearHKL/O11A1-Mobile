@@ -32,7 +32,7 @@ import java.util.concurrent.Executors;
  */
 final class FeedView extends FrameLayout {
     interface Host {
-        void onOpenPlayer(VideoItem item, View source);
+        void onOpenPlayer(VideoItem item, View source, ImmersiveFeedView.Handoff handoff);
         void onOpenProfile(long mid);
         void onToolbarHidden(boolean hidden);
         void onSearchVisibility(boolean visible);
@@ -187,8 +187,9 @@ final class FeedView extends FrameLayout {
         list.setVisibility(immersiveMode ? GONE : VISIBLE);
 
         immersive = new ImmersiveFeedView(context, api, cookies, new ImmersiveFeedView.Listener() {
-            @Override public void onOpen(VideoItem item, View source) {
-                if (host != null) host.onOpenPlayer(item, source);
+            @Override public void onOpen(VideoItem item, View source,
+                                         ImmersiveFeedView.Handoff handoff) {
+                if (host != null) host.onOpenPlayer(item, source, handoff);
             }
 
             @Override public void onProfile(long mid) {
@@ -626,7 +627,7 @@ final class FeedView extends FrameLayout {
         if (searchView != null) return;
         searchView = new SearchView(context, api, item -> {
             if (searchOpen) closeSearch(false);
-            host.onOpenPlayer(item, null);
+            host.onOpenPlayer(item, null, null);
         }, this::closeSearchFromButton);
         addView(searchView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         searchView.setVisibility(View.GONE);
@@ -988,7 +989,7 @@ final class FeedView extends FrameLayout {
             if (grid && holder.gridCard != null) {
                 holder.gridCard.setItem(item, () -> {
                     if (!canOpenCard()) return;
-                    host.onOpenPlayer(item, holder.gridCard.mediaHost());
+                    host.onOpenPlayer(item, holder.gridCard.mediaHost(), null);
                 });
             } else if (holder.card != null) {
                 holder.card.setItem(item,
@@ -998,7 +999,7 @@ final class FeedView extends FrameLayout {
                     },
                     () -> {
                         if (!canOpenCard()) return;
-                        host.onOpenPlayer(item, holder.card.mediaHost());
+                        host.onOpenPlayer(item, holder.card.mediaHost(), null);
                     });
             }
         }

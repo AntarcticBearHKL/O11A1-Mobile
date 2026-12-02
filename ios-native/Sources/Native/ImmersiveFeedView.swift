@@ -2,7 +2,7 @@ import UIKit
 
 /// Full-page home feed: one video per screen, autoplay and a right-side rail.
 final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
-  var onOpen: ((VideoItem, UIView) -> Void)?
+  var onOpen: ((VideoItem, UIView, PreviewHandoff?) -> Void)?
   var onProfile: ((Int64) -> Void)?
   var onNeedMore: (() -> Void)?
   var onToolbarHidden: ((Bool) -> Void)?
@@ -13,8 +13,10 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var pages: [ImmersivePageView] = []
   private var pageHeightConstraints: [NSLayoutConstraint] = []
   private var currentIndex = -1
-  private let engine = VideoEngine(name: "immersive")
+  private var engine = VideoEngine(name: "immersive")
   private lazy var playerView = PlayerLayerView(playerLayer: engine.playerLayer)
+  private var lastSource: PlaySource?
+  private var handoffTaken = false
   private var token = 0
   private var active = false
   private var suspended = false
@@ -54,7 +56,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
     ])
 
-    engine.playerLayer.videoGravity = .resizeAspectFill
+    engine.playerLayer.videoGravity = .resizeAspect
     playerView.isUserInteractionEnabled = false
     playerView.alpha = 0
     configureEngine()
@@ -74,8 +76,11 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
     if reset {
       token += 1
-      engine.pause()
-      playerView.removeFromSuperview()
+      if !handoffTaken {
+        engine.pause()
+        playerView.removeFromSuperview()
+      }
+      lastSource = nil
       NSLayoutConstraint.deactivate(pageHeightConstraints)
       pageHeightConstraints.removeAll()
       pages.forEach { $0.removeFromSuperview() }
@@ -113,12 +118,21 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
   func pause() {
     suspended = true
-    engine.pause()
+    if !handoffTaken {
+      engine.pause()
+    }
   }
 
   func resume() {
     guard active else { return }
     suspended = false
+    if handoffTaken {
+      rebuildEngine()
+      if !items.isEmpty {
+        activate(currentIndex >= 0 ? currentIndex : 0)
+      }
+      return
+    }
     if currentIndex >= 0, engine.player.currentItem != nil,
        playerView.superview != nil {
       engine.play()
@@ -132,15 +146,58 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     active = false
     currentIndex = -1
     token += 1
-    engine.pause()
-    playerView.removeFromSuperview()
+    if !handoffTaken {
+      engine.pause()
+      playerView.removeFromSuperview()
+    }
     scroll.setContentOffset(.zero, animated: false)
   }
 
   func destroy() {
     token += 1
-    engine.stop()
+    if !handoffTaken {
+      engine.stop()
+      playerView.removeFromSuperview()
+    }
+  }
+
+  /// Hand the currently playing page to the full player so the same video keeps
+  /// rendering while its container morphs from full screen into the top half.
+  func takeHandoff() -> PreviewHandoff? {
+    guard active, !handoffTaken, pages.indices.contains(currentIndex),
+          let source = lastSource, engine.player.currentItem != nil,
+          playerView.superview != nil else { return nil }
+    handoffTaken = true
+    token += 1
+    engine.onReady = nil
+    engine.onError = nil
     playerView.removeFromSuperview()
+    return PreviewHandoff(
+      url: source.url,
+      backup: source.backup,
+      backups: source.backups,
+      seconds: engine.currentTime,
+      duration: engine.duration,
+      quality: source.quality,
+      qualityLabel: source.qualityLabel,
+      engine: engine)
+  }
+
+  func cancelHandoff() {
+    guard handoffTaken else { return }
+    engine.pause()
+    rebuildEngine()
+  }
+
+  private func rebuildEngine() {
+    handoffTaken = false
+    playerView.removeFromSuperview()
+    engine = VideoEngine(name: "immersive")
+    engine.playerLayer.videoGravity = .resizeAspect
+    playerView = PlayerLayerView(playerLayer: engine.playerLayer)
+    playerView.isUserInteractionEnabled = false
+    playerView.alpha = 0
+    configureEngine()
   }
 
   var isScrolling: Bool {
@@ -152,7 +209,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     page.configure(item)
     page.onOpen = { [weak self, weak page] in
       guard let self = self, let page = page else { return }
-      self.onOpen?(item, page)
+      self.onOpen?(item, page, self.takeHandoff())
     }
     page.onProfile = { [weak self] mid in
       self?.onProfile?(mid)
@@ -189,7 +246,8 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   }
 
   private func activate(_ index: Int) {
-    guard active, !suspended, pages.indices.contains(index) else { return }
+    guard active, !suspended, !handoffTaken,
+          pages.indices.contains(index) else { return }
     if index == currentIndex, engine.player.currentItem != nil,
        engine.isPlaying {
       return
@@ -212,6 +270,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         page.hideLoading()
         return
       }
+      self.lastSource = source
       self.playerView.removeFromSuperview()
       self.playerView.frame = page.mediaHost.bounds
       self.playerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -299,7 +358,7 @@ private final class ImmersivePageView: UIView {
     backgroundColor = .black
     clipsToBounds = true
 
-    cover.contentMode = .scaleAspectFill
+    cover.contentMode = .scaleAspectFit
     cover.clipsToBounds = true
     cover.backgroundColor = .black
     addSubview(cover)
@@ -348,7 +407,7 @@ private final class ImmersivePageView: UIView {
 
     rail.axis = .vertical
     rail.alignment = .center
-    rail.spacing = 6
+    rail.spacing = 14
     addSubview(rail)
     rail.translatesAutoresizingMaskIntoConstraints = false
 
@@ -413,7 +472,7 @@ private final class ImmersivePageView: UIView {
 
       rail.widthAnchor.constraint(equalToConstant: 74),
       rail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-      rail.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -104),
+      rail.topAnchor.constraint(equalTo: centerYAnchor, constant: -23),
     ])
 
     let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -458,17 +517,17 @@ private final class ImmersivePageView: UIView {
   private func makeStat(symbol: String, label: UILabel) -> UIView {
     let icon = UIImageView(image: UIImage(
       systemName: symbol,
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)))
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 37, weight: .semibold)))
     icon.tintColor = .white
     icon.contentMode = .scaleAspectFit
     icon.layer.shadowColor = UIColor.black.cgColor
     icon.layer.shadowOpacity = 0.45
     icon.layer.shadowRadius = 3
     icon.layer.shadowOffset = CGSize(width: 0, height: 1)
-    icon.widthAnchor.constraint(equalToConstant: 28).isActive = true
-    icon.heightAnchor.constraint(equalToConstant: 28).isActive = true
+    icon.widthAnchor.constraint(equalToConstant: 46).isActive = true
+    icon.heightAnchor.constraint(equalToConstant: 46).isActive = true
 
-    label.font = NativeTheme.numberFont(11)
+    label.font = NativeTheme.numberFont(11.5)
     label.textColor = .white
     label.textAlignment = .center
     label.layer.shadowColor = UIColor.black.cgColor
@@ -479,7 +538,7 @@ private final class ImmersivePageView: UIView {
     let group = UIStackView(arrangedSubviews: [icon, label])
     group.axis = .vertical
     group.alignment = .center
-    group.spacing = 1
+    group.spacing = 2
     return group
   }
 

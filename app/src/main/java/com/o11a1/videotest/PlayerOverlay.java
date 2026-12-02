@@ -4,6 +4,9 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
@@ -52,6 +55,11 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private final LongConsumer onProfile;
     private Consumer<VideoItem> onOpenVideo;
     private final VideoEngine engine;
+    private final View sourceView;
+    private final boolean handedOff;
+    private final String handoffQualityLabel;
+    private boolean openingTransition = false;
+    private boolean openingStarted = false;
     private final FrameLayout videoStage;
     private final FrameLayout contentHost;
     private final ImageView poster;
@@ -146,12 +154,14 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private final Runnable hideControlsRunnable;
 
     PlayerOverlay(Context context, BiliApi api, CookieStore cookies, VideoItem item,
-                  View sourceView, Runnable onClose, LongConsumer onProfile) {
+                  View sourceView, ImmersiveFeedView.Handoff handoff,
+                  Runnable onClose, LongConsumer onProfile) {
         super(context);
         this.api = api;
         this.cookies = cookies;
         this.extras = new BiliExtras(cookies, api);
         this.item = item;
+        this.sourceView = sourceView;
         this.onClose = onClose;
         this.onProfile = onProfile;
         setBackgroundColor(NativeTheme.surface(context));
@@ -161,9 +171,12 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
 
         statusInset = statusBarHeight(context);
         navInset = navBarHeight(context);
-        engine = new VideoEngine(context, cookies, false);
+        handedOff = handoff != null && handoff.engine != null;
+        handoffQualityLabel = handedOff ? handoff.qualityLabel : "";
+        engine = handedOff ? handoff.engine : new VideoEngine(context, cookies, false);
         live = item.roomId > 0;
-        qualityQn = NativeTheme.quality(context);
+        qualityQn = handedOff && handoff.quality > 0
+            ? handoff.quality : NativeTheme.quality(context);
         initialStartMs = initialStart(context, item);
 
         videoStage = new FrameLayout(context);
@@ -183,6 +196,12 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         videoStage.addView(poster, new LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if (handedOff) {
+            engine.adoptAsPlayer();
+            poster.setVisibility(GONE);
+            engine.view().setAlpha(1f);
+            engine.view().setVisibility(VISIBLE);
+        }
 
         danmaku = new DanmakuView(context, api, extras);
         videoStage.addView(danmaku, new LayoutParams(
@@ -610,13 +629,24 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             }
         });
 
-        if (!live) loadQuality(qualityQn);
-        else {
+        if (!live && !handedOff) loadQuality(qualityQn);
+        else if (live) {
             wheel.setVisibility(View.GONE);
             grid.setVisibility(View.GONE);
             liveChat.setVisibility(View.VISIBLE);
             quality.setText("LIVE");
             startLiveChat();
+        } else {
+            connecting = false;
+            hideLoading();
+            quality.setText(handoffQualityLabel.isEmpty()
+                ? qualityLabel(qualityQn) : handoffQualityLabel);
+            if (handoff != null && handoff.durationMs > 0) {
+                durationMs = handoff.durationMs;
+                wheel.setProgress(handoff.positionMs, handoff.durationMs);
+                grid.setProgress(handoff.positionMs, handoff.durationMs);
+            }
+            updatePlayState(engine.isPlaying());
         }
         if (!live) {
             if (item.cid > 0) {
@@ -677,7 +707,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
 
     private void layoutStage() {
         int width = getWidth();
-        if (width <= 0) return;
+        if (width <= 0 || openingTransition) return;
         int videoHeight = Math.round(width * 9f / 16f);
         FrameLayout.LayoutParams stageParams =
             (FrameLayout.LayoutParams) videoStage.getLayoutParams();
@@ -712,6 +742,82 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         layoutStage();
+        startOpeningTransition();
+    }
+
+    /**
+     * Morph the handed-off feed video from its full-screen frame into the top
+     * half-screen stage so opening the player keeps the same picture on screen.
+     */
+    private void startOpeningTransition() {
+        if (openingStarted || openingTransition
+            || !(sourceView instanceof ImmersiveFeedView.ImmersivePageView)) return;
+        int height = getHeight();
+        int width = getWidth();
+        if (height <= 0 || width <= 0) return;
+        openingStarted = true;
+        FrameLayout.LayoutParams params =
+            (FrameLayout.LayoutParams) videoStage.getLayoutParams();
+        if (params == null) return;
+        final int finalTop = params.topMargin;
+        final int finalHeight = params.height;
+        int sourceTop = 0;
+        int sourceHeight = height;
+        if (sourceView != null && sourceView.getHeight() > 0
+            && sourceView.getWidth() > 0) {
+            int[] location = new int[2];
+            sourceView.getLocationOnScreen(location);
+            int[] own = new int[2];
+            getLocationOnScreen(own);
+            sourceTop = Math.max(0, location[1] - own[1]);
+            sourceHeight = Math.min(height, sourceView.getHeight());
+        }
+        if (sourceHeight <= finalHeight + 4) return;
+        openingTransition = true;
+        params.topMargin = sourceTop;
+        params.height = sourceHeight;
+        videoStage.setLayoutParams(params);
+        bringChildToFront(videoStage);
+        contentHost.setAlpha(0f);
+        topBar.setAlpha(0f);
+        bottomPanel.setAlpha(0f);
+        playButton.setAlpha(0f);
+        danmaku.setAlpha(0f);
+        dim.setAlpha(0f);
+        final int startTop = sourceTop;
+        final int startHeight = sourceHeight;
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(460L);
+        animator.setInterpolator(new DecelerateInterpolator(1.6f));
+        animator.addUpdateListener(animation -> {
+            float t = animation.getAnimatedFraction();
+            FrameLayout.LayoutParams value =
+                (FrameLayout.LayoutParams) videoStage.getLayoutParams();
+            value.topMargin = Math.round(startTop + (finalTop - startTop) * t);
+            value.height = Math.round(startHeight + (finalHeight - startHeight) * t);
+            videoStage.setLayoutParams(value);
+            contentHost.setAlpha(t);
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                openingTransition = false;
+                FrameLayout.LayoutParams value =
+                    (FrameLayout.LayoutParams) videoStage.getLayoutParams();
+                value.topMargin = finalTop;
+                value.height = finalHeight;
+                videoStage.setLayoutParams(value);
+                contentHost.setAlpha(1f);
+                bringChildToFront(contentHost);
+                bringChildToFront(bottomPanel);
+                bringChildToFront(seekBubble);
+                topBar.setAlpha(1f);
+                danmaku.setAlpha(1f);
+                dim.setAlpha(1f);
+                showControls();
+                updatePlayState(engine.isPlaying());
+            }
+        });
+        animator.start();
     }
 
     void start() {

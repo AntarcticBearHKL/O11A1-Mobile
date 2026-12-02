@@ -312,8 +312,9 @@ public final class MainActivity extends Activity
         openHomeModule(type.name().toLowerCase(java.util.Locale.ROOT), title, iconRes, view);
     }
 
-    @Override public void onOpenPlayer(VideoItem item, View source) {
-        openPlayer(item, source);
+    @Override public void onOpenPlayer(VideoItem item, View source,
+                                       ImmersiveFeedView.Handoff handoff) {
+        openPlayer(item, source, handoff);
     }
 
     @Override public void onOpenProfile(long mid) {
@@ -433,6 +434,11 @@ public final class MainActivity extends Activity
     }
 
     private void openPlayer(VideoItem item, View source) {
+        openPlayer(item, source, null);
+    }
+
+    private void openPlayer(VideoItem item, View source,
+                            ImmersiveFeedView.Handoff handoff) {
         if (item == null) return;
         if (sideLyingGesture != null && sideLyingGesture.isSuppressingTap()) return;
         root.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
@@ -446,7 +452,7 @@ public final class MainActivity extends Activity
         tabBar.setHidden(true, true);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         PlayerOverlay view = new PlayerOverlay(this, api, cookies, item, source,
-            () -> closeOverlay(), this::openProfile);
+            handoff, () -> closeOverlay(), this::openProfile);
         view.setOnOpenVideo(value -> {
             closeOverlay();
             openPlayer(value, null);

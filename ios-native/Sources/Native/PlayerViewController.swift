@@ -127,6 +127,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var portraitSettling = false
   private var portraitShrinking = false
   private var openingTransition = false
+  private var openingTimer: Timer?
+  private var openingFrom: CGRect = .zero
+  private var openingTo: CGRect = .zero
+  private var openingStartedAt: CFTimeInterval = 0
   private var backdropCollapsed = false
   var pendingStartSeconds: Double = 0
   private var portraitTransition: CGFloat = 1
@@ -890,32 +894,68 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       let target = view.bounds.width > view.bounds.height
         ? view.bounds : portraitVideoRects().top
       let source = view.convert(sourceFrame, from: nil)
+      videoContainer.backgroundColor = .black
       videoContainer.frame = source
-      let full = view.bounds
-      let scaleX = max(0.05, source.width / max(1, full.width))
-      let scaleY = max(0.05, source.height / max(1, full.height))
-      let origin = CGAffineTransform(
-        translationX: source.midX - full.midX,
-        y: source.midY - full.midY
-      ).scaledBy(x: scaleX, y: scaleY)
-      applyBackdrop(transform: origin, alpha: 0.35)
-      openingTransition = true
-      UIView.animate(withDuration: 0.42, delay: 0,
-                     usingSpringWithDamping: 0.9, initialSpringVelocity: 0.12,
-                     options: [.curveEaseOut, .beginFromCurrentState]) {
-        self.videoContainer.frame = target
-        self.applyBackdrop(transform: .identity, alpha: 1)
-      } completion: { _ in
+      layoutVideoSubviews()
+      danmakuOverlay.alpha = 0
+      ensurePlayerContent().setReveal(0)
+      applyBackdrop(transform: sourceBackdropTransform(source), alpha: 0.35)
+      animateOpening(from: source, to: target)
+      sourceFrame = .zero
+    } else if !isLandscapePlayer {
+      applyPortraitTransition(portraitTransition)
+    }
+  }
+
+  private func sourceBackdropTransform(_ rect: CGRect) -> CGAffineTransform {
+    let full = view.bounds
+    let scaleX = max(0.05, rect.width / max(1, full.width))
+    let scaleY = max(0.05, rect.height / max(1, full.height))
+    return CGAffineTransform(
+      translationX: rect.midX - full.midX,
+      y: rect.midY - full.midY
+    ).scaledBy(x: scaleX, y: scaleY)
+  }
+
+  /// Frame-driven morph: the container and every video subview are laid out on
+  /// each tick, so the playing picture itself glides into the top stage instead
+  /// of snapping to its final size while only the black box animates.
+  private func animateOpening(from: CGRect, to: CGRect) {
+    openingTimer?.invalidate()
+    openingFrom = from
+    openingTo = to
+    openingStartedAt = CACurrentMediaTime()
+    openingTransition = true
+    let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+      guard let self = self else {
+        timer.invalidate()
+        return
+      }
+      let raw = min(1, max(0, (CACurrentMediaTime() - self.openingStartedAt) / 0.42))
+      let eased = CGFloat(1 - pow(1 - raw, 3))
+      let rect = self.lerpRect(self.openingFrom, self.openingTo, eased)
+      self.videoContainer.frame = rect
+      self.layoutVideoSubviews()
+      self.ensurePlayerContent().setReveal(eased)
+      self.applyBackdrop(
+        transform: self.sourceBackdropTransform(rect),
+        alpha: 0.35 + 0.65 * eased)
+      if raw >= 1 {
+        timer.invalidate()
+        if self.openingTimer === timer {
+          self.openingTimer = nil
+        }
         self.openingTransition = false
+        self.danmakuOverlay.alpha = 1
+        self.videoContainer.backgroundColor = .clear
         self.applyBackdrop(transform: .identity, alpha: 1)
         if !self.isLandscapePlayer {
           self.applyPortraitTransition(self.portraitTransition)
         }
       }
-      sourceFrame = .zero
-    } else if !isLandscapePlayer {
-      applyPortraitTransition(portraitTransition)
     }
+    openingTimer = timer
+    RunLoop.main.add(timer, forMode: .common)
   }
 
   private func applyPlaybackTime(seconds: Double, duration: Double) {
@@ -2113,6 +2153,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
   deinit {
     progressLink?.invalidate()
+    openingTimer?.invalidate()
     if let observer = activeObserver {
       NotificationCenter.default.removeObserver(observer)
     }

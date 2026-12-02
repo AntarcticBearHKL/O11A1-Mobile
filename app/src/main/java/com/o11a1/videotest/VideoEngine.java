@@ -130,6 +130,18 @@ final class VideoEngine {
         return playerView;
     }
 
+    /** Show the whole frame instead of cropping it to fill the feed page. */
+    void setFitMode() {
+        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+    }
+
+    /** Continue this preview engine as the full player's playback engine. */
+    void adoptAsPlayer() {
+        setFitMode();
+        player.setVolume(1f);
+        player.setRepeatMode(Player.REPEAT_MODE_OFF);
+    }
+
     ExoPlayer player() {
         return player;
     }

@@ -149,8 +149,14 @@ final class FeedViewController: UIViewController,
       immersiveView.topAnchor.constraint(equalTo: view.topAnchor),
       immersiveView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
-    immersiveView.onOpen = { [weak self] item, source in
-      self?.open(item, source: source)
+    immersiveView.onOpen = { [weak self] item, source, handoff in
+      guard let self = self else { return }
+      if let handoff = handoff, let openPreview = self.onOpenPreview {
+        openPreview(item, source, handoff)
+      } else {
+        self.immersiveView.cancelHandoff()
+        self.open(item, source: source)
+      }
     }
     immersiveView.onProfile = { [weak self] mid in
       self?.onProfile?(mid)

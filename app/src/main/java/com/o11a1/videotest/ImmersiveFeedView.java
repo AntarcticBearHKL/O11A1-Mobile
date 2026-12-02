@@ -37,10 +37,19 @@ import java.util.concurrent.Executors;
 /** Full-page, autoplaying home feed with a TikTok-style pager. */
 final class ImmersiveFeedView extends FrameLayout {
     interface Listener {
-        void onOpen(VideoItem item, View source);
+        void onOpen(VideoItem item, View source, Handoff handoff);
         void onProfile(long mid);
         void onNeedMore();
         void onToolbarHidden(boolean hidden);
+    }
+
+    /** The playing page handed to the full player so the animation is seamless. */
+    static final class Handoff {
+        VideoEngine engine;
+        String qualityLabel = "";
+        int quality = 16;
+        long positionMs = 0;
+        long durationMs = 0;
     }
 
     private final BiliApi api;
@@ -55,6 +64,8 @@ final class ImmersiveFeedView extends FrameLayout {
     private final Handler main = new Handler(Looper.getMainLooper());
     private VideoEngine engine;
     private View playerView;
+    private String currentQualityLabel = "";
+    private int currentQuality = 16;
     private int currentIndex = -1;
     private int token = 0;
     private boolean active = false;
@@ -238,6 +249,26 @@ final class ImmersiveFeedView extends FrameLayout {
         });
     }
 
+    private Handoff takeHandoff(ImmersivePageView page) {
+        if (engine == null || playerView == null) return null;
+        if (playerView.getParent() != page.mediaHost()) return null;
+        if (currentIndex < 0 || currentIndex >= items.size()) return null;
+        Handoff handoff = new Handoff();
+        handoff.engine = engine;
+        handoff.qualityLabel = currentQualityLabel;
+        handoff.quality = currentQuality;
+        handoff.positionMs = Math.max(0, engine.player().getCurrentPosition());
+        handoff.durationMs = Math.max(0, engine.player().getDuration());
+        if (playerView.getParent() instanceof ViewGroup) {
+            ((ViewGroup) playerView.getParent()).removeView(playerView);
+        }
+        engine.setListener(null);
+        engine.adoptAsPlayer();
+        engine = null;
+        playerView = null;
+        return handoff;
+    }
+
     private void play(ImmersivePageView page, VideoItem item, JSONObject value) {
         String url = value.optString("url", "");
         String backup = value.optString("backup", "");
@@ -245,6 +276,8 @@ final class ImmersiveFeedView extends FrameLayout {
             page.hideLoading();
             return;
         }
+        currentQualityLabel = value.optString("qualityLabel", "");
+        currentQuality = value.optInt("quality", currentQuality);
         ensureEngine();
         if (playerView.getParent() instanceof ViewGroup) {
             ((ViewGroup) playerView.getParent()).removeView(playerView);
@@ -260,6 +293,7 @@ final class ImmersiveFeedView extends FrameLayout {
     private void ensureEngine() {
         if (engine != null) return;
         engine = new VideoEngine(getContext(), cookies, true);
+        engine.setFitMode();
         playerView = engine.view();
         playerView.setClickable(false);
         playerView.setFocusable(false);
@@ -330,7 +364,9 @@ final class ImmersiveFeedView extends FrameLayout {
             VideoItem item = items.get(position);
             holder.page.bind(item);
             holder.page.setOnClickListener(v -> {
-                if (listener != null) listener.onOpen(item, holder.page);
+                if (listener != null) {
+                    listener.onOpen(item, holder.page, takeHandoff(holder.page));
+                }
             });
             holder.page.avatarView().setOnClickListener(v -> {
                 if (item.mid > 0 && listener != null) listener.onProfile(item.mid);
@@ -368,7 +404,7 @@ final class ImmersiveFeedView extends FrameLayout {
             int nav = navigationBar(context);
 
             cover = new ImageView(context);
-            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
             addView(cover, new LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
@@ -433,9 +469,8 @@ final class ImmersiveFeedView extends FrameLayout {
             rail.setGravity(Gravity.CENTER_HORIZONTAL);
             LayoutParams railParams = new LayoutParams(
                 NativeTheme.dp(context, 74), LayoutParams.WRAP_CONTENT);
-            railParams.gravity = Gravity.BOTTOM | Gravity.END;
+            railParams.gravity = Gravity.TOP | Gravity.END;
             railParams.rightMargin = NativeTheme.dp(context, 10);
-            railParams.bottomMargin = NativeTheme.dp(context, 104) + nav;
             addView(rail, railParams);
 
             avatar = new ImageView(context);
@@ -462,6 +497,15 @@ final class ImmersiveFeedView extends FrameLayout {
         private static int navigationBar(Context context) {
             int id = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
             return id > 0 ? context.getResources().getDimensionPixelSize(id) : 0;
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            LayoutParams params = (LayoutParams) rail.getLayoutParams();
+            if (params == null) return;
+            params.topMargin = Math.max(0,
+                h / 2 - NativeTheme.dp(getContext(), 23));
+            rail.setLayoutParams(params);
         }
 
         FrameLayout mediaHost() {
@@ -493,7 +537,7 @@ final class ImmersiveFeedView extends FrameLayout {
             owner.setText(item.owner);
             cover.setImageDrawable(null);
             if (!item.pic.isEmpty()) {
-                Glide.with(this).load(item.pic).centerCrop().into(cover);
+                Glide.with(this).load(item.pic).fitCenter().into(cover);
             }
             if (item.ownerFace.isEmpty()) {
                 Glide.with(this).clear(avatar);
@@ -516,11 +560,11 @@ final class ImmersiveFeedView extends FrameLayout {
             icon.setImageResource(iconRes);
             icon.setColorFilter(Color.WHITE);
             row.addView(icon, new LinearLayout.LayoutParams(
-                NativeTheme.dp(getContext(), 26), NativeTheme.dp(getContext(), 26)));
+                NativeTheme.dp(getContext(), 46), NativeTheme.dp(getContext(), 46)));
             TextView value = new TextView(getContext());
             value.setText(NativeTheme.count(count));
             value.setTextColor(Color.WHITE);
-            value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             value.setTypeface(NativeTheme.numberTypeface());
             value.setGravity(Gravity.CENTER);
             value.setShadowLayer(NativeTheme.dp(getContext(), 4), 0, 1, 0xB3000000);
@@ -532,7 +576,7 @@ final class ImmersiveFeedView extends FrameLayout {
         private LinearLayout.LayoutParams statParams() {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            params.topMargin = NativeTheme.dp(getContext(), 12);
+            params.topMargin = NativeTheme.dp(getContext(), 18);
             return params;
         }
     }
