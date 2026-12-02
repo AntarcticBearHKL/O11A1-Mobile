@@ -266,6 +266,7 @@ struct PreviewHandoff {
   var quality = 0
   var qualityLabel = ""
   var engine: VideoEngine?
+  var cid: Int64 = 0
 }
 
 struct FavoriteFolder {

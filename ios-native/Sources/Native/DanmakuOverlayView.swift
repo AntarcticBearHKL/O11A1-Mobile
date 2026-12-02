@@ -188,18 +188,19 @@ final class DanmakuOverlayView: UIView {
         self.failureCount += 1
         O11A1Trace.mark(
           "danmaku", "fail cid=\(cid) attempt=\(attempt) tries=\(self.failureCount) \(error.localizedDescription)")
-        if self.enabled, !self.errorShowing {
+        let elapsed = CACurrentMediaTime() - self.loadStartedAt
+        // Cold connections and CDN hiccups recover on their own. Only surface
+        // the failure after several failed attempts, never on the first one.
+        if self.enabled, !self.errorShowing, self.failureCount >= 2,
+           elapsed >= 6,
+           UIApplication.shared.applicationState == .active,
+           self.errorEligible?() ?? true {
           self.errorShowing = true
           self.onStatusError?("弹幕加载失败：\(error.localizedDescription)\n轻点重试")
         }
         self.scheduleRetry(cid: cid, token: token, attempt: attempt + 1)
       }
     }
-  }
-
-  func reportMissingCid() {
-    errorShowing = true
-    onStatusError?("弹幕未加载：视频缺少 CID\n无法请求弹幕数据")
   }
 
   private func scheduleRetry(cid: Int64, token: Int, attempt: Int) {

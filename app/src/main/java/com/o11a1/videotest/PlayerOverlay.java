@@ -83,6 +83,10 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private android.app.AlertDialog danmakuDialog;
     private long danmakuErrorCid = 0;
     private long danmakuErrorAt = 0;
+    private boolean cidResolveScheduled = false;
+    private boolean cidResolveInFlight = false;
+    private int cidResolveAttempts = 0;
+    private boolean missingCidReported = false;
     private final ProgressWheelView wheel;
     private final GridProgressView grid;
     private final DanmakuView danmaku;
@@ -173,6 +177,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         navInset = navBarHeight(context);
         handedOff = handoff != null && handoff.engine != null;
         handoffQualityLabel = handedOff ? handoff.qualityLabel : "";
+        if (handedOff && handoff.cid > 0) item.cid = handoff.cid;
         engine = handedOff ? handoff.engine : new VideoEngine(context, cookies, false);
         live = item.roomId > 0;
         qualityQn = handedOff && handoff.quality > 0
@@ -276,6 +281,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         dmToggle.setOnClickListener(v -> {
             danmakuOn = !danmakuOn;
             danmaku.setDanmakuEnabled(danmakuOn);
+            if (danmakuOn) ensureDanmakuLoaded();
             dmToggle.setTextColor(danmakuOn ? 0xFFFFFFFF : 0x66FFFFFF);
             if (detailView != null) detailView.setPlaybackState(qualityQn, danmakuOn, loopOn);
         });
@@ -365,7 +371,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         danmakuError.setBackground(NativeTheme.glassPanel(context,
             NativeTheme.dp(context, 8)));
         danmakuError.setVisibility(View.GONE);
-        danmakuError.setOnClickListener(v -> danmaku.retry());
+        danmakuError.setOnClickListener(v -> retryDanmaku());
         LayoutParams danmakuErrorParams = new LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         danmakuErrorParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
@@ -379,6 +385,9 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         });
         danmaku.setOnRecover(() -> {
             danmakuError.setVisibility(View.GONE);
+            cidResolveAttempts = 0;
+            cidResolveScheduled = false;
+            missingCidReported = false;
             if (danmakuDialog != null) {
                 danmakuDialog.dismiss();
                 danmakuDialog = null;
@@ -648,17 +657,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             }
             updatePlayState(engine.isPlaying());
         }
-        if (!live) {
-            if (item.cid > 0) {
-                danmaku.load(item.cid);
-            } else {
-                main.postDelayed(() -> {
-                    if (!live && danmakuOn && item.cid <= 0) {
-                        showDanmakuErrorDialog("弹幕未加载：视频缺少 CID\n无法请求弹幕数据");
-                    }
-                }, 3000L);
-            }
-        }
+        if (!live) ensureDanmakuLoaded();
         if (item.mid > 0) {
             refreshFollow();
             FollowStore.addListener(this);
@@ -871,8 +870,11 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                         android.util.Log.i("O11A1", "danmaku cid " + item.cid + " -> " + playbackCid
                             + " bvid=" + item.bvid);
                         item.cid = playbackCid;
+                        cidResolveAttempts = 0;
+                        missingCidReported = false;
                     }
-                    danmaku.load(item.cid);
+                    if (item.cid > 0) danmaku.load(item.cid);
+                    else ensureDanmakuLoaded();
                 }
                 long startMs = initialStartMs;
                 if (started && engine.player().getDuration() > 0) {
@@ -973,6 +975,101 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         }
     }
 
+    private void retryDanmaku() {
+        if (live || !danmakuOn || destroyed) return;
+        cidResolveAttempts = 0;
+        cidResolveScheduled = false;
+        missingCidReported = false;
+        danmakuErrorCid = 0;
+        danmakuError.setVisibility(View.GONE);
+        if (item.cid > 0) {
+            danmaku.retry();
+        } else {
+            resolveDanmakuCid();
+        }
+    }
+
+    /**
+     * Danmaku needs a CID, but feed items often only learn it from the play
+     * response. Wait briefly, then resolve it through the pagelist endpoint
+     * instead of declaring the video broken the moment the player opens.
+     */
+    private void ensureDanmakuLoaded() {
+        if (live || !danmakuOn || destroyed) return;
+        if (item.cid > 0) {
+            cidResolveScheduled = false;
+            cidResolveAttempts = 0;
+            missingCidReported = false;
+            danmaku.load(item.cid);
+            return;
+        }
+        if (cidResolveScheduled || cidResolveInFlight) return;
+        cidResolveScheduled = true;
+        main.postDelayed(() -> {
+            cidResolveScheduled = false;
+            if (destroyed || live || !danmakuOn) return;
+            if (item.cid > 0) {
+                danmaku.load(item.cid);
+                return;
+            }
+            resolveDanmakuCid();
+        }, 900L);
+    }
+
+    private void resolveDanmakuCid() {
+        if (destroyed || live || !danmakuOn || cidResolveInFlight) return;
+        if (item.cid > 0) {
+            danmaku.load(item.cid);
+            return;
+        }
+        final String bvid = item.bvid == null ? "" : item.bvid;
+        if (bvid.isEmpty()) {
+            // Episodes and some related cards only get their CID from the play
+            // response. Give that request time to land before reporting a
+            // metadata failure.
+            if (cidResolveAttempts < 3) {
+                cidResolveAttempts += 1;
+                main.postDelayed(this::resolveDanmakuCid, 1500L);
+            } else {
+                reportMissingDanmakuCid();
+            }
+            return;
+        }
+        cidResolveInFlight = true;
+        pool.execute(() -> {
+            long cid = api.resolveCid(bvid);
+            main.post(() -> {
+                cidResolveInFlight = false;
+                if (destroyed || live || !danmakuOn) return;
+                if (item.cid > 0) {
+                    danmaku.load(item.cid);
+                    return;
+                }
+                if (cid > 0) {
+                    item.cid = cid;
+                    cidResolveAttempts = 0;
+                    missingCidReported = false;
+                    danmaku.load(cid);
+                } else if (cidResolveAttempts < 2) {
+                    cidResolveAttempts += 1;
+                    main.postDelayed(this::resolveDanmakuCid, 1200L);
+                } else {
+                    reportMissingDanmakuCid();
+                }
+            });
+        });
+    }
+
+    private void reportMissingDanmakuCid() {
+        if (missingCidReported) return;
+        missingCidReported = true;
+        String message = "弹幕未能加载：暂时无法解析视频 CID\n请检查网络后重试";
+        danmakuError.setText(message);
+        danmakuError.setVisibility(View.VISIBLE);
+        danmakuError.bringToFront();
+        showDanmakuErrorDialog(message);
+    }
+
     private void showDanmakuErrorDialog(String message) {
         if (live || !danmakuOn || getContext() == null) return;
         long now = System.currentTimeMillis();
@@ -984,11 +1081,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             danmakuDialog = new android.app.AlertDialog.Builder(getContext())
                 .setTitle("弹幕加载失败")
                 .setMessage(message)
-                .setPositiveButton("重试", (dialog, which) -> {
-                    danmakuErrorCid = 0;
-                    danmakuError.setVisibility(View.GONE);
-                    danmaku.retry();
-                })
+                .setPositiveButton("重试", (dialog, which) -> retryDanmaku())
                 .setNegativeButton("关闭", null)
                 .create();
             danmakuDialog.setOnDismissListener(dialog -> danmakuDialog = null);

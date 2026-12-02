@@ -180,7 +180,8 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       duration: engine.duration,
       quality: source.quality,
       qualityLabel: source.qualityLabel,
-      engine: engine)
+      engine: engine,
+      cid: source.cid)
   }
 
   func cancelHandoff() {

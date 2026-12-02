@@ -48,6 +48,7 @@ final class ImmersiveFeedView extends FrameLayout {
         VideoEngine engine;
         String qualityLabel = "";
         int quality = 16;
+        long cid = 0;
         long positionMs = 0;
         long durationMs = 0;
     }
@@ -66,6 +67,7 @@ final class ImmersiveFeedView extends FrameLayout {
     private View playerView;
     private String currentQualityLabel = "";
     private int currentQuality = 16;
+    private long currentCid = 0;
     private int currentIndex = -1;
     private int token = 0;
     private boolean active = false;
@@ -257,6 +259,8 @@ final class ImmersiveFeedView extends FrameLayout {
         handoff.engine = engine;
         handoff.qualityLabel = currentQualityLabel;
         handoff.quality = currentQuality;
+        handoff.cid = currentCid > 0 ? currentCid
+            : items.get(currentIndex).cid;
         handoff.positionMs = Math.max(0, engine.player().getCurrentPosition());
         handoff.durationMs = Math.max(0, engine.player().getDuration());
         if (playerView.getParent() instanceof ViewGroup) {
@@ -278,6 +282,8 @@ final class ImmersiveFeedView extends FrameLayout {
         }
         currentQualityLabel = value.optString("qualityLabel", "");
         currentQuality = value.optInt("quality", currentQuality);
+        currentCid = value.optLong("cid", item.cid);
+        if (currentCid > 0) item.cid = currentCid;
         ensureEngine();
         if (playerView.getParent() instanceof ViewGroup) {
             ((ViewGroup) playerView.getParent()).removeView(playerView);

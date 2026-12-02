@@ -64,6 +64,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var danmakuAlertCid: Int64 = 0
   private var danmakuAlertAt: CFTimeInterval = 0
   private weak var danmakuAlert: UIAlertController?
+  private var cidResolveInFlight = false
+  private var cidResolveWork: DispatchWorkItem?
+  private var missingCidReported = false
   private let liveChat = LiveChatView()
   private let liveSocket = LiveChatSocket()
   private var liveMessages: [LiveMessage] = []
@@ -271,7 +274,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     danmakuErrorView.translatesAutoresizingMaskIntoConstraints = false
     danmakuErrorView.isHidden = true
     videoContainer.addSubview(danmakuErrorView)
-    danmakuErrorView.onRetry = { [weak self] in self?.danmakuOverlay.retry() }
+    danmakuErrorView.onRetry = { [weak self] in self?.retryDanmaku() }
     NSLayoutConstraint.activate([
       danmakuErrorView.centerXAnchor.constraint(equalTo: videoContainer.centerXAnchor),
       danmakuErrorView.bottomAnchor.constraint(
@@ -285,6 +288,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
     danmakuOverlay.onStatusRecover = { [weak self] in
       self?.danmakuErrorView.hide()
+      self?.dismissDanmakuAlert()
     }
     danmakuOverlay.errorEligible = { [weak self] in
       guard let self = self else { return false }
@@ -744,6 +748,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       if !handoff.qualityLabel.isEmpty {
         qualityLabel.text = handoff.qualityLabel
       }
+      if handoff.cid > 0 {
+        adoptPlaybackCid(handoff.cid)
+      }
       let handoffDuration = handoff.duration > 0 ? handoff.duration : adopted.duration
       let presentHandoff = { [weak self, weak adopted] in
         guard let self = self, let adopted = adopted,
@@ -814,21 +821,116 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
   }
 
+  private func retryDanmaku() {
+    guard item.roomId == 0 else { return }
+    danmakuAlertCid = 0
+    danmakuAlertAt = 0
+    missingCidReported = false
+    cidResolveWork?.cancel()
+    cidResolveWork = nil
+    danmakuErrorView.hide()
+    if item.cid > 0 {
+      danmakuOverlay.retry()
+    } else {
+      loadDanmaku(cid: 0)
+    }
+  }
+
   private func loadDanmaku(cid: Int64) {
     guard danmakuOverlay.enabled else {
       danmakuOverlay.isHidden = true
       return
     }
-    if cid <= 0 {
-      danmakuOverlay.isHidden = true
-      let message = "视频缺少 CID，无法请求弹幕数据。"
-      danmakuErrorView.showError("弹幕未加载\n\(message)")
-      videoContainer.bringSubviewToFront(danmakuErrorView)
-      presentDanmakuError(message)
+    if cid > 0 {
+      cidResolveWork?.cancel()
+      cidResolveWork = nil
+      missingCidReported = false
+      danmakuOverlay.isHidden = false
+      danmakuOverlay.load(cid: cid)
       return
     }
-    danmakuOverlay.isHidden = false
-    danmakuOverlay.load(cid: cid)
+    // The play response carries the authoritative CID. Until it arrives (or a
+    // video-info fallback resolves it) never raise a missing-CID alert: doing
+    // so used to race a perfectly good danmaku load and leave a stale dialog.
+    danmakuOverlay.isHidden = true
+    resolveDanmakuCid(attempt: 0)
+  }
+
+  private func resolveDanmakuCid(attempt: Int) {
+    guard item.roomId == 0, danmakuOverlay.enabled, !closing,
+          !isMiniWindow, view.window != nil else { return }
+    if item.cid > 0 {
+      loadDanmaku(cid: item.cid)
+      return
+    }
+    guard !cidResolveInFlight else { return }
+    cidResolveInFlight = true
+    let complete: (Int64) -> Void = { [weak self] cid in
+      guard let self = self else { return }
+      self.cidResolveInFlight = false
+      guard self.item.roomId == 0, self.danmakuOverlay.enabled else { return }
+      if cid > 0 {
+        self.adoptPlaybackCid(cid)
+        return
+      }
+      if self.item.cid > 0 {
+        self.loadDanmaku(cid: self.item.cid)
+        return
+      }
+      if attempt < 2 {
+        let work = DispatchWorkItem { [weak self] in
+          self?.resolveDanmakuCid(attempt: attempt + 1)
+        }
+        self.cidResolveWork?.cancel()
+        self.cidResolveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
+      } else {
+        self.scheduleMissingCidReport()
+      }
+    }
+    let finishFromInfo: (Result<[String: Any], Error>) -> Void = { result in
+      switch result {
+      case .success(let info):
+        let direct = o11a1Int64(info["cid"])
+        let pages = info["pages"] as? [[String: Any]] ?? []
+        let pageCid = pages.first.map { o11a1Int64($0["cid"]) } ?? 0
+        complete(direct > 0 ? direct : pageCid)
+      case .failure:
+        complete(0)
+      }
+    }
+    if !item.bvid.isEmpty {
+      BiliAPI.shared.videoInfo(item.bvid, completion: finishFromInfo)
+    } else if item.aid > 0 {
+      BiliAPI.shared.videoInfo(aid: item.aid, completion: finishFromInfo)
+    } else {
+      complete(0)
+    }
+  }
+
+  private func scheduleMissingCidReport() {
+    guard item.cid <= 0, !missingCidReported else { return }
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, self.item.roomId == 0,
+            self.danmakuOverlay.enabled, self.item.cid <= 0,
+            !self.closing, !self.isMiniWindow,
+            self.view.window != nil else { return }
+      self.missingCidReported = true
+      let message = "弹幕未能加载：暂时无法解析视频 CID\n请检查网络后重试"
+      self.danmakuErrorView.showError(message)
+      self.videoContainer.bringSubviewToFront(self.danmakuErrorView)
+      self.presentDanmakuError(message)
+    }
+    cidResolveWork?.cancel()
+    cidResolveWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 6.0, execute: work)
+  }
+
+  private func dismissDanmakuAlert() {
+    danmakuAlert?.dismiss(animated: true)
+    danmakuAlert = nil
+    danmakuAlertCid = 0
+    danmakuAlertAt = 0
   }
 
   private func presentDanmakuError(_ message: String) {
@@ -845,10 +947,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       message: message,
       preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: "重试", style: .default) { [weak self] _ in
-      guard let self = self else { return }
-      self.danmakuAlertCid = 0
-      self.danmakuErrorView.hide()
-      self.loadDanmaku(cid: self.item.cid)
+      self?.retryDanmaku()
     })
     alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
     danmakuAlert = alert
@@ -2152,6 +2251,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   deinit {
     progressLink?.invalidate()
     openingTimer?.invalidate()
+    cidResolveWork?.cancel()
     if let observer = activeObserver {
       NotificationCenter.default.removeObserver(observer)
     }
@@ -2225,6 +2325,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       O11A1Trace.mark(
         "player", "cid \(item.cid) -> \(cid) bvid=\(item.bvid)")
       item.cid = cid
+      cidResolveWork?.cancel()
+      cidResolveWork = nil
+      missingCidReported = false
+      dismissDanmakuAlert()
     }
     loadDanmaku(cid: cid)
   }

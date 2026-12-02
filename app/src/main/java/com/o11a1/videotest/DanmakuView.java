@@ -219,7 +219,11 @@ final class DanmakuView extends FrameLayout {
                 failureCount += 1;
                 android.util.Log.i("O11A1", "danmaku cid=" + targetCid
                     + " failed attempt=" + attempt + " tries=" + failureCount);
-                if (enabled && !errorShowing) {
+                long elapsed = System.currentTimeMillis() - loadStartedAt;
+                // Retries usually recover from a cold CDN or a short network
+                // hiccup. Never flash the error dialog on the first miss.
+                if (enabled && !errorShowing && failureCount >= 2
+                    && elapsed >= 6000L && isAttachedToWindow()) {
                     errorShowing = true;
                     String detail = result == null ? "unknown"
                         : result.optString("error", "接口请求失败");
