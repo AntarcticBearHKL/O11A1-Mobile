@@ -691,7 +691,7 @@ final class ImmersiveFeedView extends FrameLayout {
             owner.setShadowLayer(NativeTheme.dp(context, 4), 0, 1, 0xB3000000);
             LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            ownerParams.topMargin = NativeTheme.dp(context, 6);
+            ownerParams.topMargin = NativeTheme.dp(context, 12);
             rail.addView(owner, ownerParams);
 
             likeIcon = actionIcon(R.drawable.ic_heart, 0xFFF99FB7);
@@ -890,14 +890,16 @@ final class ImmersiveFeedView extends FrameLayout {
         }
 
         private void toggleLike() {
-            if (likeRequesting || actionAid <= 0) return;
+            if (likeRequesting || actionAid <= 0 || currentItem == null) return;
             final boolean next = !liked;
+            final long aid = actionAid;
+            final String bvid = currentItem.bvid;
             likeRequesting = true;
             new Thread(() -> {
-                JSONObject value = extras.like(actionAid, next);
+                JSONObject value = extras.like(aid, next);
                 main.post(() -> {
                     likeRequesting = false;
-                    if (currentItem == null) return;
+                    if (currentItem == null || !bvid.equals(currentItem.bvid)) return;
                     if (value != null && value.optBoolean("ok", false)) {
                         liked = next;
                         likeCount = Math.max(0, likeCount + (next ? 1 : -1));
@@ -910,18 +912,20 @@ final class ImmersiveFeedView extends FrameLayout {
         }
 
         private void addCoin() {
-            if (coinRequesting || actionAid <= 0) return;
+            if (coinRequesting || actionAid <= 0 || currentItem == null) return;
             if (userCoins >= 2) {
                 Toast.makeText(getContext(), "最多投 2 个币", Toast.LENGTH_SHORT).show();
                 shake(coinIcon);
                 return;
             }
+            final long aid = actionAid;
+            final String bvid = currentItem.bvid;
             coinRequesting = true;
             new Thread(() -> {
-                JSONObject value = extras.coin(actionAid, 1, false);
+                JSONObject value = extras.coin(aid, 1, false);
                 main.post(() -> {
                     coinRequesting = false;
-                    if (currentItem == null) return;
+                    if (currentItem == null || !bvid.equals(currentItem.bvid)) return;
                     if (value == null || !value.optBoolean("ok", false)) {
                         Toast.makeText(getContext(), value == null ? "投币失败"
                             : value.optString("error", "投币失败"),
