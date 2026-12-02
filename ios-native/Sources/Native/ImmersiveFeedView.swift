@@ -231,6 +231,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       url: source.url,
       backup: source.backup,
       backups: source.backups,
+      audio: source.audio,
+      audioBackup: source.audioBackup,
+      audioBackups: source.audioBackups,
       seconds: engine.currentTime,
       duration: engine.duration,
       quality: source.quality,
@@ -508,6 +511,8 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         item: item, token: requestToken)
       self.engine.load(
         url: source.url, backup: source.backup, backups: source.backups,
+        audio: source.audio, audioBackup: source.audioBackup,
+        audioBackups: source.audioBackups,
         headers: BiliAPI.shared.mediaHeaders,
         autoplay: true, muted: false, loop: true,
         startAt: self.resumeSeconds(for: item))

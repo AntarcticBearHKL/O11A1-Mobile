@@ -836,6 +836,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         url: handoff.url,
         backup: handoff.backup,
         backups: handoff.backups,
+        audio: handoff.audio,
+        audioBackup: handoff.audioBackup,
+        audioBackups: handoff.audioBackups,
         headers: BiliAPI.shared.mediaHeaders,
         autoplay: false,
         muted: false,
@@ -1025,6 +1028,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     let qn = sender.tag
     hideQualityToolbar()
     if qn > 0, qn != currentQuality {
+      ThemeManager.shared.quality = qn
       loadQuality(qn)
     }
   }
@@ -2407,6 +2411,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           if !source.owner.isEmpty { self.ownerLabel.text = source.owner }
           self.engine.load(
             url: source.url,
+            audio: source.audio,
+            audioBackup: source.audioBackup,
+            audioBackups: source.audioBackups,
             headers: BiliAPI.shared.mediaHeaders,
             autoplay: true,
             muted: false,
@@ -2443,6 +2450,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             url: source.url,
             backup: source.backup,
             backups: source.backups,
+            audio: source.audio,
+            audioBackup: source.audioBackup,
+            audioBackups: source.audioBackups,
             headers: BiliAPI.shared.mediaHeaders,
             autoplay: !self.userPaused,
             muted: false,
@@ -2506,8 +2516,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       return false
     }
     mediaRefreshCount += 1
-    O11A1Trace.mark("player", "media retry \(mediaRefreshCount) resolve qn=\(currentQuality)")
-    BiliAPI.shared.refreshPlay(item, qn: currentQuality) { [weak self] result in
+    let progressive = mediaRefreshCount >= 2
+    O11A1Trace.mark(
+      "player",
+      "media retry \(mediaRefreshCount) progressive=\(progressive) qn=\(currentQuality)")
+    let completion: (Result<PlaySource, Error>) -> Void = { [weak self] result in
       guard let self = self, !self.closing else { return }
       switch result {
       case .success(let source):
@@ -2520,6 +2533,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           url: source.url,
           backup: source.backup,
           backups: source.backups,
+          audio: source.audio,
+          audioBackup: source.audioBackup,
+          audioBackups: source.audioBackups,
           headers: BiliAPI.shared.mediaHeaders,
           autoplay: !self.userPaused,
           muted: false,
@@ -2530,6 +2546,19 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       case .failure(let error):
         self.loadingView.showError(error.localizedDescription + "\n轻点重试")
       }
+    }
+    if progressive {
+      if item.epId > 0 {
+        BiliAPI.shared.playPgcProgressive(
+          epId: item.epId, bvid: item.bvid, cid: item.cid,
+          qn: currentQuality, completion: completion)
+      } else {
+        BiliAPI.shared.playProgressiveQuality(
+          item, qn: currentQuality, completion: completion)
+      }
+    } else {
+      BiliAPI.shared.refreshPlay(
+        item, qn: currentQuality, completion: completion)
     }
     return true
   }
@@ -2547,6 +2576,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       url: source.url,
       backup: source.backup,
       backups: source.backups,
+      audio: source.audio,
+      audioBackup: source.audioBackup,
+      audioBackups: source.audioBackups,
       headers: BiliAPI.shared.mediaHeaders,
       autoplay: false,
       muted: true,

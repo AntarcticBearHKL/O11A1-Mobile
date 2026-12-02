@@ -50,6 +50,12 @@ final class VideoEngine: NSObject {
   private var pipDelegate: PictureInPictureDelegate?
   private var restoringProgrammatically = false
   private var backupURLs: [String] = []
+  private var audioPlayer: AVPlayer?
+  private var audioItem: AVPlayerItem?
+  private var audioStatusObservation: NSKeyValueObservation?
+  private var audioBackupURLs: [String] = []
+  private var wantsSeparateAudio = false
+  private var wantsMuted = false
   private var loop = false
   private var shouldAutoplay = false
   private var userPaused = false
@@ -95,6 +101,7 @@ final class VideoEngine: NSObject {
     bufferObservation?.invalidate()
     keepUpObservation?.invalidate()
     rateObservation?.invalidate()
+    audioStatusObservation?.invalidate()
     speedTimer?.invalidate()
     loadWatchdog?.cancel()
   }
@@ -127,6 +134,9 @@ final class VideoEngine: NSObject {
     url: String,
     backup: String = "",
     backups: [String] = [],
+    audio: String = "",
+    audioBackup: String = "",
+    audioBackups: [String] = [],
     headers: [String: String],
     autoplay: Bool,
     muted: Bool,
@@ -137,6 +147,7 @@ final class VideoEngine: NSObject {
     self.loop = loop
     self.shouldAutoplay = autoplay
     self.userPaused = false
+    self.wantsMuted = muted
     self.startAt = max(0, startAt)
     isPreparingStart = self.startAt > 0.01
     onPreparedForPlayback = nil
@@ -147,7 +158,137 @@ final class VideoEngine: NSObject {
     }
     self.backupURLs = chain
     player.isMuted = muted
+    if audio.isEmpty {
+      teardownAudio()
+    } else {
+      installAudio(url: audio, backup: audioBackup, backups: audioBackups)
+    }
     install(url: url)
+  }
+
+  private func installAudio(
+    url: String,
+    backup: String,
+    backups: [String]
+  ) {
+    guard let mediaURL = URL(string: url), !url.isEmpty else {
+      teardownAudio()
+      return
+    }
+    var chain: [String] = []
+    for value in ([backup] + backups) where !value.isEmpty && value != url
+      && !chain.contains(value) {
+      chain.append(value)
+    }
+    audioBackupURLs = chain
+    O11A1Trace.mark(
+      "media", "\(traceName) audio install host=\(mediaURL.host ?? "?")")
+    setupAudioItem(url: url)
+  }
+
+  /// Bilibili DASH delivers picture and sound as two independent fragmented
+  /// MP4 tracks, which AVPlayer cannot merge. The video player stays muted and
+  /// a second player carries the audio; both are kept on one timeline.
+  private func setupAudioItem(url: String) {
+    guard let mediaURL = URL(string: url), !url.isEmpty else { return }
+    audioStatusObservation?.invalidate()
+    let asset = AVURLAsset(url: mediaURL, options: [
+      "AVURLAssetHTTPHeaderFieldsKey": headers,
+      "AVURLAssetOutOfBandMIMETypeKey": "audio/mp4",
+      "AVURLAssetAllowsExpensiveNetworkAccess": true,
+      "AVURLAssetAllowsConstrainedNetworkAccess": true,
+    ])
+    let item = AVPlayerItem(asset: asset)
+    item.preferredForwardBufferDuration = 2
+    audioItem = item
+    let audio = audioPlayer ?? AVPlayer()
+    audio.actionAtItemEnd = .none
+    audioPlayer = audio
+    audio.isMuted = wantsMuted
+    wantsSeparateAudio = true
+    player.isMuted = true
+    audio.replaceCurrentItem(with: item)
+    audioStatusObservation = item.observe(\.status, options: [.new, .initial]) {
+      [weak self] observed, _ in
+      guard let self = self else { return }
+      if observed.status == .readyToPlay {
+        DispatchQueue.main.async {
+          guard self.audioPlayer?.currentItem === observed else { return }
+          let target = self.player.currentTime()
+          if target.seconds.isFinite, target.seconds > 0.05 {
+            observed.seek(
+              to: target,
+              toleranceBefore: CMTime(seconds: 0.1, preferredTimescale: 600),
+              toleranceAfter: CMTime(seconds: 0.1, preferredTimescale: 600),
+              completionHandler: nil
+            )
+          }
+          if self.player.timeControlStatus == .playing {
+            self.resumeAudio()
+          }
+        }
+      } else if observed.status == .failed {
+        DispatchQueue.main.async {
+          guard self.audioPlayer?.currentItem === observed else { return }
+          if !self.audioBackupURLs.isEmpty {
+            let next = self.audioBackupURLs.removeFirst()
+            O11A1Trace.mark(
+              "media", "\(self.traceName) audio retry host=\(URL(string: next)?.host ?? "?")")
+            self.setupAudioItem(url: next)
+          } else {
+            O11A1Trace.mark(
+              "media",
+              "\(self.traceName) audio failed: \(observed.error?.localizedDescription ?? "?")")
+            self.wantsSeparateAudio = false
+            self.audioPlayer?.replaceCurrentItem(with: nil)
+            self.player.isMuted = self.wantsMuted
+          }
+        }
+      }
+    }
+  }
+
+  private func teardownAudio() {
+    audioStatusObservation?.invalidate()
+    audioStatusObservation = nil
+    audioPlayer?.pause()
+    audioPlayer?.replaceCurrentItem(with: nil)
+    audioPlayer = nil
+    audioItem = nil
+    audioBackupURLs = []
+    wantsSeparateAudio = false
+    player.isMuted = wantsMuted
+  }
+
+  private func resumeAudio() {
+    guard let audio = audioPlayer, let item = audio.currentItem,
+          item.status == .readyToPlay else { return }
+    audio.play()
+    if player.rate > 0.01 {
+      audio.rate = player.rate
+    }
+  }
+
+  private func syncAudio(videoTime: Double) {
+    guard let audio = audioPlayer, let item = audio.currentItem,
+          item.status == .readyToPlay else { return }
+    let playing = player.timeControlStatus == .playing
+    if playing {
+      if audio.timeControlStatus != .playing {
+        resumeAudio()
+      }
+      let audioTime = audio.currentTime().seconds
+      if audioTime.isFinite, abs(audioTime - videoTime) > 0.35 {
+        audio.seek(
+          to: CMTime(seconds: videoTime, preferredTimescale: 600),
+          toleranceBefore: CMTime(seconds: 0.05, preferredTimescale: 600),
+          toleranceAfter: CMTime(seconds: 0.05, preferredTimescale: 600),
+          completionHandler: nil
+        )
+      }
+    } else if audio.timeControlStatus == .playing {
+      audio.pause()
+    }
   }
 
   private func install(url: String) {
@@ -173,6 +314,7 @@ final class VideoEngine: NSObject {
     O11A1Trace.mark("media", "\(traceName) install host=\(mediaURL.host ?? "?") startAt=\(String(format: "%.1f", startAt))")
     let asset = AVURLAsset(url: mediaURL, options: [
       "AVURLAssetHTTPHeaderFieldsKey": headers,
+      "AVURLAssetOutOfBandMIMETypeKey": "video/mp4",
       "AVURLAssetAllowsExpensiveNetworkAccess": true,
       "AVURLAssetAllowsConstrainedNetworkAccess": true,
     ])
@@ -294,8 +436,11 @@ final class VideoEngine: NSObject {
       guard let self = self else { return }
       if self.loop {
         self.player.seek(to: .zero)
+        self.audioPlayer?.seek(to: .zero)
         self.player.play()
+        self.resumeAudio()
       } else {
+        self.audioPlayer?.pause()
         self.onEnd?()
       }
     }
@@ -306,7 +451,7 @@ final class VideoEngine: NSObject {
       // Never let AVPlayer run from zero while a resume seek is pending.
       player.pause()
     }
-    player.isMuted = player.isMuted
+    player.isMuted = wantsSeparateAudio ? true : wantsMuted
     if !shouldAutoplay {
       player.pause()
     }
@@ -319,6 +464,7 @@ final class VideoEngine: NSObject {
       let seconds = time.seconds.isFinite ? time.seconds : 0
       self.onTime?(seconds, self.duration)
       self.onPlaying?(self.player.timeControlStatus == .playing)
+      self.syncAudio(videoTime: seconds)
     }
     rateObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
       DispatchQueue.main.async {
@@ -426,6 +572,9 @@ final class VideoEngine: NSObject {
     userPaused = false
     shouldAutoplay = true
     player.play()
+    if audioPlayer?.currentItem?.status == .readyToPlay {
+      audioPlayer?.play()
+    }
   }
 
   /// Runs immediately when no resume seek is pending, otherwise after the
@@ -443,12 +592,14 @@ final class VideoEngine: NSObject {
     userPaused = true
     shouldAutoplay = false
     player.pause()
+    audioPlayer?.pause()
   }
 
   /// Freeze the picture for an interactive scrub without recording a user
   /// pause. The matching play() resumes exactly as playback was before.
   func pauseForSeek() {
     player.pause()
+    audioPlayer?.pause()
   }
 
   func toggle() {
@@ -467,14 +618,25 @@ final class VideoEngine: NSObject {
       }
       if resume, wasPlaying {
         self.player.play()
+        self.resumeAudio()
       }
       completion?()
     }
+    audioPlayer?.seek(
+      to: target,
+      toleranceBefore: CMTime(seconds: 0.05, preferredTimescale: 600),
+      toleranceAfter: CMTime(seconds: 0.05, preferredTimescale: 600),
+      completionHandler: nil
+    )
   }
 
   func setRate(_ rate: Float) {
+    let value = max(0.1, min(4.0, rate))
     if player.timeControlStatus == .playing || player.rate > 0.01 {
-      player.rate = max(0.1, min(4.0, rate))
+      player.rate = value
+      if audioPlayer?.timeControlStatus == .playing {
+        audioPlayer?.rate = value
+      }
     }
   }
 
@@ -483,7 +645,9 @@ final class VideoEngine: NSObject {
   }
 
   func setMuted(_ muted: Bool) {
-    player.isMuted = muted
+    wantsMuted = muted
+    player.isMuted = wantsSeparateAudio ? true : muted
+    audioPlayer?.isMuted = muted
   }
 
   func enablePiP() {
@@ -529,6 +693,7 @@ final class VideoEngine: NSObject {
   func stop() {
     player.pause()
     player.replaceCurrentItem(with: nil)
+    teardownAudio()
     shouldAutoplay = false
     isPreparingStart = false
     onPreparedForPlayback = nil

@@ -130,6 +130,9 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private int contentScrollPosition = 0;
     private int qualityQn;
     private final List<Integer> availableQualities = new ArrayList<>();
+    private boolean dashSource = false;
+    private boolean dashFallbackTried = false;
+    private boolean preferProgressive = false;
     private int loadToken = 0;
     private long initialStartMs = 0;
     private long durationMs = 0;
@@ -764,6 +767,15 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
 
             @Override public void onError(String message) {
                 connecting = false;
+                if (dashSource && !dashFallbackTried && item.roomId == 0) {
+                    // Some devices/codecs reject Bilibili's fragmented DASH
+                    // tracks. Fall back to the single-file stream once instead
+                    // of leaving the page on an error screen.
+                    dashFallbackTried = true;
+                    preferProgressive = true;
+                    loadQuality(qualityQn);
+                    return;
+                }
                 showError(message + "\n轻点重试");
             }
         });
@@ -958,6 +970,10 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     }
 
     private void loadQuality(int qn) {
+        boolean progressive = preferProgressive;
+        preferProgressive = false;
+        if (!progressive) dashFallbackTried = false;
+        dashSource = false;
         qualityQn = qn <= 0 ? 80 : qn;
         quality.setText(qualityLabel(qualityQn));
         loadToken += 1;
@@ -970,9 +986,13 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             if (liveRoom) {
                 result = extras.liveRoom(item.roomId);
             } else if (item.epId > 0) {
-                result = extras.playPgc(item.epId, item.bvid, item.cid, qn);
+                result = progressive
+                    ? extras.playPgcProgressive(item.epId, item.bvid, item.cid, qn)
+                    : extras.playPgc(item.epId, item.bvid, item.cid, qn);
             } else {
-                result = api.playQuality(item.bvid, item.cid, qn);
+                result = progressive
+                    ? api.playProgressiveQuality(item.bvid, item.cid, qn)
+                    : api.playQuality(item.bvid, item.cid, qn);
             }
             final JSONObject value = result;
             main.post(() -> {
@@ -990,7 +1010,10 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 }
                 String url = value.optString("url", value.optString("remote", ""));
                 String backup = value.optString("backup", value.optString("backupRemote", ""));
+                String audio = value.optString("audio", "");
+                String audioBackup = value.optString("audioBackup", "");
                 String label = value.optString("qualityLabel", "");
+                dashSource = "dash".equals(value.optString("format", ""));
                 if (!liveRoom && !label.isEmpty()) quality.setText(label);
                 if (!liveRoom) {
                     int actualQn = value.optInt("quality", 0);
@@ -1034,7 +1057,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                     startMs = engine.player().getCurrentPosition();
                 }
                 if (liveRoom) startMs = 0;
-                engine.load(url, backup, true, false, loopOn, startMs);
+                engine.load(url, backup, audio, audioBackup, true, false, loopOn, startMs);
                 if (detailView != null) {
                     detailView.setPlaybackState(qualityQn, danmakuOn, loopOn);
                 }
@@ -1095,7 +1118,10 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             final int target = qn;
             button.setOnClickListener(v -> {
                 hideQualityToolbar();
-                if (target != qualityQn) loadQuality(target);
+                if (target != qualityQn) {
+                    NativeTheme.setQuality(getContext(), target);
+                    loadQuality(target);
+                }
             });
             qualityOptions.addView(button, params);
         }
@@ -1151,9 +1177,27 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
 
     private void cycleQuality() {
         if (live) return;
-        if (qualityQn > 64) loadQuality(64);
-        else if (qualityQn > 32) loadQuality(32);
-        else loadQuality(80);
+        List<Integer> values = new ArrayList<>();
+        int ceiling = NativeTheme.quality(getContext());
+        for (Integer qn : availableQualities) {
+            if (qn != null && qn > 0 && (qn <= ceiling || qn == qualityQn)
+                && !values.contains(qn)) {
+                values.add(qn);
+            }
+        }
+        if (values.isEmpty()) {
+            for (int qn : BiliApi.qualityLadder(ceiling)) values.add(qn);
+        }
+        Collections.sort(values, Collections.reverseOrder());
+        int next = -1;
+        for (int i = 0; i < values.size(); i += 1) {
+            if (values.get(i) == qualityQn) {
+                next = i + 1 < values.size() ? values.get(i + 1) : values.get(0);
+                break;
+            }
+        }
+        if (next < 0 && !values.isEmpty()) next = values.get(0);
+        if (next > 0 && next != qualityQn) loadQuality(next);
     }
 
     private void cycleSpeed() {

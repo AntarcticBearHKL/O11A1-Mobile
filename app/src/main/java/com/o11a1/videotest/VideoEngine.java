@@ -10,11 +10,13 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
+import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
@@ -42,6 +44,8 @@ final class VideoEngine {
     private Listener listener;
     private String currentUrl = "";
     private String backupUrl = "";
+    private String currentAudioUrl = "";
+    private String currentAudioBackupUrl = "";
     private boolean retriedBackup = false;
     private boolean released = false;
     private long pendingStartMs = 0;
@@ -108,11 +112,21 @@ final class VideoEngine {
             }
 
             @Override public void onPlayerError(PlaybackException error) {
-                if (!retriedBackup && backupUrl != null && !backupUrl.isEmpty()
-                    && !backupUrl.equals(currentUrl)) {
-                    retriedBackup = true;
-                    loadInternal(backupUrl, currentUrl, true);
-                } else if (listener != null) {
+                if (!retriedBackup) {
+                    String video = backupUrl != null && !backupUrl.isEmpty()
+                        ? backupUrl : currentUrl;
+                    String audio = currentAudioBackupUrl != null
+                        && !currentAudioBackupUrl.isEmpty()
+                        ? currentAudioBackupUrl : currentAudioUrl;
+                    boolean changed = !video.equals(currentUrl)
+                        || !audio.equals(currentAudioUrl);
+                    if (changed && video != null && !video.isEmpty()) {
+                        retriedBackup = true;
+                        loadInternal(video, currentUrl, audio, currentAudioUrl, true);
+                        return;
+                    }
+                }
+                if (listener != null) {
                     listener.onError(error == null ? "播放失败" : String.valueOf(error.getMessage()));
                 }
             }
@@ -155,25 +169,39 @@ final class VideoEngine {
     }
 
     void load(String url, String backup, boolean autoplay, boolean muted, boolean loop, long startMs) {
+        load(url, backup, "", "", autoplay, muted, loop, startMs);
+    }
+
+    /**
+     * DASH is delivered as two separate fragmented MP4 tracks; merging them
+     * gives the player one timeline with both video and audio.
+     */
+    void load(String url, String backup, String audio, String audioBackup,
+              boolean autoplay, boolean muted, boolean loop, long startMs) {
         currentUrl = url == null ? "" : url;
         backupUrl = backup == null ? "" : backup;
+        currentAudioUrl = audio == null ? "" : audio;
+        currentAudioBackupUrl = audioBackup == null ? "" : audioBackup;
         retriedBackup = false;
         pendingStartMs = Math.max(0, startMs);
         wantPlay = autoplay;
-        loadInternal(currentUrl, backupUrl, false);
+        loadInternal(currentUrl, backupUrl, currentAudioUrl, currentAudioBackupUrl, false);
         player.setRepeatMode(loop ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
         player.setVolume(muted ? 0f : 1f);
         main.removeCallbacks(ticker);
         main.postDelayed(ticker, 250);
     }
 
-    private void loadInternal(String url, String backup, boolean autoplay) {
+    private void loadInternal(String url, String backup, String audio,
+                              String audioBackup, boolean autoplay) {
         if (url == null || url.isEmpty()) {
             if (listener != null) listener.onError("播放地址为空");
             return;
         }
         currentUrl = url;
         backupUrl = backup == null ? "" : backup;
+        currentAudioUrl = audio == null ? "" : audio;
+        currentAudioBackupUrl = audioBackup == null ? "" : audioBackup;
         player.stop();
         player.clearMediaItems();
         OkHttpClient http = new OkHttpClient.Builder()
@@ -188,17 +216,24 @@ final class VideoEngine {
         if (cookie != null && !cookie.isEmpty()) headers.put("Cookie", cookie);
         OkHttpDataSource.Factory factory = new OkHttpDataSource.Factory(http)
             .setDefaultRequestProperties(headers);
-        MediaSource source;
-        if (url.contains(".m3u8")) {
-            source = new HlsMediaSource.Factory(factory)
-                .createMediaSource(MediaItem.fromUri(url));
-        } else {
-            source = new ProgressiveMediaSource.Factory(factory)
-                .createMediaSource(MediaItem.fromUri(url));
+        MediaSource videoSource = buildSource(factory, url);
+        MediaSource source = videoSource;
+        if (!currentAudioUrl.isEmpty()) {
+            MediaSource audioSource = buildSource(factory, currentAudioUrl);
+            source = new MergingMediaSource(videoSource, audioSource);
         }
         player.setMediaSource(source);
         player.prepare();
         player.setPlayWhenReady(autoplay);
+    }
+
+    private static MediaSource buildSource(DataSource.Factory factory, String url) {
+        if (url.contains(".m3u8")) {
+            return new HlsMediaSource.Factory(factory)
+                .createMediaSource(MediaItem.fromUri(url));
+        }
+        return new ProgressiveMediaSource.Factory(factory)
+            .createMediaSource(MediaItem.fromUri(url));
     }
 
     void play() {

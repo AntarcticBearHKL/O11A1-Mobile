@@ -497,31 +497,221 @@ final class O11A1BiliClient {
     return Array(ladder.prefix(8))
   }
 
-  /// Ordered resolution plan. The signed HTML5 passes come first because that
-  /// endpoint returns one MP4 with audio and tolerates account/quality limits
-  /// better than the default web endpoint. The plan then requests a free
-  /// preview for paid/restricted videos, retries the default web endpoint,
-  /// and finally drops to the unsigned endpoint used by older builds.
+  /// Ordered progressive fallback. The default web endpoint is tried before
+  /// the html5 one at every quality, so a 720P html5 response can never
+  /// short-circuit the higher-quality request.
   private func playAttempts(_ requested: [Int]) -> [PlayAttempt] {
     let ladder = playLadder(requested)
-    let ceiling = ladder.first ?? 80
     var attempts: [PlayAttempt] = []
     for qn in ladder {
-      attempts.append(PlayAttempt(qn: qn, signed: true, platform: "html5", tryLook: false))
-    }
-    for qn in [64, 16] where qn <= ceiling {
-      attempts.append(PlayAttempt(qn: qn, signed: true, platform: "html5", tryLook: true))
-    }
-    for qn in [80, 64, 32] where qn <= ceiling {
       attempts.append(PlayAttempt(qn: qn, signed: true, platform: "", tryLook: false))
-    }
-    for qn in ladder {
-      attempts.append(PlayAttempt(qn: qn, signed: false, platform: "html5", tryLook: false))
+      attempts.append(PlayAttempt(qn: qn, signed: true, platform: "html5", tryLook: false))
+      if qn == 64 || qn == 16 {
+        attempts.append(PlayAttempt(qn: qn, signed: true, platform: "html5", tryLook: true))
+      }
     }
     for qn in ladder {
       attempts.append(PlayAttempt(qn: qn, signed: false, platform: "", tryLook: false))
+      attempts.append(PlayAttempt(qn: qn, signed: false, platform: "html5", tryLook: false))
     }
     return attempts
+  }
+
+  private func dashPlayPayload(
+    bvid: String,
+    cid: Int64,
+    signed: Bool
+  ) -> [String: Any]? {
+    let params: [String: String] = [
+      "bvid": bvid,
+      "cid": "\(cid)",
+      "qn": "120",
+      "fnval": "4048",
+      "fnver": "0",
+      "fourk": "1",
+      "otype": "json"
+    ]
+    if signed {
+      let key = wbiKey()
+      if !key.isEmpty {
+        return signedJSON(
+          path: "/x/player/wbi/playurl",
+          query: wbiSign(params, key: key),
+          referer: "https://www.bilibili.com/",
+          origin: "https://www.bilibili.com"
+        )
+      }
+    }
+    return json(base: Self.apiBase, path: "/x/player/playurl", query: params)
+  }
+
+  /// Bilibili's legacy MP4 endpoint (fnval=1) tops out at 720P. 1080P,
+  /// 1080P+, 1080P60 and 4K only exist as separate DASH video/audio tracks.
+  private func resolveDash(
+    bvid: String,
+    cid: Int64,
+    ceiling: Int
+  ) -> [String: Any]? {
+    var payload = dashPlayPayload(bvid: bvid, cid: cid, signed: true)
+    var code = payload.map { o11a1Int($0["code"]) } ?? -1
+    if code == -403 {
+      invalidateWbiKey()
+      payload = dashPlayPayload(bvid: bvid, cid: cid, signed: true)
+      code = payload.map { o11a1Int($0["code"]) } ?? -1
+    }
+    if payload == nil || code != 0 {
+      payload = dashPlayPayload(bvid: bvid, cid: cid, signed: false)
+      code = payload.map { o11a1Int($0["code"]) } ?? -1
+    }
+    if code == -352 || code == -412 {
+      refreshBuvid()
+      payload = dashPlayPayload(bvid: bvid, cid: cid, signed: false)
+      code = payload.map { o11a1Int($0["code"]) } ?? -1
+    }
+    guard code == 0,
+          let data = payload?["data"] as? [String: Any] else {
+      O11A1Trace.mark("bili", "dash play unavailable code=\(code)")
+      return nil
+    }
+    return dashOutput(data: data, cid: cid, ceiling: ceiling)
+  }
+
+  private func resolvePgcDash(
+    epId: Int64,
+    cid: Int64,
+    ceiling: Int
+  ) -> [String: Any]? {
+    guard epId > 0 else { return nil }
+    let params: [String: String] = [
+      "ep_id": "\(epId)",
+      "qn": "120",
+      "fnval": "4048",
+      "fnver": "0",
+      "fourk": "1",
+      "otype": "json"
+    ]
+    guard let payload = json(
+      base: Self.apiBase,
+      path: "/pgc/player/web/playurl",
+      query: params
+    ), o11a1Int(payload["code"]) == 0 else { return nil }
+    let data = (payload["result"] as? [String: Any])
+      ?? (payload["data"] as? [String: Any])
+    guard let data = data else { return nil }
+    return dashOutput(data: data, cid: cid, ceiling: ceiling, pgc: true)
+  }
+
+  private func dashOutput(
+    data: [String: Any],
+    cid: Int64,
+    ceiling: Int,
+    pgc: Bool = false
+  ) -> [String: Any]? {
+    guard let dash = data["dash"] as? [String: Any],
+          let videos = dash["video"] as? [[String: Any]],
+          let selected = pickDashVideo(videos, ceiling: ceiling),
+          let videoURLs = dashTrackURLs(selected),
+          let primary = videoURLs.first else { return nil }
+    let quality = o11a1Int(selected["id"])
+    guard quality > 0 else { return nil }
+    var output: [String: Any] = [
+      "ok": true,
+      "cid": cid,
+      "url": primary,
+      "remote": primary,
+      "quality": quality,
+      "qualityLabel": o11a1QualityLabel(quality),
+      "format": "dash"
+    ]
+    if pgc { output["pgc"] = true }
+    if videoURLs.count > 1 {
+      output["backup"] = videoURLs[1]
+      output["backupRemote"] = videoURLs[1]
+      if videoURLs.count > 2 {
+        output["backups"] = Array(videoURLs.dropFirst())
+      }
+    }
+    if let audios = dash["audio"] as? [[String: Any]],
+       let audio = pickDashAudio(audios),
+       let audioURLs = dashTrackURLs(audio),
+       let primaryAudio = audioURLs.first {
+      output["audio"] = primaryAudio
+      if audioURLs.count > 1 {
+        output["audioBackup"] = audioURLs[1]
+        if audioURLs.count > 2 {
+          output["audioBackups"] = Array(audioURLs.dropFirst())
+        }
+      }
+    }
+    var seen = Set<Int>()
+    var codes: [Int] = []
+    for track in videos {
+      let value = o11a1Int(track["id"])
+      let codecid = o11a1Int(track["codecid"])
+      guard value > 0,
+            codecid == 7 || codecid == 12,
+            !seen.contains(value) else { continue }
+      seen.insert(value)
+      codes.append(value)
+    }
+    codes.sort(by: >)
+    if codes.isEmpty { codes = [quality] }
+    output["availableQn"] = codes
+    output["available"] = codes.map { o11a1QualityLabel($0) }
+    let duration = o11a1Int(data["timelength"])
+    if duration > 0 {
+      output["durationMs"] = duration
+    } else if let seconds = dash["duration"] as? NSNumber,
+              seconds.doubleValue > 0 {
+      output["durationMs"] = Int(seconds.doubleValue * 1000)
+    }
+    return output
+  }
+
+  private func pickDashVideo(
+    _ videos: [[String: Any]],
+    ceiling: Int
+  ) -> [String: Any]? {
+    let limit = max(16, ceiling)
+    let usable = videos.filter { track in
+      let qn = o11a1Int(track["id"])
+      let codecid = o11a1Int(track["codecid"])
+      return qn > 0 && qn <= limit && (codecid == 7 || codecid == 12)
+    }
+    guard let best = usable.map({ o11a1Int($0["id"]) }).max() else {
+      return nil
+    }
+    let same = usable.filter { o11a1Int($0["id"]) == best }
+    return same.first { o11a1Int($0["codecid"]) == 7 }
+      ?? same.first { o11a1Int($0["codecid"]) == 12 }
+      ?? same.first
+  }
+
+  private func pickDashAudio(_ audios: [[String: Any]]) -> [String: Any]? {
+    for id in [30280, 30232, 30216] {
+      if let track = audios.first(where: { o11a1Int($0["id"]) == id }) {
+        return track
+      }
+    }
+    return audios.first {
+      o11a1String($0["codecs"]).lowercased().contains("mp4a")
+    }
+  }
+
+  private func dashTrackURLs(_ track: [String: Any]) -> [String]? {
+    let base = o11a1String(track["baseUrl"]).isEmpty
+      ? o11a1String(track["base_url"])
+      : o11a1String(track["baseUrl"])
+    guard !base.isEmpty else { return nil }
+    var raw = [base]
+    if let backups = track["backupUrl"] as? [String] {
+      raw.append(contentsOf: backups)
+    }
+    if let backups = track["backup_url"] as? [String] {
+      raw.append(contentsOf: backups)
+    }
+    let ranked = rankMediaURLs(raw)
+    return ranked.isEmpty ? nil : ranked
   }
 
   private func playPayload(bvid: String, cid: Int64, attempt: PlayAttempt) -> [String: Any]? {
@@ -586,6 +776,15 @@ final class O11A1BiliClient {
   }
 
   func play(bvid: String, cid: Int64, qns: [Int]) -> Data {
+    return play(bvid: bvid, cid: cid, qns: qns, allowDash: true)
+  }
+
+  private func play(
+    bvid: String,
+    cid: Int64,
+    qns: [Int],
+    allowDash: Bool
+  ) -> Data {
     guard !bvid.isEmpty else { return o11a1Error("缺少视频 BV 号") }
     ensureBuvid()
     var resolvedCid = cid
@@ -598,6 +797,15 @@ final class O11A1BiliClient {
     O11A1Trace.mark("bili", "play begin bvid=\(bvid) cid=\(resolvedCid) qns=\(qns)")
 
     func resolve(cidValue: Int64) -> PlayResolution {
+      let ceiling = qns.filter { $0 > 0 }.max() ?? 120
+      if allowDash,
+         let dash = resolveDash(bvid: bvid, cid: cidValue, ceiling: ceiling) {
+        O11A1Trace.mark(
+          "bili",
+          "play DASH OK cid=\(cidValue) quality=\(o11a1Int(dash["quality"]))")
+        return PlayResolution(
+          output: dash, code: 0, message: "", dashOnly: false)
+      }
       var lastCode = 0
       var lastMessage = ""
       var sawDashOnly = false
@@ -607,7 +815,7 @@ final class O11A1BiliClient {
       var bestQuality = 0
       let plan = playAttempts(qns)
       var index = 0
-      var budget = 16
+      var budget = 24
       while index < plan.count, budget > 0 {
         let attempt = plan[index]
         index += 1
@@ -810,6 +1018,15 @@ final class O11A1BiliClient {
     let target = qn <= 0 ? 80 : qn
     let qns = PlaybackSettings.qualityCandidates(upTo: target)
     return play(bvid: bvid, cid: cid, qns: qns)
+  }
+
+  /// Last-resort stream when the DASH tracks cannot be played by AVPlayer.
+  /// Single-file MP4 tops out at 720P, but a playing picture is better than
+  /// leaving the player on an error screen.
+  func playProgressiveQuality(bvid: String, cid: Int64, qn: Int) -> Data {
+    let target = min(80, qn <= 0 ? 80 : qn)
+    let qns = PlaybackSettings.qualityCandidates(upTo: target)
+    return play(bvid: bvid, cid: cid, qns: qns, allowDash: false)
   }
 
   func playRemote(bvid: String, cid: Int64, qn: Int) -> Data {
@@ -1684,8 +1901,31 @@ final class O11A1BiliClient {
   }
 
   func playPgc(epId: Int64, bvid: String, cid: Int64, qn: Int) -> Data {
+    return playPgc(
+      epId: epId, bvid: bvid, cid: cid, qn: qn, allowDash: true)
+  }
+
+  func playPgcProgressive(epId: Int64, bvid: String, cid: Int64, qn: Int) -> Data {
+    return playPgc(
+      epId: epId, bvid: bvid, cid: cid, qn: min(qn, 80), allowDash: false)
+  }
+
+  private func playPgc(
+    epId: Int64,
+    bvid: String,
+    cid: Int64,
+    qn: Int,
+    allowDash: Bool
+  ) -> Data {
     let target = qn <= 0 ? 80 : qn
     ensureBuvid()
+    if allowDash,
+       let dash = resolvePgcDash(epId: epId, cid: cid, ceiling: target) {
+      O11A1Trace.mark(
+        "bili",
+        "pgc DASH OK ep=\(epId) quality=\(o11a1Int(dash["quality"]))")
+      return o11a1Data(dash)
+    }
     var plan: [(qn: Int, extra: [String: String])] = []
     for value in PlaybackSettings.qualityCandidates(upTo: target) {
       plan.append((value, ["fnval": "1", "fnver": "0", "fourk": "1"]))

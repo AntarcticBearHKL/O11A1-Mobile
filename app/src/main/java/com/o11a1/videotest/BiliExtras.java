@@ -767,10 +767,24 @@ final class BiliExtras {
     }
 
     JSONObject playPgc(long epId, String bvid, long cid, int qn) {
+        return playPgc(epId, bvid, cid, qn, true);
+    }
+
+    JSONObject playPgcProgressive(long epId, String bvid, long cid, int qn) {
+        int target = qn <= 0 ? 64 : Math.min(qn, 80);
+        return playPgc(epId, bvid, cid, target, false);
+    }
+
+    private JSONObject playPgc(long epId, String bvid, long cid, int qn,
+                               boolean allowDash) {
         try {
-            if (bvid != null && !bvid.isEmpty() && cid > 0) {
-                JSONObject normal = api.playQns(bvid, cid, BiliApi.qualityLadder(qn));
-                if (normal.optBoolean("ok")) return normal;
+            if (allowDash) {
+                if (bvid != null && !bvid.isEmpty() && cid > 0) {
+                    JSONObject normal = api.playQns(bvid, cid, BiliApi.qualityLadder(qn));
+                    if (normal.optBoolean("ok")) return normal;
+                }
+                JSONObject pgcDash = api.playPgcDash(epId, cid, qn <= 0 ? 80 : qn);
+                if (pgcDash != null && pgcDash.optBoolean("ok")) return pgcDash;
             }
             JSONObject json = fetch("https://api.bilibili.com/pgc/player/web/playurl?ep_id=" + epId
                 + "&qn=" + (qn <= 0 ? 64 : qn) + "&fnval=1&fourk=0");

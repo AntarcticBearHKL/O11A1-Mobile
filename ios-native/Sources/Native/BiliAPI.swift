@@ -256,6 +256,9 @@ final class BiliAPI {
       source.url = o11a1String(json["url"]).isEmpty ? o11a1String(json["remote"]) : o11a1String(json["url"])
       source.backup = o11a1String(json["backup"]).isEmpty ? o11a1String(json["backupRemote"]) : o11a1String(json["backup"])
       source.backups = (json["backups"] as? [String]) ?? []
+      source.audio = o11a1String(json["audio"])
+      source.audioBackup = o11a1String(json["audioBackup"])
+      source.audioBackups = (json["audioBackups"] as? [String]) ?? []
       source.quality = o11a1Int(json["quality"])
       source.qualityLabel = o11a1String(json["qualityLabel"])
       source.cid = o11a1Int64(json["cid"])
@@ -266,6 +269,10 @@ final class BiliAPI {
         completion(.failure(NativeError.message("没有可播放地址")))
       } else {
         preferFastMirror(&source)
+        let audioRanked = rankMirrors([source.audio, source.audioBackup] + source.audioBackups)
+        source.audio = audioRanked.first ?? ""
+        source.audioBackups = Array(audioRanked.dropFirst())
+        source.audioBackup = source.audioBackups.first ?? ""
         if let cacheKey = cacheKey {
           playCache.set(cacheKey, source)
         }
@@ -323,6 +330,21 @@ final class BiliAPI {
     return score
   }
 
+  private func rankMirrors(_ raw: [String]) -> [String] {
+    var candidates: [String] = []
+    for value in raw {
+      let url = o11a1HTTPS(value.trimmingCharacters(in: .whitespacesAndNewlines))
+      guard !url.isEmpty, !candidates.contains(url) else { continue }
+      candidates.append(url)
+    }
+    return candidates.enumerated().sorted { lhs, rhs in
+      let left = mirrorScore(lhs.element)
+      let right = mirrorScore(rhs.element)
+      if left != right { return left > right }
+      return lhs.offset < rhs.offset
+    }.map { $0.element }
+  }
+
   /// Drop a possibly expired/blocked URL and resolve a fresh one. Used when
   /// AVPlayer fails on every mirror, so a cached 403 URL cannot wedge the
   /// player into a permanent "cannot play" state.
@@ -332,10 +354,43 @@ final class BiliAPI {
     completion: @escaping (Result<PlaySource, Error>) -> Void
   ) {
     playCache.remove(playKey(item, qn: qn))
-    for quality in [80, 74, 64, 32, 16] {
+    for quality in PlaybackSettings.qualityLadder {
       playCache.remove(playKey(item, qn: quality))
     }
     playQuality(item, qn: qn, completion: completion)
+  }
+
+  /// DASH tracks are separate fragmented MP4s. If AVPlayer rejects them,
+  /// retry the same item through the legacy single-file stream instead of
+  /// leaving the player on an error screen.
+  func playProgressiveQuality(
+    _ item: VideoItem,
+    qn: Int,
+    completion: @escaping (Result<PlaySource, Error>) -> Void
+  ) {
+    O11A1Trace.mark("api", "progressive fallback bvid=\(item.bvid) qn=\(qn)")
+    run({
+      self.client.playProgressiveQuality(
+        bvid: item.bvid, cid: item.cid, qn: qn)
+    }) { result in
+      self.finishPlay(result, completion: completion)
+    }
+  }
+
+  func playPgcProgressive(
+    epId: Int64,
+    bvid: String,
+    cid: Int64,
+    qn: Int,
+    completion: @escaping (Result<PlaySource, Error>) -> Void
+  ) {
+    O11A1Trace.mark("api", "pgc progressive fallback ep=\(epId) qn=\(qn)")
+    run({
+      self.client.playPgcProgressive(
+        epId: epId, bvid: bvid, cid: cid, qn: qn)
+    }) { result in
+      self.finishPlay(result, completion: completion)
+    }
   }
 
   func qrGenerate(completion: @escaping (Result<(String, String), Error>) -> Void) {

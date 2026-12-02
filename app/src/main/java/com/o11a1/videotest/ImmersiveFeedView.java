@@ -394,6 +394,8 @@ final class ImmersiveFeedView extends FrameLayout {
             page.hideLoading();
             return;
         }
+        String audio = value.optString("audio", "");
+        String audioBackup = value.optString("audioBackup", "");
         currentQualityLabel = value.optString("qualityLabel", "");
         currentQuality = value.optInt("quality", currentQuality);
         JSONArray qnRows = value.optJSONArray("availableQn");
@@ -421,7 +423,8 @@ final class ImmersiveFeedView extends FrameLayout {
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         danmaku.bringToFront();
         loadFeedDanmaku(item, currentCid);
-        engine.load(url, backup, true, false, true, resumeStartMs(item));
+        engine.load(url, backup, audio, audioBackup, true, false, true,
+            resumeStartMs(item));
     }
 
     private void ensureEngine() {

@@ -217,7 +217,13 @@ final class BiliApi {
     }
 
     JSONObject playQns(String bvid, long cid, int[] qns) {
-        return playWithQns(bvid, cid, qns, false);
+        return playWithQns(bvid, cid, qns, false, true);
+    }
+
+    /** Skips DASH and asks for the legacy single-file MP4 stream. */
+    JSONObject playProgressiveQuality(String bvid, long cid, int qn) {
+        int target = qn <= 0 ? 64 : Math.min(qn, 80);
+        return playWithQns(bvid, cid, qualityLadder(target), false, false);
     }
 
     long resolveCid(String bvid) {
@@ -305,7 +311,173 @@ final class BiliApi {
         return out;
     }
 
+    /**
+     * DASH playurl. Bilibili stopped returning 1080P/4K in the legacy MP4
+     * response; the high tracks only exist as separate video/audio m4s
+     * streams. The player merges them.
+     */
+    private JSONObject playDash(String bvid, long cid, int ceiling) {
+        try {
+            String url = "https://api.bilibili.com/x/player/playurl?bvid=" + bvid
+                + "&cid=" + cid + "&qn=120&fnval=4048&fnver=0&fourk=1&otype=json";
+            JSONObject json = new JSONObject(cookies.request(url, null, null));
+            int code = json.optInt("code", -1);
+            Log.i(TAG, "dash playurl code=" + code + " msg=" + json.optString("message"));
+            if (code != 0) return null;
+            return dashOutput(json.optJSONObject("data"), cid, ceiling);
+        } catch (Throwable error) {
+            Log.w(TAG, "dash play failed", error);
+            return null;
+        }
+    }
+
+    JSONObject playPgcDash(long epId, long cid, int ceiling) {
+        try {
+            String url = "https://api.bilibili.com/pgc/player/web/playurl?ep_id=" + epId
+                + "&qn=120&fnval=4048&fnver=0&fourk=1&otype=json";
+            JSONObject json = new JSONObject(cookies.request(url, null, null));
+            int code = json.optInt("code", -1);
+            Log.i(TAG, "pgc dash playurl code=" + code + " msg=" + json.optString("message"));
+            if (code != 0) return null;
+            JSONObject data = json.optJSONObject("result");
+            if (data == null) data = json.optJSONObject("data");
+            JSONObject out = dashOutput(data, cid, ceiling);
+            if (out != null) out.put("pgc", true);
+            return out;
+        } catch (Throwable error) {
+            Log.w(TAG, "pgc dash play failed", error);
+            return null;
+        }
+    }
+
+    private static JSONObject dashOutput(JSONObject data, long cid, int ceiling) {
+        try {
+            JSONObject dash = data == null ? null : data.optJSONObject("dash");
+            if (dash == null) return null;
+            JSONArray videos = dash.optJSONArray("video");
+            JSONArray audios = dash.optJSONArray("audio");
+            if (videos == null || videos.length() == 0) return null;
+            int limit = ceiling <= 0 ? 80 : ceiling;
+            JSONObject video = pickDashVideo(videos, limit);
+            if (video == null) return null;
+            String remote = dashURL(video);
+            if (remote.isEmpty()) return null;
+            int quality = video.optInt("id", 0);
+            if (quality <= 0) return null;
+
+            JSONObject out = new JSONObject();
+            out.put("ok", true);
+            out.put("cid", cid);
+            out.put("url", remote);
+            out.put("remote", remote);
+            String backup = dashBackup(video);
+            if (!backup.isEmpty()) {
+                out.put("backup", backup);
+                out.put("backupRemote", backup);
+            }
+            JSONObject audio = pickDashAudio(audios);
+            if (audio != null) {
+                String audioURL = dashURL(audio);
+                if (!audioURL.isEmpty()) {
+                    out.put("audio", audioURL);
+                    String audioBackup = dashBackup(audio);
+                    if (!audioBackup.isEmpty()) out.put("audioBackup", audioBackup);
+                }
+            }
+            out.put("quality", quality);
+            out.put("qualityLabel", qualityLabel(quality));
+            out.put("format", "dash");
+            java.util.TreeSet<Integer> codes = new java.util.TreeSet<>(
+                java.util.Collections.reverseOrder());
+            for (int i = 0; i < videos.length(); i += 1) {
+                JSONObject track = videos.optJSONObject(i);
+                if (track == null) continue;
+                int id = track.optInt("id", 0);
+                int codecid = track.optInt("codecid", 0);
+                if (id > 0 && (codecid == 7 || codecid == 12)) codes.add(id);
+            }
+            JSONArray qnRows = new JSONArray();
+            JSONArray labelRows = new JSONArray();
+            for (Integer value : codes) {
+                qnRows.put(value);
+                labelRows.put(qualityLabel(value));
+            }
+            if (qnRows.length() == 0) {
+                qnRows.put(quality);
+                labelRows.put(qualityLabel(quality));
+            }
+            out.put("availableQn", qnRows);
+            out.put("available", labelRows);
+            long durationMs = data.optLong("timelength", 0);
+            if (durationMs <= 0) {
+                durationMs = Math.round(dash.optDouble("duration", 0) * 1000.0);
+            }
+            if (durationMs > 0) out.put("durationMs", durationMs);
+            return out;
+        } catch (Throwable error) {
+            Log.w(TAG, "dash parse failed", error);
+            return null;
+        }
+    }
+
+    private static JSONObject pickDashVideo(JSONArray videos, int ceiling) {
+        JSONObject best = null;
+        int bestQn = 0;
+        int bestCodec = 0;
+        for (int i = 0; i < videos.length(); i += 1) {
+            JSONObject track = videos.optJSONObject(i);
+            if (track == null) continue;
+            int qn = track.optInt("id", 0);
+            int codecid = track.optInt("codecid", 0);
+            if (qn <= 0 || qn > ceiling) continue;
+            if (codecid != 7 && codecid != 12) continue;
+            int codecRank = codecid == 7 ? 3 : 2;
+            if (qn > bestQn || (qn == bestQn && codecRank > bestCodec)) {
+                best = track;
+                bestQn = qn;
+                bestCodec = codecRank;
+            }
+        }
+        return best;
+    }
+
+    private static JSONObject pickDashAudio(JSONArray audios) {
+        if (audios == null || audios.length() == 0) return null;
+        int[] preferred = {30280, 30232, 30216};
+        for (int id : preferred) {
+            for (int i = 0; i < audios.length(); i += 1) {
+                JSONObject track = audios.optJSONObject(i);
+                if (track != null && track.optInt("id", 0) == id) return track;
+            }
+        }
+        for (int i = 0; i < audios.length(); i += 1) {
+            JSONObject track = audios.optJSONObject(i);
+            if (track == null) continue;
+            String codecs = track.optString("codecs", "").toLowerCase(Locale.ROOT);
+            if (codecs.contains("mp4a")) return track;
+        }
+        return null;
+    }
+
+    private static String dashURL(JSONObject track) {
+        String base = track.optString("baseUrl", "");
+        if (base.isEmpty()) base = track.optString("base_url", "");
+        return base;
+    }
+
+    private static String dashBackup(JSONObject track) {
+        JSONArray backups = track.optJSONArray("backupUrl");
+        if (backups == null) backups = track.optJSONArray("backup_url");
+        if (backups != null && backups.length() > 0) return backups.optString(0, "");
+        return "";
+    }
+
     private JSONObject playWithQns(String bvid, long cid, int[] qns, boolean prefetchPreview) {
+        return playWithQns(bvid, cid, qns, prefetchPreview, true);
+    }
+
+    private JSONObject playWithQns(String bvid, long cid, int[] qns,
+                                   boolean prefetchPreview, boolean allowDash) {
         JSONObject out = new JSONObject();
         try {
             Log.i(TAG, "play request bvid=" + bvid + " cid=" + cid + " cookie=" + cookies.header().length());
@@ -314,11 +486,21 @@ final class BiliApi {
                 if (pageCid > 0) cid = pageCid;
             }
             if (cid <= 0) throw new IllegalStateException("cid not found");
+            // The legacy MP4 endpoint (fnval=1) is capped at 720P. DASH carries
+            // 1080P/1080P+/4K as separate video and audio tracks.
+            int ceiling = qns.length > 0 ? qns[0] : 80;
+            if (allowDash) {
+                JSONObject dash = playDash(bvid, cid, ceiling);
+                if (dash != null && dash.optBoolean("ok", false)) return dash;
+            }
             JSONObject data = null;
             int bestQuality = 0;
             boolean matched = false;
             for (int qn : qns) {
-                for (String platform : new String[]{"html5", ""}) {
+                // The default web endpoint returns higher qualities than the
+                // html5 one; trying it first prevents a 720P html5 match from
+                // short-circuiting a 1080P/4K request.
+                for (String platform : new String[]{"", "html5"}) {
                     String url = "https://api.bilibili.com/x/player/playurl?bvid=" + bvid + "&cid=" + cid
                         + "&qn=" + qn + "&fnval=1&fourk=1"
                         + (platform.isEmpty() ? "" : "&platform=" + platform);
@@ -336,8 +518,12 @@ final class BiliApi {
                             data = candidate;
                             bestQuality = actual;
                         }
-                        if (actual >= qn) matched = true;
-                        break;
+                        if (actual >= qn) {
+                            matched = true;
+                            break;
+                        }
+                        // Downgraded: keep the best durl seen and let the
+                        // other platform variant try this quality too.
                     }
                 }
                 if (matched) break;

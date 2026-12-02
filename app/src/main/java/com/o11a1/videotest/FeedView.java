@@ -525,7 +525,9 @@ final class FeedView extends FrameLayout {
                 String url = value.optString("url", value.optString("remote", ""));
                 String backup = value.optString("backup", value.optString("backupRemote", ""));
                 if (url.isEmpty()) return;
-                previewEngine.load(url, backup, true, true, true, 0);
+                String audio = value.optString("audio", "");
+                String audioBackup = value.optString("audioBackup", "");
+                previewEngine.load(url, backup, audio, audioBackup, true, true, true, 0);
             });
         });
     }
