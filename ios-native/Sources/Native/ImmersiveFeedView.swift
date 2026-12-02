@@ -733,7 +733,7 @@ private final class ImmersivePageView: UIView {
   private let coinLabel = UILabel()
   private let favoriteLabel = UILabel()
   private let likeIcon = UIImageView()
-  private let coinIcon = UIImageView()
+  private let coinIcon = CoinStateView()
   private let favoriteIcon = UIImageView()
   private var likeGroup: UIView?
   private var coinGroup: UIView?
@@ -840,7 +840,7 @@ private final class ImmersivePageView: UIView {
     owner.isHidden = true
 
     let like = makeStat(icon: likeIcon, label: likeLabel)
-    let coin = makeStat(icon: coinIcon, label: coinLabel)
+    let coin = makeStat(icon: coinIcon, label: coinLabel, side: 24)
     let favorite = makeStat(icon: favoriteIcon, label: favoriteLabel)
     likeGroup = like
     coinGroup = coin
@@ -1014,14 +1014,17 @@ private final class ImmersivePageView: UIView {
     loading.isHidden = true
   }
 
-  private func makeStat(icon: UIImageView, label: UILabel) -> UIView {
-    icon.contentMode = .scaleAspectFit
+  private func makeStat(icon: UIView, label: UILabel,
+                        side: CGFloat = 30) -> UIView {
+    if let image = icon as? UIImageView {
+      image.contentMode = .scaleAspectFit
+    }
     icon.layer.shadowColor = UIColor.black.cgColor
     icon.layer.shadowOpacity = 0.45
     icon.layer.shadowRadius = 3
     icon.layer.shadowOffset = CGSize(width: 0, height: 1)
-    icon.widthAnchor.constraint(equalToConstant: 30).isActive = true
-    icon.heightAnchor.constraint(equalToConstant: 30).isActive = true
+    icon.widthAnchor.constraint(equalToConstant: side).isActive = true
+    icon.heightAnchor.constraint(equalToConstant: side).isActive = true
 
     label.font = NativeTheme.numberFont(11.5)
     label.textColor = .white
@@ -1082,7 +1085,7 @@ private final class ImmersivePageView: UIView {
     }
   }
 
-  private func updateActionUI() {
+  private func updateActionUI(animatedCoin: Bool = false) {
     let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)
     likeIcon.image = UIImage(
       systemName: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
@@ -1091,11 +1094,7 @@ private final class ImmersivePageView: UIView {
       ? NativeTheme.likePastelActive : NativeTheme.likePastel
     likeLabel.text = o11a1Count(likeCount)
 
-    coinIcon.image = UIImage(
-      systemName: userCoins > 0 ? "bitcoinsign.circle.fill" : "bitcoinsign.circle",
-      withConfiguration: config)
-    coinIcon.tintColor = userCoins > 0
-      ? NativeTheme.coinPastelActive : NativeTheme.coinPastel
+    coinIcon.setCoins(userCoins, animated: animatedCoin)
     coinLabel.text = o11a1Count(coinCount)
 
     favoriteIcon.image = UIImage(
@@ -1177,8 +1176,8 @@ private final class ImmersivePageView: UIView {
         self.userCoins = min(2, self.userCoins + 1)
         self.coinCount += 1
         self.actionRevision += 1
-        self.updateActionUI()
-        self.animateCoin()
+        self.updateActionUI(animatedCoin: true)
+        self.playCoinAnimation()
         self.invalidateInfoCache()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
       }
@@ -1262,16 +1261,16 @@ private final class ImmersivePageView: UIView {
     }
   }
 
-  private func animateCoin() {
-    coinIcon.layer.removeAllAnimations()
-    let bounce = CASpringAnimation(keyPath: "transform.scale")
-    bounce.fromValue = 0.7
-    bounce.toValue = 1.0
-    bounce.mass = 0.5
-    bounce.stiffness = 300
-    bounce.damping = 11
-    bounce.duration = bounce.settlingDuration
-    coinIcon.layer.add(bounce, forKey: "coinBounce")
+  private func playCoinAnimation() {
+    coinLabel.layer.removeAllAnimations()
+    let pop = CASpringAnimation(keyPath: "transform.scale")
+    pop.fromValue = 0.72
+    pop.toValue = 1.0
+    pop.mass = 0.4
+    pop.stiffness = 420
+    pop.damping = 14
+    pop.duration = pop.settlingDuration
+    coinLabel.layer.add(pop, forKey: "coinValuePop")
   }
 
   private func animateFavorite() {

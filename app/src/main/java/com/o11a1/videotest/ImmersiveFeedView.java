@@ -738,7 +738,7 @@ final class ImmersiveFeedView extends FrameLayout {
         private final TextView owner;
         private final LinearLayout rail;
         private final ImageView likeIcon;
-        private final ImageView coinIcon;
+        private final CoinStateView coinIcon;
         private final ImageView favoriteIcon;
         private final TextView likeValue;
         private final TextView coinValue;
@@ -914,14 +914,14 @@ final class ImmersiveFeedView extends FrameLayout {
                 NativeTheme.dp(context, 50), NativeTheme.dp(context, 50)));
 
             likeIcon = actionIcon(R.drawable.ic_heart, 0xFFF99FB7);
-            coinIcon = actionIcon(R.drawable.ic_coin, 0xFFFACD72);
+            coinIcon = new CoinStateView(context);
             favoriteIcon = actionIcon(R.drawable.ic_star, 0xFFFAB080);
             likeValue = actionValue();
             coinValue = actionValue();
             favoriteValue = actionValue();
-            LinearLayout likeGroup = actionGroup(likeIcon, likeValue);
-            LinearLayout coinGroup = actionGroup(coinIcon, coinValue);
-            LinearLayout favGroup = actionGroup(favoriteIcon, favoriteValue);
+            LinearLayout likeGroup = actionGroup(likeIcon, likeValue, 30);
+            LinearLayout coinGroup = actionGroup(coinIcon, coinValue, 24);
+            LinearLayout favGroup = actionGroup(favoriteIcon, favoriteValue, 30);
             this.likeGroup = likeGroup;
             this.coinGroup = coinGroup;
             this.favoriteGroup = favGroup;
@@ -965,13 +965,13 @@ final class ImmersiveFeedView extends FrameLayout {
             return value;
         }
 
-        private LinearLayout actionGroup(ImageView icon, TextView value) {
+        private LinearLayout actionGroup(View icon, TextView value, int side) {
             LinearLayout row = new LinearLayout(getContext());
             row.setOrientation(LinearLayout.VERTICAL);
             row.setGravity(Gravity.CENTER_HORIZONTAL);
             row.setClickable(true);
             row.addView(icon, new LinearLayout.LayoutParams(
-                NativeTheme.dp(getContext(), 30), NativeTheme.dp(getContext(), 30)));
+                NativeTheme.dp(getContext(), side), NativeTheme.dp(getContext(), side)));
             row.addView(value, new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
             return row;
@@ -1156,8 +1156,12 @@ final class ImmersiveFeedView extends FrameLayout {
         }
 
         private void updateActionUI() {
+            updateActionUI(false);
+        }
+
+        private void updateActionUI(boolean animatedCoin) {
             likeIcon.setColorFilter(liked ? 0xFFE9638D : 0xFFF99FB7);
-            coinIcon.setColorFilter(userCoins > 0 ? 0xFFE9B13C : 0xFFFACD72);
+            coinIcon.setCoins(userCoins, animatedCoin);
             favoriteIcon.setColorFilter(faved ? 0xFFE87F4F : 0xFFFAB080);
             likeValue.setText(NativeTheme.count(likeCount));
             coinValue.setText(NativeTheme.count(coinCount));
@@ -1210,8 +1214,8 @@ final class ImmersiveFeedView extends FrameLayout {
                     userCoins = Math.min(2, userCoins + 1);
                     coinCount += 1;
                     actionRevision += 1;
-                    updateActionUI();
-                    animateCoin();
+                    updateActionUI(true);
+                    playCoinAnimation();
                 });
             }, "immersive-coin").start();
         }
@@ -1254,11 +1258,14 @@ final class ImmersiveFeedView extends FrameLayout {
             }
         }
 
-        private void animateCoin() {
-            coinIcon.animate().cancel();
-            coinIcon.setScaleX(0.7f);
-            coinIcon.setScaleY(0.7f);
-            coinIcon.animate().scaleX(1f).scaleY(1f).setDuration(300)
+        private void playCoinAnimation() {
+            coinValue.animate().cancel();
+            coinValue.setScaleX(0.72f);
+            coinValue.setScaleY(0.72f);
+            coinValue.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(300)
                 .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f))
                 .start();
         }
