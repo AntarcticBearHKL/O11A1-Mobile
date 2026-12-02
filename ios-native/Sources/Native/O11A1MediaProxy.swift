@@ -84,10 +84,14 @@ final class O11A1MediaProxy {
   // MARK: - Public
 
   func start() {
+    var shouldStart = false
     stateQueue.sync {
-      guard !didStart else { return }
-      didStart = true
+      if !didStart {
+        didStart = true
+        shouldStart = true
+      }
     }
+    guard shouldStart else { return }
     do {
       let parameters = NWParameters.tcp
       // Bind to loopback only: no local-network permission prompt and the
@@ -135,10 +139,12 @@ final class O11A1MediaProxy {
     let clean = unique(urls.filter { $0.hasPrefix("http://") || $0.hasPrefix("https://") })
     guard !clean.isEmpty else { return nil }
     start()
-    if port == 0 {
+    var bound = stateQueue.sync { port }
+    if bound == 0 {
       _ = startSemaphore.wait(timeout: .now() + 1.0)
+      bound = stateQueue.sync { port }
     }
-    guard port != 0 else { return nil }
+    guard bound != 0 else { return nil }
     let token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
     let asset = Asset(
       token: token, urls: clean, headers: headers,
@@ -148,7 +154,7 @@ final class O11A1MediaProxy {
     var components = URLComponents()
     components.scheme = "http"
     components.host = "127.0.0.1"
-    components.port = Int(port)
+    components.port = Int(bound)
     let ext = contentType.hasPrefix("audio") ? "m4a" : "mp4"
     components.path = "/media/\(token).\(ext)"
     return components.url
