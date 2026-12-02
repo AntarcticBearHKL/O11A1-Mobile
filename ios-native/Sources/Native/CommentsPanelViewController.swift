@@ -1262,9 +1262,14 @@ private final class PanelCommentCell: UITableViewCell {
       button.setTitle(
         showMore ? (loading ? "加载中…" : "加载更多回复") : "没有更多回复",
         for: .normal)
-      let titleColor = showMore ? NativeTheme.navBlue : NativeTheme.tertiary
+      let titleColor = showMore
+        ? NativeTheme.navBlue.withAlphaComponent(0.62)
+        : NativeTheme.tertiary
       button.setTitleColor(titleColor, for: .normal)
       button.setTitleColor(titleColor, for: .disabled)
+      button.borderColor = showMore
+        ? NativeTheme.navBlue.withAlphaComponent(0.34)
+        : NativeTheme.tertiary.withAlphaComponent(0.34)
       button.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .medium)
       button.backgroundColor = .clear
       button.layer.cornerRadius = 3.5
@@ -1748,10 +1753,14 @@ private final class PanelMoreCell: UITableViewCell {
     button.setTitle(
       showMore ? (loading ? "加载中…" : "加载更多回复") : "没有更多回复",
       for: .normal)
-    let color = NativeTheme.foreground
+    let color = showMore
+      ? NativeTheme.navBlue.withAlphaComponent(0.62)
+      : NativeTheme.tertiary
     button.setTitleColor(color, for: .normal)
     button.setTitleColor(color, for: .disabled)
-    button.borderColor = color
+    button.borderColor = showMore
+      ? NativeTheme.navBlue.withAlphaComponent(0.34)
+      : NativeTheme.tertiary.withAlphaComponent(0.34)
     button.isEnabled = showMore && !loading
   }
 

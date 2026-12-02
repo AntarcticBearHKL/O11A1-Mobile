@@ -1134,9 +1134,14 @@ final class CommentsPanelView extends FrameLayout {
             button.setText(showMore
                 ? (loading ? "加载中…" : "加载更多回复")
                 : "没有更多回复");
-            int base = NativeTheme.foreground(getContext());
+            int accent = NativeTheme.navBlue(getContext());
+            int base = showMore
+                ? Color.argb(158, Color.red(accent), Color.green(accent), Color.blue(accent))
+                : NativeTheme.tertiary(getContext());
             button.setTextColor(base);
-            int border = base;
+            int border = showMore
+                ? Color.argb(87, Color.red(accent), Color.green(accent), Color.blue(accent))
+                : Color.argb(87, Color.red(base), Color.green(base), Color.blue(base));
             GradientDrawable outline = new GradientDrawable();
             outline.setColor(Color.TRANSPARENT);
             outline.setCornerRadius(NativeTheme.dp(getContext(), 3.5f));
