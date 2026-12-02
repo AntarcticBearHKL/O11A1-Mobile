@@ -292,7 +292,7 @@ final class ImmersiveFeedView extends FrameLayout {
         pool.execute(() -> {
             JSONObject value = item.bvid.isEmpty() ? null
                 : api.playQuality(item.bvid, item.cid,
-                    NativeTheme.quality(getContext()));
+                    NativeTheme.previewQuality(getContext()));
             main.post(() -> {
                 if (requestToken != token) return;
                 if (value == null || !value.optBoolean("ok", false)
@@ -415,6 +415,7 @@ final class ImmersiveFeedView extends FrameLayout {
         String audioBackup = value.optString("audioBackup", "");
         currentQualityLabel = value.optString("qualityLabel", "");
         currentQuality = value.optInt("quality", currentQuality);
+        if (currentQuality > 0) NativeTheme.setEffectiveQuality(currentQuality);
         JSONArray qnRows = value.optJSONArray("availableQn");
         if (qnRows != null && qnRows.length() > 0) {
             currentAvailableQn = new int[qnRows.length()];
@@ -605,7 +606,7 @@ final class ImmersiveFeedView extends FrameLayout {
                 if (media) main.post(() -> preloadMedia(item, cached));
                 continue;
             }
-            final int preferredQn = NativeTheme.quality(getContext());
+            final int preferredQn = NativeTheme.previewQuality(getContext());
             pool.execute(() -> {
                 JSONObject value = api.playQuality(item.bvid, item.cid, preferredQn);
                 if (value != null && value.optBoolean("ok", false)
@@ -682,7 +683,7 @@ final class ImmersiveFeedView extends FrameLayout {
     }
 
     private String prefetchKey(VideoItem item) {
-        return key(item) + ":" + NativeTheme.quality(getContext());
+        return key(item) + ":" + NativeTheme.previewQuality(getContext());
     }
 
     private final class Adapter extends RecyclerView.Adapter<Adapter.Holder> {

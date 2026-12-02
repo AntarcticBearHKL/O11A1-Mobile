@@ -41,6 +41,17 @@ final class NativeTheme {
         prefs(context).edit().putInt("quality", qn).apply();
     }
 
+    private static int effectiveQuality = 0;
+
+    /** The quality the last real playback actually used. */
+    static void setEffectiveQuality(int qn) {
+        if (qn > 0) effectiveQuality = qn;
+    }
+
+    static int previewQuality(Context context) {
+        return effectiveQuality > 0 ? effectiveQuality : quality(context);
+    }
+
     static boolean isDark(Context context) {
         String mode = themeMode(context);
         if ("dark".equals(mode)) return true;

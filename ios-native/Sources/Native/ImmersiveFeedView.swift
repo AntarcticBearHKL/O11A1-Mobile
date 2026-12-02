@@ -498,7 +498,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       adoptPreloaded(preloaded, page: page, item: item)
       return
     }
-    BiliAPI.shared.playQuality(item, qn: ThemeManager.shared.quality) { [weak self] result in
+    BiliAPI.shared.playQuality(item, qn: PlaybackSettings.previewQuality) { [weak self] result in
       guard let self = self, requestToken == self.token,
             self.active, !self.suspended else { return }
       guard case .success(let source) = result, !source.url.isEmpty else {
@@ -506,6 +506,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         return
       }
       self.lastSource = source
+      PlaybackSettings.effectiveQuality = source.quality
       self.playerView.removeFromSuperview()
       self.playerView.frame = page.mediaHost.bounds
       self.playerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -561,6 +562,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
     let source = preloaded.source
     lastSource = source
+    PlaybackSettings.effectiveQuality = source.quality
     attachBackdrop(to: page, visible: false)
     playerView.frame = page.mediaHost.bounds
     playerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -598,7 +600,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       }
       let key = feedKey(item)
       if offset < mediaPreloadAhead, preloadedVideos[key] == nil {
-        BiliAPI.shared.playQuality(item, qn: ThemeManager.shared.quality) {
+        BiliAPI.shared.playQuality(item, qn: PlaybackSettings.previewQuality) {
           [weak self] result in
           guard let self = self, self.active, !self.suspended,
                 !self.handoffTaken,
@@ -609,14 +611,14 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         }
       } else if offset >= mediaPreloadAhead {
         BiliAPI.shared.prefetchPlayQuality(
-          item, qn: ThemeManager.shared.quality)
+          item, qn: PlaybackSettings.previewQuality)
       }
     }
     trimPreloads()
   }
 
   private func feedKey(_ item: VideoItem) -> String {
-    return "\(item.bvid):\(item.cid):\(ThemeManager.shared.quality)"
+    return "\(item.bvid):\(item.cid):\(PlaybackSettings.previewQuality)"
   }
 
   private func preloadVideo(item: VideoItem, source: PlaySource, key: String) {

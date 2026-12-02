@@ -2464,6 +2464,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         self.qualityLabel.text = source.qualityLabel.isEmpty ? "\(qn)P" : source.qualityLabel
         if source.quality > 0 {
           self.currentQuality = source.quality
+          PlaybackSettings.effectiveQuality = source.quality
         }
         if !source.availableQn.isEmpty {
           self.availableQualities = source.availableQn

@@ -1447,7 +1447,7 @@ final class FeedViewController: UIViewController,
     previewItemKey = ""
     previewPendingKey = key
     previewEngine.stop()
-    BiliAPI.shared.playQuality(item, qn: ThemeManager.shared.quality) {
+    BiliAPI.shared.playQuality(item, qn: PlaybackSettings.previewQuality) {
       [weak self] result in
       guard let self = self, token == self.previewToken,
             !self.previewSuspended, FeedPreviewSettings.enabled else { return }
@@ -1520,7 +1520,7 @@ final class FeedViewController: UIViewController,
     let first = max(0, min(items.count - 1, start))
     let last = min(items.count, first + count)
     guard first < last else { return }
-    let qn = ThemeManager.shared.quality
+    let qn = PlaybackSettings.previewQuality
     for item in items[first..<last] {
       BiliAPI.shared.prefetchPlayQuality(item, qn: qn)
     }
@@ -1552,7 +1552,7 @@ final class FeedViewController: UIViewController,
         }
       }
     }
-    let qn = ThemeManager.shared.quality
+    let qn = PlaybackSettings.previewQuality
     for index in indices.sorted().prefix(4) where index < items.count {
       let item = items[index]
       guard item.roomId == 0, !item.bvid.isEmpty else { continue }
@@ -1562,7 +1562,7 @@ final class FeedViewController: UIViewController,
 
   private func prefetchPlayURL(_ item: VideoItem) {
     guard item.roomId == 0, !item.bvid.isEmpty else { return }
-    BiliAPI.shared.prefetchPlayQuality(item, qn: ThemeManager.shared.quality)
+    BiliAPI.shared.prefetchPlayQuality(item, qn: PlaybackSettings.previewQuality)
   }
 
   func adoptImmersiveHandback(engine: VideoEngine, bvid: String, cid: Int64) {

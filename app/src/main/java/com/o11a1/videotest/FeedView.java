@@ -517,7 +517,7 @@ final class FeedView extends FrameLayout {
         previewEngine.view().setVisibility(View.INVISIBLE);
         pool.execute(() -> {
             JSONObject result = api.playQuality(item.bvid, item.cid,
-                NativeTheme.quality(context));
+                NativeTheme.previewQuality(context));
             final JSONObject value = result;
             main.post(() -> {
                 if (token != previewToken || value == null || !value.optBoolean("ok", false)) return;

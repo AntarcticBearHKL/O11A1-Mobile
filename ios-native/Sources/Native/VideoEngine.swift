@@ -166,6 +166,24 @@ final class VideoEngine: NSObject {
     install(url: url)
   }
 
+  private func mediaAsset(for mediaURL: URL, contentType: String) -> AVURLAsset {
+    let path = mediaURL.path.lowercased()
+    if mediaURL.scheme == "http" || mediaURL.scheme == "https",
+       !path.hasSuffix(".m3u8") {
+      // AVURLAsset's header option is not honored on every DASH segment
+      // request on newer iOS versions, which makes the CDN answer 403. The
+      // resource loader adds Referer/User-Agent/Cookie to every byte range.
+      return O11A1MediaLoader.shared.asset(
+        for: mediaURL, headers: headers, contentType: contentType)
+    }
+    return AVURLAsset(url: mediaURL, options: [
+      "AVURLAssetHTTPHeaderFieldsKey": headers,
+      "AVURLAssetOutOfBandMIMETypeKey": contentType,
+      "AVURLAssetAllowsExpensiveNetworkAccess": true,
+      "AVURLAssetAllowsConstrainedNetworkAccess": true,
+    ])
+  }
+
   private func installAudio(
     url: String,
     backup: String,
@@ -192,12 +210,7 @@ final class VideoEngine: NSObject {
   private func setupAudioItem(url: String) {
     guard let mediaURL = URL(string: url), !url.isEmpty else { return }
     audioStatusObservation?.invalidate()
-    let asset = AVURLAsset(url: mediaURL, options: [
-      "AVURLAssetHTTPHeaderFieldsKey": headers,
-      "AVURLAssetOutOfBandMIMETypeKey": "audio/mp4",
-      "AVURLAssetAllowsExpensiveNetworkAccess": true,
-      "AVURLAssetAllowsConstrainedNetworkAccess": true,
-    ])
+    let asset = mediaAsset(for: mediaURL, contentType: "audio/mp4")
     let item = AVPlayerItem(asset: asset)
     item.preferredForwardBufferDuration = 2
     audioItem = item
@@ -312,12 +325,7 @@ final class VideoEngine: NSObject {
     lastBufferEmpty = nil
     lastKeepUp = nil
     O11A1Trace.mark("media", "\(traceName) install host=\(mediaURL.host ?? "?") startAt=\(String(format: "%.1f", startAt))")
-    let asset = AVURLAsset(url: mediaURL, options: [
-      "AVURLAssetHTTPHeaderFieldsKey": headers,
-      "AVURLAssetOutOfBandMIMETypeKey": "video/mp4",
-      "AVURLAssetAllowsExpensiveNetworkAccess": true,
-      "AVURLAssetAllowsConstrainedNetworkAccess": true,
-    ])
+    let asset = mediaAsset(for: mediaURL, contentType: "video/mp4")
     let item = AVPlayerItem(asset: asset)
     item.preferredForwardBufferDuration = 2
     let watchdog = DispatchWorkItem { [weak self] in

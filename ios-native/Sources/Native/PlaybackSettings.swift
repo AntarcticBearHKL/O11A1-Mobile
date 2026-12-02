@@ -34,6 +34,15 @@ enum PlaybackSettings {
   /// when the server cannot return that track.
   static let qualityLadder = [120, 116, 112, 80, 74, 64, 32, 16]
 
+  /// The quality the last real playback actually used. Feed and Douyin
+  /// previews follow this instead of requesting a different resolution than
+  /// the video the viewer is already watching.
+  static var effectiveQuality = 0
+
+  static var previewQuality: Int {
+    return effectiveQuality > 0 ? effectiveQuality : ThemeManager.shared.quality
+  }
+
   static func qualityCandidates(upTo ceiling: Int) -> [Int] {
     let cap = ceiling <= 0 ? 80 : ceiling
     return qualityLadder.filter { $0 <= cap }

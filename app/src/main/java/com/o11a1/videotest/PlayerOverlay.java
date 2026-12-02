@@ -1034,7 +1034,10 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
                 if (!liveRoom && !label.isEmpty()) quality.setText(label);
                 if (!liveRoom) {
                     int actualQn = value.optInt("quality", 0);
-                    if (actualQn > 0) qualityQn = actualQn;
+                    if (actualQn > 0) {
+                        qualityQn = actualQn;
+                        NativeTheme.setEffectiveQuality(actualQn);
+                    }
                 }
                 JSONArray availableQn = value.optJSONArray("availableQn");
                 if (availableQn != null && availableQn.length() > 0) {
