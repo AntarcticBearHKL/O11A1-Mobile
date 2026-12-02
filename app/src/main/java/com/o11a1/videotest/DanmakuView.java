@@ -195,6 +195,14 @@ final class DanmakuView extends FrameLayout {
                 }
                 removeCallbacks(loadWatchdog);
                 if (requestOk) {
+                    if (count == 0 && attempt == 0) {
+                        // The CDN occasionally answers with a transient empty
+                        // stub; verify once before treating it as "no danmaku".
+                        android.util.Log.i("O11A1",
+                            "danmaku cid=" + targetCid + " empty, retrying");
+                        scheduleRetry(targetCid, token, attempt + 1);
+                        return;
+                    }
                     android.util.Log.i("O11A1", "danmaku cid=" + targetCid + " items=" + count);
                     loaded = true;
                     loadingCid = 0;

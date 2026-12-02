@@ -156,8 +156,13 @@ final class DanmakuOverlayView: UIView {
         }
         O11A1Trace.mark(
           "danmaku", "ok cid=\(cid) raw=\(values.count) clean=\(cleaned.count) attempt=\(attempt)")
-        // A well-formed empty document is a real answer: the video simply has
-        // no comments. Accept it instead of retrying or reporting an error.
+        // An empty document can be a transient CDN stub. Check once more before
+        // accepting it as a genuinely comment-free video.
+        if cleaned.isEmpty, attempt == 0 {
+          self.loadingCid = cid
+          self.scheduleRetry(cid: cid, token: token, attempt: 1)
+          return
+        }
         self.items = cleaned.sorted { $0.time < $1.time }
         self.index = 0
         self.lastTime = -1
