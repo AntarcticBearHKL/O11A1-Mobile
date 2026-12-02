@@ -546,7 +546,7 @@ private final class ImmersivePageView: UIView {
     addSubview(loading)
     loading.translatesAutoresizingMaskIntoConstraints = false
 
-    title.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+    title.font = UIFont.systemFont(ofSize: 18, weight: .bold)
     title.textColor = .white
     title.numberOfLines = 2
     title.lineBreakMode = .byTruncatingTail
@@ -634,7 +634,7 @@ private final class ImmersivePageView: UIView {
       loading.centerYAnchor.constraint(equalTo: centerYAnchor),
 
       title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-      title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -94),
+      title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
       title.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -132),
 
       playLabel.leadingAnchor.constraint(equalTo: title.leadingAnchor),
@@ -661,11 +661,6 @@ private final class ImmersivePageView: UIView {
     guard bounds.height > 1, rail.bounds.height > 1 else { return }
     let centerX = rail.bounds.midX
     let avatarCenterY = bounds.height * 0.5
-    let titleCenterY = title.frame.midY
-    let gap = max(0, (titleCenterY - avatarCenterY) / 3)
-
-    avatar.frame = CGRect(x: centerX - 23, y: avatarCenterY - 23,
-                          width: 46, height: 46)
 
     var sizes: [CGSize] = []
     for group in [likeGroup, coinGroup, favoriteGroup] {
@@ -676,10 +671,19 @@ private final class ImmersivePageView: UIView {
       sizes.append(group.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize))
     }
 
+    // The rail sits above the full-width title instead of covering its right
+    // edge; the avatar stays on the screen center and the four buttons keep
+    // equal center-to-center spacing.
+    let favoriteCenterY = title.frame.minY - 10 - sizes[2].height / 2
+    let gap = max(0, (favoriteCenterY - avatarCenterY) / 3)
+
+    avatar.frame = CGRect(x: centerX - 23, y: avatarCenterY - 23,
+                          width: 46, height: 46)
+
     let ownerHeight = ceil(owner.font.lineHeight)
     let ownerBelowTop = avatar.frame.maxY + 6
     let ownerAboveTop = avatar.frame.minY - 6 - ownerHeight
-    let likeTop = avatarCenterY + gap - (sizes.first?.height ?? 0) / 2
+    let likeTop = avatarCenterY + gap - sizes[0].height / 2
     let ownerBelow = ownerBelowTop + ownerHeight + 4 <= likeTop
     owner.isHidden = (owner.text ?? "").isEmpty
     if !owner.isHidden {
@@ -688,7 +692,7 @@ private final class ImmersivePageView: UIView {
                            width: rail.bounds.width, height: ownerHeight)
     }
 
-    let centers = [avatarCenterY + gap, avatarCenterY + gap * 2, titleCenterY]
+    let centers = [avatarCenterY + gap, avatarCenterY + gap * 2, favoriteCenterY]
     for (index, group) in [likeGroup, coinGroup, favoriteGroup].enumerated() {
       guard let group = group else { continue }
       let size = sizes[index]

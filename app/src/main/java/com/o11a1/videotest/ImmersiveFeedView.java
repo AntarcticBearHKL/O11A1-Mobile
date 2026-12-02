@@ -646,7 +646,7 @@ final class ImmersiveFeedView extends FrameLayout {
 
             title = new TextView(context);
             title.setTextColor(Color.WHITE);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
             title.setTypeface(NativeTheme.titleTypeface());
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
@@ -656,7 +656,7 @@ final class ImmersiveFeedView extends FrameLayout {
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
             titleParams.gravity = Gravity.BOTTOM;
             titleParams.leftMargin = NativeTheme.dp(context, 16);
-            titleParams.rightMargin = NativeTheme.dp(context, 94);
+            titleParams.rightMargin = NativeTheme.dp(context, 16);
             titleParams.bottomMargin = NativeTheme.dp(context, 132) + nav;
             addView(title, titleParams);
 
@@ -766,17 +766,25 @@ final class ImmersiveFeedView extends FrameLayout {
             int height = getHeight();
             if (height <= 0) return;
             int avatarCenterY = height / 2;
-            int titleCenterY = title.getTop() + title.getHeight() / 2;
-            if (title.getHeight() <= 0) {
-                titleCenterY = height - navigationBar(getContext())
-                    - NativeTheme.dp(getContext(), 132)
-                    - NativeTheme.dp(getContext(), 19);
+            int titleTop = title.getTop();
+            int titleHeight = title.getHeight();
+            if (titleHeight <= 0) {
+                titleHeight = Math.max(NativeTheme.dp(getContext(), 24),
+                    title.getMeasuredHeight());
+                titleTop = height - navigationBar(getContext())
+                    - NativeTheme.dp(getContext(), 132) - titleHeight;
             }
-            int gap = Math.max(0, (titleCenterY - avatarCenterY) / 3);
+
+            // The rail sits above the full-width title instead of covering its
+            // right edge. The avatar stays on the screen center and the four
+            // buttons keep equal center-to-center spacing.
+            int favoriteCenterY = titleTop - NativeTheme.dp(getContext(), 10)
+                - favoriteGroup.getHeight() / 2;
+            int gap = Math.max(0, (favoriteCenterY - avatarCenterY) / 3);
             placeCenter(avatar, avatarCenterY);
             placeCenter(likeGroup, avatarCenterY + gap);
             placeCenter(coinGroup, avatarCenterY + gap * 2);
-            placeCenter(favoriteGroup, titleCenterY);
+            placeCenter(favoriteGroup, favoriteCenterY);
 
             // The creator caption sits under the avatar when there is room,
             // otherwise above it, so it never collides with the like row.
