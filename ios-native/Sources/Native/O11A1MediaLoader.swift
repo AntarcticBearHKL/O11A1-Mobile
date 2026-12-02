@@ -13,13 +13,17 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
   private final class AssetInfo {
     let url: URL
     let headers: [String: String]
-    let contentType: String
+    let uti: String
     var loggedStatus = false
 
     init(url: URL, headers: [String: String], contentType: String) {
       self.url = url
       self.headers = headers
-      self.contentType = contentType
+      // AVAssetResourceLoadingContentInformationRequest.contentType is a UTI,
+      // not a MIME type. Supplying "video/mp4" here makes AVPlayer reject the
+      // whole asset on device.
+      self.uti = contentType.hasPrefix("audio")
+        ? "public.mpeg-4-audio" : "public.mpeg-4"
     }
   }
 
@@ -67,12 +71,14 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     var components = URLComponents()
     components.scheme = "o11a1media"
     components.host = "asset"
-    let ext = url.pathExtension.isEmpty ? "m4s" : url.pathExtension
+    let ext = contentType.hasPrefix("audio") ? "m4a" : "mp4"
     components.path = "/\(token).\(ext)"
     guard let customURL = components.url else {
       return AVURLAsset(url: url)
     }
-    let asset = AVURLAsset(url: customURL)
+    let asset = AVURLAsset(url: customURL, options: [
+      "AVURLAssetOutOfBandMIMETypeKey": contentType,
+    ])
     asset.resourceLoader.setDelegate(self, queue: callbackQueue)
     return asset
   }
@@ -162,7 +168,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
       return
     }
     if let info = context.request.contentInformationRequest {
-      info.contentType = context.asset.contentType
+      info.contentType = context.asset.uti
       var total = response.expectedContentLength
       if let http = http,
          let value = http.value(forHTTPHeaderField: "Content-Range")?

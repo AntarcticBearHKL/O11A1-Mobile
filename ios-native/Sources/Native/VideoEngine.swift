@@ -50,6 +50,7 @@ final class VideoEngine: NSObject {
   private var pipDelegate: PictureInPictureDelegate?
   private var restoringProgrammatically = false
   private var backupURLs: [String] = []
+  private var disableProxy = false
   private var audioPlayer: AVPlayer?
   private var audioItem: AVPlayerItem?
   private var audioStatusObservation: NSKeyValueObservation?
@@ -149,6 +150,7 @@ final class VideoEngine: NSObject {
     self.userPaused = false
     self.wantsMuted = muted
     self.startAt = max(0, startAt)
+    self.disableProxy = false
     isPreparingStart = self.startAt > 0.01
     onPreparedForPlayback = nil
     var chain: [String] = []
@@ -168,11 +170,14 @@ final class VideoEngine: NSObject {
 
   private func mediaAsset(for mediaURL: URL, contentType: String) -> AVURLAsset {
     let path = mediaURL.path.lowercased()
-    if mediaURL.scheme == "http" || mediaURL.scheme == "https",
-       !path.hasSuffix(".m3u8") {
+    if !disableProxy,
+       mediaURL.scheme == "http" || mediaURL.scheme == "https",
+       path.hasSuffix(".m4s") {
       // AVURLAsset's header option is not honored on every DASH segment
       // request on newer iOS versions, which makes the CDN answer 403. The
       // resource loader adds Referer/User-Agent/Cookie to every byte range.
+      // Progressive MP4 keeps the direct path because it already carries the
+      // headers and avoids the resource-loader container quirks.
       return O11A1MediaLoader.shared.asset(
         for: mediaURL, headers: headers, contentType: contentType)
     }
@@ -182,6 +187,13 @@ final class VideoEngine: NSObject {
       "AVURLAssetAllowsExpensiveNetworkAccess": true,
       "AVURLAssetAllowsConstrainedNetworkAccess": true,
     ])
+  }
+
+  private func canFallbackFromProxy(_ url: String) -> Bool {
+    guard !disableProxy, let mediaURL = URL(string: url),
+          mediaURL.scheme == "http" || mediaURL.scheme == "https",
+          mediaURL.path.lowercased().hasSuffix(".m4s") else { return false }
+    return true
   }
 
   private func installAudio(
@@ -243,6 +255,13 @@ final class VideoEngine: NSObject {
       } else if observed.status == .failed {
         DispatchQueue.main.async {
           guard self.audioPlayer?.currentItem === observed else { return }
+          if self.canFallbackFromProxy(url) {
+            self.disableProxy = true
+            O11A1Trace.mark(
+              "media", "\(self.traceName) audio proxy failed, retry direct")
+            self.setupAudioItem(url: url)
+            return
+          }
           if !self.audioBackupURLs.isEmpty {
             let next = self.audioBackupURLs.removeFirst()
             O11A1Trace.mark(
@@ -332,6 +351,13 @@ final class VideoEngine: NSObject {
       guard let self = self, self.player.currentItem === item,
             item.status != .readyToPlay else { return }
       O11A1Trace.mark("media", "\(self.traceName) load watchdog timeout")
+      if self.canFallbackFromProxy(url) {
+        self.disableProxy = true
+        O11A1Trace.mark(
+          "media", "\(self.traceName) proxy timeout, retry direct")
+        self.install(url: url)
+        return
+      }
       if !self.backupURLs.isEmpty {
         let next = self.backupURLs.removeFirst()
         self.install(url: next)
@@ -398,6 +424,13 @@ final class VideoEngine: NSObject {
         self.loadWatchdog = nil
         DispatchQueue.main.async {
           self.publish(.idle)
+          if self.canFallbackFromProxy(url) {
+            self.disableProxy = true
+            O11A1Trace.mark(
+              "media", "\(self.traceName) proxy failed, retry direct")
+            self.install(url: url)
+            return
+          }
           if !self.backupURLs.isEmpty {
             let next = self.backupURLs.removeFirst()
             O11A1Trace.mark("media", "\(self.traceName) retry backup host=\(URL(string: next)?.host ?? "?")")
