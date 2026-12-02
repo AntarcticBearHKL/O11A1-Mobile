@@ -766,7 +766,8 @@ private final class ImmersivePageView: UIView {
     super.layoutSubviews()
     guard bounds.height > 1, rail.bounds.height > 1 else { return }
     let centerX = rail.bounds.midX
-    let avatarCenterY = bounds.height * 0.5
+    let lift = bounds.height * 0.06
+    let avatarCenterY = bounds.height * 0.5 - lift
 
     var sizes: [CGSize] = []
     for group in [likeGroup, coinGroup, favoriteGroup] {
@@ -778,9 +779,9 @@ private final class ImmersivePageView: UIView {
     }
 
     // The rail sits above the full-width title instead of covering its right
-    // edge; the avatar stays on the screen center and the four buttons keep
-    // equal center-to-center spacing.
-    let favoriteCenterY = title.frame.minY - 10 - sizes[2].height / 2
+    // edge. The whole column is lifted together and every element shares the
+    // same horizontal center.
+    let favoriteCenterY = title.frame.minY - 10 - sizes[2].height / 2 - lift
     let gap = max(0, (favoriteCenterY - avatarCenterY) / 3)
 
     avatar.frame = CGRect(x: centerX - 24, y: avatarCenterY - 24,
@@ -790,7 +791,7 @@ private final class ImmersivePageView: UIView {
     for (index, group) in [likeGroup, coinGroup, favoriteGroup].enumerated() {
       guard let group = group else { continue }
       let size = sizes[index]
-      group.frame = CGRect(x: avatar.frame.maxX - size.width,
+      group.frame = CGRect(x: centerX - size.width / 2,
                            y: centers[index] - size.height / 2,
                            width: size.width, height: size.height)
     }
@@ -869,7 +870,7 @@ private final class ImmersivePageView: UIView {
 
     let group = UIStackView(arrangedSubviews: [icon, label])
     group.axis = .vertical
-    group.alignment = .trailing
+    group.alignment = .center
     group.spacing = 3
     return group
   }

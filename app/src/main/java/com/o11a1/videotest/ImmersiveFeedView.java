@@ -852,7 +852,7 @@ final class ImmersiveFeedView extends FrameLayout {
         private LinearLayout actionGroup(ImageView icon, TextView value) {
             LinearLayout row = new LinearLayout(getContext());
             row.setOrientation(LinearLayout.VERTICAL);
-            row.setGravity(Gravity.END);
+            row.setGravity(Gravity.CENTER_HORIZONTAL);
             row.setClickable(true);
             row.addView(icon, new LinearLayout.LayoutParams(
                 NativeTheme.dp(getContext(), 30), NativeTheme.dp(getContext(), 30)));
@@ -874,7 +874,8 @@ final class ImmersiveFeedView extends FrameLayout {
         private void positionRail() {
             int height = getHeight();
             if (height <= 0) return;
-            int avatarCenterY = height / 2;
+            int lift = Math.round(height * 0.06f);
+            int avatarCenterY = height / 2 - lift;
             int titleTop = title.getTop();
             int titleHeight = title.getHeight();
             if (titleHeight <= 0) {
@@ -885,10 +886,10 @@ final class ImmersiveFeedView extends FrameLayout {
             }
 
             // The rail sits above the full-width title instead of covering its
-            // right edge. The avatar stays on the screen center and the four
-            // buttons keep equal center-to-center spacing.
+            // right edge. The whole column is lifted together and every
+            // element shares the same horizontal center.
             int favoriteCenterY = titleTop - NativeTheme.dp(getContext(), 10)
-                - favoriteGroup.getHeight() / 2;
+                - favoriteGroup.getHeight() / 2 - lift;
             int gap = Math.max(0, (favoriteCenterY - avatarCenterY) / 3);
             placeCenter(avatarBox, avatarCenterY);
             placeCenter(likeGroup, avatarCenterY + gap);
