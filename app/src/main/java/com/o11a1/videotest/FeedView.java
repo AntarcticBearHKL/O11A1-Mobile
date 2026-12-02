@@ -58,6 +58,7 @@ final class FeedView extends FrameLayout {
     private ImmersiveFeedView immersive;
     private boolean immersiveMode = false;
     private String previewKey = "";
+    private int previewPosition = -1;
     private int previewToken = 0;
     private boolean previewEnabled;
     private int nextPage = 1;
@@ -246,6 +247,7 @@ final class FeedView extends FrameLayout {
                     toolbarHidden = false;
                     host.onToolbarHidden(false);
                 }
+                pausePreviewIfOffscreen();
                 if (!isFrictionless()) maybeLoadMore();
             }
 
@@ -432,6 +434,7 @@ final class FeedView extends FrameLayout {
         if (!value) {
             main.removeCallbacks(previewRunnable);
             previewToken += 1;
+            previewPosition = -1;
             if (previewEngine != null) {
                 previewEngine.pause();
                 previewHidden(true);
@@ -464,6 +467,7 @@ final class FeedView extends FrameLayout {
             }
         }
         if (best < 0) return;
+        previewPosition = best;
         final int previewIndex = best;
         View child = layoutManager.findViewByPosition(previewIndex);
         if (!(child instanceof HomeCardView)) return;
@@ -471,7 +475,8 @@ final class FeedView extends FrameLayout {
         VideoItem item = card.item();
         if (item == null || item.bvid.isEmpty()) return;
         String key = item.bvid + ":" + item.cid;
-        if (previewEngine != null && key.equals(previewKey) && previewEngine.isPlaying()) {
+        if (previewEngine != null && key.equals(previewKey)
+            && previewEngine.player().getCurrentMediaItem() != null) {
             previewHidden(false);
             previewEngine.play();
             return;
@@ -519,6 +524,19 @@ final class FeedView extends FrameLayout {
                 previewEngine.load(url, backup, true, true, true, 0);
             });
         });
+    }
+
+    private void pausePreviewIfOffscreen() {
+        if (previewEngine == null || previewPosition < 0) return;
+        View child = layoutManager.findViewByPosition(previewPosition);
+        int top = list.getPaddingTop();
+        int bottom = list.getHeight() - list.getPaddingBottom();
+        boolean visible = child != null
+            && child.getBottom() > top && child.getTop() < bottom;
+        if (!visible) {
+            previewHidden(true);
+            previewEngine.pause();
+        }
     }
 
     private void previewHidden(boolean hidden) {
@@ -882,6 +900,7 @@ final class FeedView extends FrameLayout {
         stopFrictionless(false);
         deferredRows.clear();
         previewToken += 1;
+        previewPosition = -1;
         main.removeCallbacksAndMessages(null);
         pool.shutdownNow();
         if (previewEngine != null) {
@@ -917,6 +936,7 @@ final class FeedView extends FrameLayout {
 
         stopFrictionless(false);
         previewHidden(true);
+        previewPosition = -1;
         if (previewEngine != null) previewEngine.pause();
         if (previewEngine != null && previewEngine.view().getParent() instanceof ViewGroup) {
             ((ViewGroup) previewEngine.view().getParent()).removeView(previewEngine.view());

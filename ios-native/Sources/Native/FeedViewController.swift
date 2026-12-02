@@ -986,6 +986,7 @@ final class FeedViewController: UIViewController,
     if !HomeFeedLayout.isGrid, !searchOpen, !cruising {
       schedulePreviewFocus()
     }
+    pausePreviewIfOffscreen()
     lastOffset = scrollView.contentOffset.y
     if !cruising {
       loadMoreIfNeeded()
@@ -1354,6 +1355,14 @@ final class FeedViewController: UIViewController,
       startPreviewIfNeeded()
     } else {
       unloadPreviewMedia()
+    }
+  }
+
+  private func pausePreviewIfOffscreen() {
+    guard !HomeFeedLayout.isGrid, let cell = previewCell,
+          previewEngine.player.currentItem != nil else { return }
+    if !table.bounds.intersects(cell.frame) {
+      previewEngine.pause()
     }
   }
 
