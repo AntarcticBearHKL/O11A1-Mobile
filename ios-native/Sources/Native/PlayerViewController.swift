@@ -848,7 +848,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     })
     alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
     danmakuAlert = alert
-    present(alert, animated: true)
+    (presentedViewController ?? self).present(alert, animated: true)
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {

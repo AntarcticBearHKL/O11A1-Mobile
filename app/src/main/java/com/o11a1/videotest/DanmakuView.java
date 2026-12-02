@@ -57,12 +57,6 @@ final class DanmakuView extends FrameLayout {
     private boolean errorShowing = false;
     private String errorMessage = "";
     private Runnable retryRunnable;
-    private final Runnable loadWatchdog = () -> {
-        if (destroyed() || loaded || cid <= 0 || !enabled || errorShowing) return;
-        errorShowing = true;
-        errorMessage = "弹幕加载超时：12 秒内没有收到任何数据";
-        if (onError != null) onError.onError(errorMessage);
-    };
     private boolean enabled = true;
     private boolean loaded = false;
     private boolean playing = false;
@@ -70,6 +64,12 @@ final class DanmakuView extends FrameLayout {
     private boolean destroyed = false;
     private ErrorListener onError;
     private Runnable onRecover;
+    private final Runnable loadWatchdog = () -> {
+        if (destroyed() || loaded || cid <= 0 || !enabled || errorShowing) return;
+        errorShowing = true;
+        errorMessage = "弹幕加载超时：12 秒内没有收到任何数据";
+        if (onError != null) onError.onError(errorMessage);
+    };
     private final Runnable ticker = this::tick;
 
     DanmakuView(Context context, BiliApi api, BiliExtras extras) {
