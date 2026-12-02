@@ -3567,6 +3567,15 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                          shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    // The global side-lying gate is a two-finger long press on the window. It
+    // must not swallow the player's deliberate two-finger upward quality pan.
+    if gestureRecognizer === qualitySwipe || other === qualitySwipe {
+      let companion = gestureRecognizer === qualitySwipe ? other : gestureRecognizer
+      if let press = companion as? UILongPressGestureRecognizer,
+         press.numberOfTouchesRequired == 2 {
+        return true
+      }
+    }
     guard gestureRecognizer === contentClosePan || other === contentClosePan else {
       return false
     }
