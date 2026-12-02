@@ -942,9 +942,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         alpha: 0.35 + 0.65 * eased)
       if raw >= 1 {
         timer.invalidate()
-        if self.openingTimer === timer {
-          self.openingTimer = nil
-        }
+        self.openingTimer = nil
         self.openingTransition = false
         self.danmakuOverlay.alpha = 1
         self.videoContainer.backgroundColor = .clear

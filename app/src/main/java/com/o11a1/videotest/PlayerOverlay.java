@@ -801,11 +801,7 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         animator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 openingTransition = false;
-                FrameLayout.LayoutParams value =
-                    (FrameLayout.LayoutParams) videoStage.getLayoutParams();
-                value.topMargin = finalTop;
-                value.height = finalHeight;
-                videoStage.setLayoutParams(value);
+                layoutStage();
                 contentHost.setAlpha(1f);
                 bringChildToFront(contentHost);
                 bringChildToFront(bottomPanel);
