@@ -593,7 +593,7 @@ final class CommentsPanelView extends FrameLayout {
             for (int i = 0; i < shown; i++) {
                 target.add(Row.reply(state.items.get(i), root.rpid));
             }
-            if (state.hasMore || state.exhausted || state.loading) {
+            if (state.hasMore || state.loading) {
                 target.add(Row.more(root));
             }
         }
@@ -1131,17 +1131,13 @@ final class CommentsPanelView extends FrameLayout {
         void setItem(CommentItem root, ReplyState state, RunnableAction loadMore) {
             boolean showMore = state != null && state.hasMore;
             boolean loading = state != null && state.loading;
-            button.setText(showMore
-                ? (loading ? "加载中…" : "加载更多回复")
-                : "没有更多回复");
+            button.setText(loading ? "加载中…" : "加载更多回复");
             int accent = NativeTheme.navBlue(getContext());
-            int base = showMore
-                ? Color.argb(158, Color.red(accent), Color.green(accent), Color.blue(accent))
-                : NativeTheme.tertiary(getContext());
+            int base = Color.argb(158,
+                Color.red(accent), Color.green(accent), Color.blue(accent));
             button.setTextColor(base);
-            int border = showMore
-                ? Color.argb(87, Color.red(accent), Color.green(accent), Color.blue(accent))
-                : Color.argb(87, Color.red(base), Color.green(base), Color.blue(base));
+            int border = Color.argb(87,
+                Color.red(accent), Color.green(accent), Color.blue(accent));
             GradientDrawable outline = new GradientDrawable();
             outline.setColor(Color.TRANSPARENT);
             outline.setCornerRadius(NativeTheme.dp(getContext(), 3.5f));

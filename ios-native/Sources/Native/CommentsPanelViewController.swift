@@ -414,8 +414,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
         next.append(.reply(reply))
       }
       let hasMore = replyHasMore[item.rpid] ?? (item.replies > count)
-      if hasMore || replyExhausted.contains(item.rpid)
-        || loadingReplies.contains(item.rpid) {
+      if hasMore || loadingReplies.contains(item.rpid) {
         next.append(.more(item))
       }
     }
@@ -1256,26 +1255,19 @@ private final class PanelCommentCell: UITableViewCell {
     for reply in items {
       repliesStack.addArrangedSubview(makeReplyRow(reply))
     }
-    if hasMoreReplies || replyExhausted {
-      let showMore = hasMoreReplies
+    if hasMoreReplies || loading {
       let button = OutlineBorderButton(type: .system)
-      button.setTitle(
-        showMore ? (loading ? "加载中…" : "加载更多回复") : "没有更多回复",
-        for: .normal)
-      let titleColor = showMore
-        ? NativeTheme.navBlue.withAlphaComponent(0.62)
-        : NativeTheme.tertiary
+      button.setTitle(loading ? "加载中…" : "加载更多回复", for: .normal)
+      let titleColor = NativeTheme.navBlue.withAlphaComponent(0.62)
       button.setTitleColor(titleColor, for: .normal)
       button.setTitleColor(titleColor, for: .disabled)
-      button.borderColor = showMore
-        ? NativeTheme.navBlue.withAlphaComponent(0.34)
-        : NativeTheme.tertiary.withAlphaComponent(0.34)
+      button.borderColor = NativeTheme.navBlue.withAlphaComponent(0.34)
       button.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .medium)
       button.backgroundColor = .clear
       button.layer.cornerRadius = 3.5
       button.layer.cornerCurve = .continuous
       button.clipsToBounds = true
-      button.isEnabled = showMore && !loading
+      button.isEnabled = hasMoreReplies && !loading
       button.addTarget(self, action: #selector(loadMoreRepliesTapped),
                        for: .touchUpInside)
       button.heightAnchor.constraint(equalToConstant: 48).isActive = true
@@ -1749,19 +1741,12 @@ private final class PanelMoreCell: UITableViewCell {
   func configure(loading: Bool, hasMore: Bool, exhausted: Bool,
                  action: @escaping () -> Void) {
     onLoad = action
-    let showMore = hasMore
-    button.setTitle(
-      showMore ? (loading ? "加载中…" : "加载更多回复") : "没有更多回复",
-      for: .normal)
-    let color = showMore
-      ? NativeTheme.navBlue.withAlphaComponent(0.62)
-      : NativeTheme.tertiary
+    button.setTitle(loading ? "加载中…" : "加载更多回复", for: .normal)
+    let color = NativeTheme.navBlue.withAlphaComponent(0.62)
     button.setTitleColor(color, for: .normal)
     button.setTitleColor(color, for: .disabled)
-    button.borderColor = showMore
-      ? NativeTheme.navBlue.withAlphaComponent(0.34)
-      : NativeTheme.tertiary.withAlphaComponent(0.34)
-    button.isEnabled = showMore && !loading
+    button.borderColor = NativeTheme.navBlue.withAlphaComponent(0.34)
+    button.isEnabled = hasMore && !loading
   }
 
   @objc private func tapped() {
