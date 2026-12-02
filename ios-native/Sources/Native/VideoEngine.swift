@@ -220,7 +220,7 @@ final class VideoEngine: NSObject {
               to: target,
               toleranceBefore: CMTime(seconds: 0.1, preferredTimescale: 600),
               toleranceAfter: CMTime(seconds: 0.1, preferredTimescale: 600),
-              completionHandler: nil
+              completionHandler: { _ in }
             )
           }
           if self.player.timeControlStatus == .playing {
@@ -283,7 +283,7 @@ final class VideoEngine: NSObject {
           to: CMTime(seconds: videoTime, preferredTimescale: 600),
           toleranceBefore: CMTime(seconds: 0.05, preferredTimescale: 600),
           toleranceAfter: CMTime(seconds: 0.05, preferredTimescale: 600),
-          completionHandler: nil
+          completionHandler: { _ in }
         )
       }
     } else if audio.timeControlStatus == .playing {
@@ -626,7 +626,7 @@ final class VideoEngine: NSObject {
       to: target,
       toleranceBefore: CMTime(seconds: 0.05, preferredTimescale: 600),
       toleranceAfter: CMTime(seconds: 0.05, preferredTimescale: 600),
-      completionHandler: nil
+      completionHandler: { _ in }
     )
   }
 

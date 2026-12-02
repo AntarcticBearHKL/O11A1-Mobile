@@ -13,6 +13,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
   private let pill = UIView()
   private var items: [TabItemView] = []
   private var separators: [UIView] = []
+  private var forcedDark = false
 
   private let entryTitles = ["推荐", "动态", "养鱼", "收藏", "直播", "番剧", "消息", "历史", "设置"]
   private let entrySymbols = ["house.fill", "waveform", "fish.fill", "star.fill",
@@ -145,6 +146,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     selectionFeedback.prepare()
     selectEntry("recommend", notify: false)
     applyExpansion(0)
+    applyBarAppearance()
   }
 
   private func colorIndex(for id: String) -> Int {
@@ -221,7 +223,7 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
       displayLink?.invalidate()
       displayLink = nil
     } else {
-      applyBlurStyle()
+      applyBarAppearance()
     }
   }
 
@@ -230,16 +232,40 @@ final class GlassTabBar: UIView, UIGestureRecognizerDelegate {
     layoutItems(expansion)
   }
 
-  private func applyBlurStyle() {
-    let style: UIBlurEffect.Style = traitCollection.userInterfaceStyle == .dark
-      ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight
-    blur.effect = UIBlurEffect(style: style)
+  /// The Douyin/immersive recommend feed keeps a dark bottom bar even when
+  /// the rest of the app is in the light theme. Every other page leaves this
+  /// off, so their tab bar still follows the normal theme.
+  func setForcedDark(_ value: Bool) {
+    guard forcedDark != value else { return }
+    forcedDark = value
+    applyBarAppearance()
+  }
+
+  private func applyBarAppearance() {
+    let traits = forcedDark
+      ? UITraitCollection(userInterfaceStyle: .dark)
+      : traitCollection
+    let dark = traits.userInterfaceStyle == .dark
+    blur.effect = UIBlurEffect(
+      style: dark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
+    blur.contentView.backgroundColor =
+      NativeTheme.glassWhite.resolvedColor(with: traits)
+    tint.backgroundColor = dark
+      ? UIColor(white: 0, alpha: 0.06)
+      : UIColor(white: 1, alpha: 0.55)
+    let hairline = NativeTheme.hairline.resolvedColor(with: traits)
+    layer.borderColor = hairline.cgColor
+    for line in separators {
+      line.backgroundColor = hairline
+    }
+    for item in items {
+      item.forcedDark = forcedDark
+    }
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
-    layer.borderColor = NativeTheme.hairline.cgColor
-    applyBlurStyle()
+    applyBarAppearance()
     updateColors()
     updatePillColor(animated: false)
     for item in items {
@@ -575,6 +601,9 @@ private final class TabItemView: UIControl {
   private var softColor = UIColor.systemPink
   private var deepColor = UIColor.systemPink
   private var menuRow = false
+  var forcedDark = false {
+    didSet { setNeedsLayout() }
+  }
   var morph: CGFloat = 0 {
     didSet { setNeedsLayout() }
   }
@@ -642,7 +671,7 @@ private final class TabItemView: UIControl {
       y: compactIcon.y + (rowIcon.y - compactIcon.y) * m
     )
 
-    let dark = traitCollection.userInterfaceStyle == .dark
+    let dark = forcedDark || traitCollection.userInterfaceStyle == .dark
     let inactiveColor = dark ? softColor : deepColor
     label.textColor = active ? deepColor : inactiveColor
     iconView.tintColor = active ? deepColor : inactiveColor

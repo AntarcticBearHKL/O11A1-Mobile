@@ -2411,9 +2411,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           if !source.owner.isEmpty { self.ownerLabel.text = source.owner }
           self.engine.load(
             url: source.url,
-            audio: source.audio,
-            audioBackup: source.audioBackup,
-            audioBackups: source.audioBackups,
             headers: BiliAPI.shared.mediaHeaders,
             autoplay: true,
             muted: false,

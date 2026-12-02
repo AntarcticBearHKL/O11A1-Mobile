@@ -75,6 +75,7 @@ final class GlassTabBarView extends FrameLayout {
     private float downY = 0f;
     private boolean dragging = false;
     private boolean hidden = false;
+    private boolean forcedDark = false;
     private VelocityTracker velocity;
     private final int touchSlop;
     private ValueAnimator expansionAnimator;
@@ -134,6 +135,34 @@ final class GlassTabBarView extends FrameLayout {
         rebuildSlots();
         updateColors();
         applyExpansion(0f);
+        applyAppearance();
+    }
+
+    /**
+     * Douyin mode keeps the bottom bar dark even in the light theme. Every
+     * other page clears this flag so its toolbar follows the normal theme.
+     */
+    void setForcedDark(boolean value) {
+        if (forcedDark == value) return;
+        forcedDark = value;
+        applyAppearance();
+    }
+
+    private void applyAppearance() {
+        boolean dark = forcedDark || NativeTheme.isDark(getContext());
+        contentClip.setBackgroundColor(dark ? 0x94000000 : 0x99FFFFFF);
+        if (getBackground() instanceof GradientDrawable) {
+            ((GradientDrawable) getBackground()).setStroke(
+                Math.max(1, NativeTheme.dp(getContext(), 0.5f)),
+                dark ? 0x1AFFFFFF : NativeTheme.hairline(getContext()));
+        }
+        int lineColor = dark ? 0x1AFFFFFF : NativeTheme.hairline(getContext());
+        for (View line : separators) {
+            if (line != null) line.setBackgroundColor(lineColor);
+        }
+        for (TabItem item : items) {
+            if (item != null) item.setForcedDark(forcedDark);
+        }
     }
 
     void setOnSelect(OnSelect value) {
@@ -526,6 +555,7 @@ final class GlassTabBarView extends FrameLayout {
         private final TextView label = new TextView(getContext());
         private float morph = 0f;
         private boolean active = false;
+        private boolean forcedDark = false;
         private int soft;
         private int deep;
 
@@ -567,8 +597,15 @@ final class GlassTabBarView extends FrameLayout {
             }
         }
 
+        void setForcedDark(boolean value) {
+            if (forcedDark != value) {
+                forcedDark = value;
+                updateStyle();
+            }
+        }
+
         private void updateStyle() {
-            boolean dark = NativeTheme.isDark(getContext());
+            boolean dark = forcedDark || NativeTheme.isDark(getContext());
             int inactive = dark ? soft : deep;
             int color = active ? deep : inactive;
             icon.setColorFilter(color);

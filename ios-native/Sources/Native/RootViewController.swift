@@ -163,6 +163,9 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     NotificationCenter.default.addObserver(
       self, selector: #selector(sideLyingModeChanged),
       name: SideLyingMode.changed, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(homeFeedLayoutChanged),
+      name: HomeFeedLayout.changed, object: nil)
 
     BiliAPI.shared.client.prewarm()
     if BiliAPI.shared.isLoggedIn {
@@ -331,6 +334,17 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     }
   }
 
+  @objc private func homeFeedLayoutChanged() {
+    updateTabBarStyle()
+  }
+
+  /// Douyin mode is the only place that keeps the bottom bar dark regardless
+  /// of the app theme; every other entry restores the normal material.
+  private func updateTabBarStyle() {
+    tabBar.setForcedDark(
+      currentEntryID == "recommend" && HomeFeedLayout.isImmersive)
+  }
+
   private func showEntry(_ id: String) {
     feed?.setToolbarHidden(false)
     tabBar.setHidden(false, animated: false)
@@ -343,6 +357,7 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
       feed?.resumePreview()
     }
     currentEntryID = id
+    updateTabBarStyle()
     let existingDynamic = dynamic
     let controller = controller(for: id)
     if id == "dynamic", existingDynamic != nil {

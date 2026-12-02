@@ -176,6 +176,12 @@ public final class MainActivity extends Activity
         return id > 0 ? getResources().getDimensionPixelSize(id) : 0;
     }
 
+    private void updateTabBarStyle() {
+        if (tabBar == null) return;
+        tabBar.setForcedDark("recommend".equals(currentEntryId)
+            && feed != null && feed.isImmersiveMode());
+    }
+
     private void showTab(int index) {
         if (currentView != null) content.removeView(currentView);
         toolbarHidden = false;
@@ -217,6 +223,7 @@ public final class MainActivity extends Activity
             dynamic.refreshFromTop();
         }
         currentEntryId = entryId;
+        updateTabBarStyle();
         tabBar.selectId(entryId, false);
         root.bringChildToFront(tabBar);
         if (myView != null) root.bringChildToFront(myView);
@@ -672,6 +679,7 @@ public final class MainActivity extends Activity
 
     @Override public void settingsLayoutChanged(int mode) {
         if (feed != null) feed.applyFeedLayoutMode(mode);
+        updateTabBarStyle();
     }
 
     @Override public void settingsPreviewChanged(boolean enabled) {

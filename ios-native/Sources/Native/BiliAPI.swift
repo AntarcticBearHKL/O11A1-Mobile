@@ -373,7 +373,7 @@ final class BiliAPI {
       self.client.playProgressiveQuality(
         bvid: item.bvid, cid: item.cid, qn: qn)
     }) { result in
-      self.finishPlay(result, completion: completion)
+      self.finishPlay(result, completion)
     }
   }
 
@@ -389,7 +389,7 @@ final class BiliAPI {
       self.client.playPgcProgressive(
         epId: epId, bvid: bvid, cid: cid, qn: qn)
     }) { result in
-      self.finishPlay(result, completion: completion)
+      self.finishPlay(result, completion)
     }
   }
 
