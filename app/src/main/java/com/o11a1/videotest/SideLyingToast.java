@@ -1,6 +1,7 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -46,9 +47,9 @@ final class SideLyingToast {
         card.setBackground(background);
 
         TextView title = new TextView(context);
-        title.setText("侧躺模式");
+        title.setText(enabled ? "侧躺模式" : "正常模式");
         title.setTextColor(enabled ? NativeTheme.navBlue(context)
-            : NativeTheme.foreground(context));
+            : Color.WHITE);
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);
         title.setTypeface(NativeTheme.titleTypeface());
         title.setGravity(Gravity.CENTER);

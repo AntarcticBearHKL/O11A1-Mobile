@@ -231,7 +231,7 @@ private final class SideLyingHUDCard: UIView {
     tint.isUserInteractionEnabled = false
     addSubview(tint)
 
-    titleLabel.text = "侧躺模式"
+    titleLabel.text = enabledState ? "侧躺模式" : "正常模式"
     titleLabel.font = UIFont.systemFont(ofSize: 18, weight: .semibold)
     titleLabel.textAlignment = .center
     titleLabel.numberOfLines = 1
@@ -281,6 +281,6 @@ private final class SideLyingHUDCard: UIView {
     // Thin material shows the page through the card; the light tint only
     // nudges it toward paper glass instead of an opaque sheet.
     tint.backgroundColor = NativeTheme.glassWhite
-    titleLabel.textColor = enabledState ? NativeTheme.navBlue : NativeTheme.foreground
+    titleLabel.textColor = enabledState ? NativeTheme.navBlue : .white
   }
 }
