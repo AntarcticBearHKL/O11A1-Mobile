@@ -61,6 +61,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private let danmakuToggle = UIButton(type: .system)
   private let danmakuSend = UIButton(type: .system)
   private let danmakuOverlay = DanmakuOverlayView()
+  private var danmakuAlertCid: Int64 = 0
+  private var danmakuAlertAt: CFTimeInterval = 0
+  private weak var danmakuAlert: UIAlertController?
   private let liveChat = LiveChatView()
   private let liveSocket = LiveChatSocket()
   private var liveMessages: [LiveMessage] = []
@@ -274,6 +277,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       guard let self = self else { return }
       self.danmakuErrorView.showError(message)
       self.videoContainer.bringSubviewToFront(self.danmakuErrorView)
+      self.presentDanmakuError(message)
     }
     danmakuOverlay.onStatusRecover = { [weak self] in
       self?.danmakuErrorView.hide()
@@ -800,11 +804,51 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       loadQuality(ThemeManager.shared.quality)
     }
     if item.roomId == 0 {
-      danmakuOverlay.isHidden = !danmakuOverlay.enabled
-      danmakuOverlay.load(cid: item.cid)
+      loadDanmaku(cid: item.cid)
     } else {
       danmakuOverlay.isHidden = true
     }
+  }
+
+  private func loadDanmaku(cid: Int64) {
+    guard danmakuOverlay.enabled else {
+      danmakuOverlay.isHidden = true
+      return
+    }
+    if cid <= 0 {
+      danmakuOverlay.isHidden = true
+      let message = "视频缺少 CID，无法请求弹幕数据。"
+      danmakuErrorView.showError("弹幕未加载\n\(message)")
+      videoContainer.bringSubviewToFront(danmakuErrorView)
+      presentDanmakuError(message)
+      return
+    }
+    danmakuOverlay.isHidden = false
+    danmakuOverlay.load(cid: cid)
+  }
+
+  private func presentDanmakuError(_ message: String) {
+    guard !closing, !isMiniWindow, !isSystemPip, view.window != nil else { return }
+    if danmakuAlert?.presentingViewController != nil { return }
+    if presentedViewController is UIAlertController { return }
+    let cid = item.cid
+    let now = CACurrentMediaTime()
+    if cid == danmakuAlertCid, now - danmakuAlertAt < 8 { return }
+    danmakuAlertCid = cid
+    danmakuAlertAt = now
+    let alert = UIAlertController(
+      title: "弹幕加载失败",
+      message: message,
+      preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "重试", style: .default) { [weak self] _ in
+      guard let self = self else { return }
+      self.danmakuAlertCid = 0
+      self.danmakuErrorView.hide()
+      self.loadDanmaku(cid: self.item.cid)
+    })
+    alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
+    danmakuAlert = alert
+    present(alert, animated: true)
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -1519,6 +1563,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       guard let self = self else { return }
       self.danmakuOverlay.setEnabled(on)
       if on {
+        self.loadDanmaku(cid: self.item.cid)
         self.restartDanmakuPlayback()
       }
       UserDefaults.standard.set(on, forKey: "danmaku_enabled")
@@ -2142,14 +2187,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         "player", "cid \(item.cid) -> \(cid) bvid=\(item.bvid)")
       item.cid = cid
     }
-    danmakuOverlay.isHidden = !danmakuOverlay.enabled
-    danmakuOverlay.load(cid: cid)
+    loadDanmaku(cid: cid)
   }
 
   @objc private func toggleDanmaku() {
     let enabled = !danmakuOverlay.enabled
     danmakuOverlay.setEnabled(enabled)
     if enabled {
+      loadDanmaku(cid: item.cid)
       danmakuOverlay.setTime(engine.currentTime)
     }
     UserDefaults.standard.set(enabled, forKey: "danmaku_enabled")
@@ -2500,8 +2545,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     engine.stop()
     videoFrameReady = false
     initialSeekPending = false
-    danmakuOverlay.isHidden = !danmakuOverlay.enabled
-    danmakuOverlay.load(cid: page.cid)
+    loadDanmaku(cid: page.cid)
     contentController?.setCurrentPage(page)
     loadQuality(currentQuality)
   }
@@ -2562,9 +2606,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     grid.progress = 0
     wheel.durationSeconds = 0
     liveChat.isHidden = true
-    danmakuOverlay.isHidden = value.roomId > 0 || !danmakuOverlay.enabled
     if value.roomId == 0 {
-      danmakuOverlay.load(cid: value.cid)
+      loadDanmaku(cid: value.cid)
+    } else {
+      danmakuOverlay.isHidden = true
     }
     O11A1Trace.mark(
       "player", "replace bvid=\(value.bvid) cid=\(value.cid) room=\(value.roomId)")

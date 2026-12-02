@@ -72,6 +72,9 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
     private final ProgressBar loadingSpinner;
     private final ImageView loadingError;
     private final TextView danmakuError;
+    private android.app.AlertDialog danmakuDialog;
+    private long danmakuErrorCid = 0;
+    private long danmakuErrorAt = 0;
     private final ProgressWheelView wheel;
     private final GridProgressView grid;
     private final DanmakuView danmaku;
@@ -349,11 +352,19 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         danmakuErrorParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         danmakuErrorParams.topMargin = NativeTheme.dp(context, 112);
         videoStage.addView(danmakuError, danmakuErrorParams);
-        danmaku.setOnError(() -> {
+        danmaku.setOnError(message -> {
+            danmakuError.setText(message);
             danmakuError.setVisibility(View.VISIBLE);
             danmakuError.bringToFront();
+            showDanmakuErrorDialog(message);
         });
-        danmaku.setOnRecover(() -> danmakuError.setVisibility(View.GONE));
+        danmaku.setOnRecover(() -> {
+            danmakuError.setVisibility(View.GONE);
+            if (danmakuDialog != null) {
+                danmakuDialog.dismiss();
+                danmakuDialog = null;
+            }
+        });
 
         contentHost = new FrameLayout(context);
         contentHost.setBackgroundColor(NativeTheme.surface(context));
@@ -607,7 +618,17 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             quality.setText("LIVE");
             startLiveChat();
         }
-        if (!live) danmaku.load(item.cid);
+        if (!live) {
+            if (item.cid > 0) {
+                danmaku.load(item.cid);
+            } else {
+                main.postDelayed(() -> {
+                    if (!live && danmakuOn && item.cid <= 0) {
+                        showDanmakuErrorDialog("弹幕未加载：视频缺少 CID\n无法请求弹幕数据");
+                    }
+                }, 3000L);
+            }
+        }
         if (item.mid > 0) {
             refreshFollow();
             FollowStore.addListener(this);
@@ -847,6 +868,31 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
             loadingPill.setVisibility(View.VISIBLE);
             loadingPill.animate().alpha(1f).setDuration(140).start();
             loadingVisible = true;
+        }
+    }
+
+    private void showDanmakuErrorDialog(String message) {
+        if (live || !danmakuOn || getContext() == null) return;
+        long now = System.currentTimeMillis();
+        if (item.cid == danmakuErrorCid && now - danmakuErrorAt < 8000L) return;
+        if (danmakuDialog != null && danmakuDialog.isShowing()) return;
+        danmakuErrorCid = item.cid;
+        danmakuErrorAt = now;
+        try {
+            danmakuDialog = new android.app.AlertDialog.Builder(getContext())
+                .setTitle("弹幕加载失败")
+                .setMessage(message)
+                .setPositiveButton("重试", (dialog, which) -> {
+                    danmakuErrorCid = 0;
+                    danmakuError.setVisibility(View.GONE);
+                    danmaku.retry();
+                })
+                .setNegativeButton("关闭", null)
+                .create();
+            danmakuDialog.setOnDismissListener(dialog -> danmakuDialog = null);
+            danmakuDialog.show();
+        } catch (Throwable ignored) {
+            danmakuDialog = null;
         }
     }
 
@@ -1494,6 +1540,10 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         if (detailView != null) detailView.destroy();
         if (commentsView != null) commentsView.destroy();
         if (relatedView != null) relatedView.destroy();
+        if (danmakuDialog != null) {
+            danmakuDialog.dismiss();
+            danmakuDialog = null;
+        }
         danmaku.destroy();
         engine.release();
         pool.shutdownNow();

@@ -18,8 +18,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class DanmakuView extends FrameLayout {
+    interface ErrorListener {
+        void onError(String message);
+    }
+
     private static final int MAX_ACTIVE = 36;
-    private static final long ERROR_GRACE_MS = 8000L;
 
     private static final class Item {
         double time;
@@ -52,13 +55,20 @@ final class DanmakuView extends FrameLayout {
     private int failureCount = 0;
     private boolean requestInFlight = false;
     private boolean errorShowing = false;
+    private String errorMessage = "";
     private Runnable retryRunnable;
+    private final Runnable loadWatchdog = () -> {
+        if (destroyed() || loaded || cid <= 0 || !enabled || errorShowing) return;
+        errorShowing = true;
+        errorMessage = "弹幕加载超时：12 秒内没有收到任何数据";
+        if (onError != null) onError.onError(errorMessage);
+    };
     private boolean enabled = true;
     private boolean loaded = false;
     private boolean playing = false;
     private boolean ticking = false;
     private boolean destroyed = false;
-    private Runnable onError;
+    private ErrorListener onError;
     private Runnable onRecover;
     private final Runnable ticker = this::tick;
 
@@ -84,10 +94,11 @@ final class DanmakuView extends FrameLayout {
             removeCallbacks(retryRunnable);
             retryRunnable = null;
         }
+        removeCallbacks(loadWatchdog);
         super.onDetachedFromWindow();
     }
 
-    void setOnError(Runnable value) {
+    void setOnError(ErrorListener value) {
         onError = value;
     }
 
@@ -104,6 +115,7 @@ final class DanmakuView extends FrameLayout {
         requestInFlight = false;
         loaded = false;
         loadingCid = 0;
+        errorShowing = false;
         load(cid);
     }
 
@@ -123,6 +135,7 @@ final class DanmakuView extends FrameLayout {
             }
             failureCount = 0;
             errorShowing = false;
+            removeCallbacks(loadWatchdog);
             if (onRecover != null) onRecover.run();
             android.util.Log.i("O11A1", "danmaku cleared");
             return;
@@ -144,6 +157,8 @@ final class DanmakuView extends FrameLayout {
         loadStartedAt = System.currentTimeMillis();
         errorShowing = false;
         requestInFlight = false;
+        removeCallbacks(loadWatchdog);
+        postDelayed(loadWatchdog, 12000L);
         if (onRecover != null) onRecover.run();
         android.util.Log.i("O11A1", "danmaku load cid=" + cid + " token=" + loadToken);
         loadAttempt(cid, loadToken, 0);
@@ -178,32 +193,38 @@ final class DanmakuView extends FrameLayout {
                         items.sort((a, b) -> Double.compare(a.time, b.time));
                     }
                 }
+                removeCallbacks(loadWatchdog);
                 if (requestOk) {
-                    // A well-formed empty list is a real answer: the video has no
-                    // comments. Accept it instead of retrying or showing an error.
                     android.util.Log.i("O11A1", "danmaku cid=" + targetCid + " items=" + count);
                     loaded = true;
                     loadingCid = 0;
                     failureCount = 0;
-                    errorShowing = false;
                     if (retryRunnable != null) {
                         removeCallbacks(retryRunnable);
                         retryRunnable = null;
                     }
                     reset();
                     spawnIndex = lowerBound(positionMs);
-                    if (onRecover != null) onRecover.run();
+                    if (count == 0) {
+                        errorShowing = true;
+                        errorMessage = "弹幕未显示：接口返回成功，但没有任何弹幕数据";
+                        if (enabled && onError != null) onError.onError(errorMessage);
+                    } else {
+                        errorShowing = false;
+                        if (onRecover != null) onRecover.run();
+                    }
                     if (enabled && playing) startTicker();
                     return;
                 }
                 failureCount += 1;
                 android.util.Log.i("O11A1", "danmaku cid=" + targetCid
                     + " failed attempt=" + attempt + " tries=" + failureCount);
-                long elapsed = System.currentTimeMillis() - loadStartedAt;
-                if (enabled && !errorShowing && failureCount >= 2
-                    && elapsed >= ERROR_GRACE_MS && isAttachedToWindow()) {
+                if (enabled && !errorShowing) {
                     errorShowing = true;
-                    if (onError != null) onError.run();
+                    String detail = result == null ? "unknown"
+                        : result.optString("error", "接口请求失败");
+                    errorMessage = "弹幕加载失败：" + detail;
+                    if (onError != null) onError.onError(errorMessage);
                 }
                 scheduleRetry(targetCid, token, attempt + 1);
             });
@@ -310,6 +331,7 @@ final class DanmakuView extends FrameLayout {
                 removeCallbacks(retryRunnable);
                 retryRunnable = null;
             }
+            removeCallbacks(loadWatchdog);
             errorShowing = false;
             if (onRecover != null) onRecover.run();
         } else if (!loaded && cid > 0) {
@@ -430,6 +452,7 @@ final class DanmakuView extends FrameLayout {
             retryRunnable = null;
         }
         errorShowing = false;
+        removeCallbacks(loadWatchdog);
         pool.shutdownNow();
         removeCallbacks(ticker);
         ticking = false;

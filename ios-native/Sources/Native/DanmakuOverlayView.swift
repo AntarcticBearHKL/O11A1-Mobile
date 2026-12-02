@@ -18,6 +18,7 @@ final class DanmakuOverlayView: UIView {
   private var failureCount = 0
   private var requestInFlight = false
   private var retryWork: DispatchWorkItem?
+  private var loadWatchdog: DispatchWorkItem?
   private var errorShowing = false
   private var playbackActive = false
   private(set) var topInset: CGFloat = 76
@@ -60,6 +61,7 @@ final class DanmakuOverlayView: UIView {
 
   deinit {
     retryWork?.cancel()
+    loadWatchdog?.cancel()
     pumpTimer?.invalidate()
   }
 
@@ -67,6 +69,8 @@ final class DanmakuOverlayView: UIView {
     if cid <= 0 {
       retryWork?.cancel()
       retryWork = nil
+      loadWatchdog?.cancel()
+      loadWatchdog = nil
       requestInFlight = false
       self.cid = 0
       loadedCid = 0
@@ -117,6 +121,16 @@ final class DanmakuOverlayView: UIView {
     onStatusRecover?()
     O11A1Trace.mark(
       "danmaku", "load cid=\(cid) changed=\(changed) token=\(token)")
+    loadWatchdog?.cancel()
+    let watchdog = DispatchWorkItem { [weak self] in
+      guard let self = self, self.loadToken == token,
+            self.cid == cid, self.loadingCid == cid,
+            self.loadedCid != cid, self.enabled else { return }
+      self.errorShowing = true
+      self.onStatusError?("弹幕加载超时：12 秒内没有收到任何数据\n请检查网络后重试")
+    }
+    loadWatchdog = watchdog
+    DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: watchdog)
     requestDanmaku(cid: cid, token: token, attempt: 0)
   }
 
@@ -153,10 +167,20 @@ final class DanmakuOverlayView: UIView {
         self.failureCount = 0
         self.loadedCid = cid
         self.loadingCid = 0
-        self.errorShowing = false
         self.retryWork?.cancel()
         self.retryWork = nil
-        self.onStatusRecover?()
+        self.loadWatchdog?.cancel()
+        self.loadWatchdog = nil
+        if cleaned.isEmpty {
+          self.errorShowing = true
+          let reason = values.isEmpty
+            ? "接口返回成功，但没有任何弹幕数据"
+            : "弹幕数据解析失败（原始 \(values.count) 条，可用 0 条）"
+          self.onStatusError?("弹幕未显示：\(reason)\n轻点重试")
+        } else {
+          self.errorShowing = false
+          self.onStatusRecover?()
+        }
         O11A1Trace.mark(
           "danmaku", "ready cid=\(cid) items=\(self.items.count)")
         if self.enabled { self.pump() }
@@ -164,20 +188,18 @@ final class DanmakuOverlayView: UIView {
         self.failureCount += 1
         O11A1Trace.mark(
           "danmaku", "fail cid=\(cid) attempt=\(attempt) tries=\(self.failureCount) \(error.localizedDescription)")
-        let elapsed = CACurrentMediaTime() - self.loadStartedAt
-        // A single quick failure is normal on a cold connection. Only surface
-        // the pill after the load has genuinely been failing for a while, and
-        // never while the player is still preparing or in the background.
-        if self.enabled, !self.errorShowing, self.failureCount >= 2,
-           elapsed >= 8,
-           UIApplication.shared.applicationState == .active,
-           self.errorEligible?() ?? true {
+        if self.enabled, !self.errorShowing {
           self.errorShowing = true
-          self.onStatusError?("弹幕连接失败\n轻点重试")
+          self.onStatusError?("弹幕加载失败：\(error.localizedDescription)\n轻点重试")
         }
         self.scheduleRetry(cid: cid, token: token, attempt: attempt + 1)
       }
     }
+  }
+
+  func reportMissingCid() {
+    errorShowing = true
+    onStatusError?("弹幕未加载：视频缺少 CID\n无法请求弹幕数据")
   }
 
   private func scheduleRetry(cid: Int64, token: Int, attempt: Int) {
