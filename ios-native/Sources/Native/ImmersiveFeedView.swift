@@ -260,6 +260,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.play()
     lastProgressSave = CACurrentMediaTime()
     page.hideLoading()
+    page.prepareActions()
   }
 
   private func rebuildEngine() {
@@ -402,6 +403,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     let item = items[index]
     let page = pages[index]
     page.showLoading()
+    page.prepareActions()
     BiliAPI.shared.playLow(item) { [weak self] result in
       guard let self = self, requestToken == self.token,
             self.active, !self.suspended else { return }
@@ -500,7 +502,24 @@ private final class ImmersivePageView: UIView {
   private let likeLabel = UILabel()
   private let coinLabel = UILabel()
   private let favoriteLabel = UILabel()
+  private let likeIcon = UIImageView()
+  private let coinIcon = UIImageView()
+  private let favoriteIcon = UIImageView()
   private var mid: Int64 = 0
+  private var currentBvid = ""
+  private var actionAid: Int64 = 0
+  private var liked = false
+  private var faved = false
+  private var userCoins = 0
+  private var likeCount: Int64 = 0
+  private var coinCount: Int64 = 0
+  private var favoriteCount: Int64 = 0
+  private var likeRequesting = false
+  private var coinRequesting = false
+  private var actionStateLoading = false
+  private var actionStateLoaded = false
+  private var actionRevision = 0
+  private var favoriteFolders: [FavoriteFolder] = []
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -556,7 +575,7 @@ private final class ImmersivePageView: UIView {
 
     rail.axis = .vertical
     rail.alignment = .center
-    rail.spacing = 14
+    rail.spacing = 18
     addSubview(rail)
     rail.translatesAutoresizingMaskIntoConstraints = false
 
@@ -583,9 +602,21 @@ private final class ImmersivePageView: UIView {
     owner.layer.shadowOffset = CGSize(width: 0, height: 1)
     rail.addArrangedSubview(owner)
 
-    rail.addArrangedSubview(makeStat(symbol: "hand.thumbsup.fill", label: likeLabel))
-    rail.addArrangedSubview(makeStat(symbol: "bitcoinsign.circle.fill", label: coinLabel))
-    rail.addArrangedSubview(makeStat(symbol: "star.fill", label: favoriteLabel))
+    let likeGroup = makeStat(icon: likeIcon, label: likeLabel)
+    let coinGroup = makeStat(icon: coinIcon, label: coinLabel)
+    let favoriteGroup = makeStat(icon: favoriteIcon, label: favoriteLabel)
+    let likeTap = UITapGestureRecognizer(target: self, action: #selector(likeTapped))
+    let coinTap = UITapGestureRecognizer(target: self, action: #selector(coinTapped))
+    let favTap = UITapGestureRecognizer(target: self, action: #selector(favoriteTapped))
+    likeGroup.isUserInteractionEnabled = true
+    coinGroup.isUserInteractionEnabled = true
+    favoriteGroup.isUserInteractionEnabled = true
+    likeGroup.addGestureRecognizer(likeTap)
+    coinGroup.addGestureRecognizer(coinTap)
+    favoriteGroup.addGestureRecognizer(favTap)
+    rail.addArrangedSubview(likeGroup)
+    rail.addArrangedSubview(coinGroup)
+    rail.addArrangedSubview(favoriteGroup)
 
     NSLayoutConstraint.activate([
       cover.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -621,7 +652,7 @@ private final class ImmersivePageView: UIView {
 
       rail.widthAnchor.constraint(equalToConstant: 74),
       rail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-      rail.topAnchor.constraint(equalTo: centerYAnchor, constant: -23),
+      rail.topAnchor.constraint(equalTo: topAnchor),
     ])
 
     let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -633,14 +664,43 @@ private final class ImmersivePageView: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard bounds.height > 1 else { return }
+    let target = bounds.height * 0.75 - 23
+    let bottom = max(8, safeAreaInsets.bottom + 8)
+    let limit = bounds.height - bottom - rail.bounds.height
+    let y = max(0, min(target, limit))
+    rail.transform = CGAffineTransform(translationX: 0, y: y)
+  }
+
   func configure(_ item: VideoItem) {
+    let changed = currentBvid != item.bvid
     mid = item.mid
     title.text = item.title
     playLabel.text = "\(item.playText) 播放"
     owner.text = item.owner
-    likeLabel.text = o11a1Count(item.like)
-    coinLabel.text = o11a1Count(item.coin)
-    favoriteLabel.text = o11a1Count(item.favorite)
+    if changed {
+      currentBvid = item.bvid
+      actionAid = item.aid
+      liked = false
+      faved = false
+      userCoins = 0
+      likeCount = item.like
+      coinCount = item.coin
+      favoriteCount = item.favorite
+      favoriteFolders = []
+      actionStateLoaded = false
+      actionStateLoading = false
+      actionRevision += 1
+      likeRequesting = false
+      coinRequesting = false
+    } else if !actionStateLoaded {
+      likeCount = item.like
+      coinCount = item.coin
+      favoriteCount = item.favorite
+    }
+    updateActionUI()
     cover.image = nil
     if !item.pic.isEmpty {
       ImageLoader.shared.load(item.pic, into: cover, placeholder: nil,
@@ -663,20 +723,16 @@ private final class ImmersivePageView: UIView {
     loading.isHidden = true
   }
 
-  private func makeStat(symbol: String, label: UILabel) -> UIView {
-    let icon = UIImageView(image: UIImage(
-      systemName: symbol,
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 37, weight: .semibold)))
-    icon.tintColor = .white
+  private func makeStat(icon: UIImageView, label: UILabel) -> UIView {
     icon.contentMode = .scaleAspectFit
     icon.layer.shadowColor = UIColor.black.cgColor
     icon.layer.shadowOpacity = 0.45
     icon.layer.shadowRadius = 3
     icon.layer.shadowOffset = CGSize(width: 0, height: 1)
-    icon.widthAnchor.constraint(equalToConstant: 46).isActive = true
-    icon.heightAnchor.constraint(equalToConstant: 46).isActive = true
+    icon.widthAnchor.constraint(equalToConstant: 26).isActive = true
+    icon.heightAnchor.constraint(equalToConstant: 26).isActive = true
 
-    label.font = NativeTheme.numberFont(11.5)
+    label.font = NativeTheme.numberFont(10.5)
     label.textColor = .white
     label.textAlignment = .center
     label.layer.shadowColor = UIColor.black.cgColor
@@ -689,6 +745,261 @@ private final class ImmersivePageView: UIView {
     group.alignment = .center
     group.spacing = 2
     return group
+  }
+
+  func prepareActions() {
+    loadActionStateIfNeeded()
+  }
+
+  private func loadActionStateIfNeeded() {
+    guard !actionStateLoaded, !actionStateLoading,
+          !currentBvid.isEmpty else { return }
+    actionStateLoading = true
+    let bvid = currentBvid
+    let revision = actionRevision
+    BiliAPI.shared.videoInfo(bvid) { [weak self] result in
+      guard let self = self else { return }
+      self.actionStateLoading = false
+      guard self.currentBvid == bvid,
+            self.actionRevision == revision,
+            case .success(let info) = result else { return }
+      let resolvedAid = o11a1Int64(info["aid"])
+      if resolvedAid > 0 {
+        self.actionAid = resolvedAid
+      }
+      if let stat = info["stat"] as? [String: Any] {
+        self.likeCount = o11a1Int64(stat["like"])
+        self.favoriteCount = o11a1Int64(stat["favorite"])
+        self.coinCount = o11a1Int64(stat["coin"])
+      }
+      self.liked = o11a1Bool(info["liked"])
+      self.faved = o11a1Bool(info["faved"])
+      self.userCoins = max(0, min(2, o11a1Int(info["coined"])))
+      if let rows = info["favoriteFolders"] as? [[String: Any]] {
+        self.favoriteFolders = rows.map { row in
+          FavoriteFolder(id: o11a1Int64(row["id"]),
+                         title: o11a1String(row["title"]),
+                         count: o11a1Int(row["count"]),
+                         faved: o11a1Bool(row["faved"]))
+        }
+        if self.favoriteFolders.contains(where: { $0.faved }) {
+          self.faved = true
+        }
+      }
+      self.actionStateLoaded = true
+      self.updateActionUI()
+    }
+  }
+
+  private func updateActionUI() {
+    let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)
+    likeIcon.image = UIImage(
+      systemName: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
+      withConfiguration: config)
+    likeIcon.tintColor = liked
+      ? NativeTheme.likePastelActive : NativeTheme.likePastel
+    likeLabel.text = o11a1Count(likeCount)
+
+    coinIcon.image = UIImage(
+      systemName: userCoins > 0 ? "bitcoinsign.circle.fill" : "bitcoinsign.circle",
+      withConfiguration: config)
+    coinIcon.tintColor = userCoins > 0
+      ? NativeTheme.coinPastelActive : NativeTheme.coinPastel
+    coinLabel.text = o11a1Count(coinCount)
+
+    favoriteIcon.image = UIImage(
+      systemName: faved ? "star.fill" : "star",
+      withConfiguration: config)
+    favoriteIcon.tintColor = faved
+      ? NativeTheme.favoritePastelActive : NativeTheme.favoritePastel
+    favoriteLabel.text = o11a1Count(favoriteCount)
+  }
+
+  private var hostViewController: UIViewController? {
+    var view: UIView? = self
+    while let current = view {
+      if let controller = current.next as? UIViewController {
+        return controller
+      }
+      view = current.superview
+    }
+    return nil
+  }
+
+  private func withActionAid(_ completion: @escaping (Int64) -> Void) {
+    if actionAid > 0 {
+      completion(actionAid)
+      return
+    }
+    let bvid = currentBvid
+    guard !bvid.isEmpty else { return }
+    BiliAPI.shared.videoInfo(bvid) { [weak self] result in
+      guard let self = self, self.currentBvid == bvid,
+            case .success(let info) = result else { return }
+      let aid = o11a1Int64(info["aid"])
+      if aid > 0 {
+        self.actionAid = aid
+        completion(aid)
+      }
+    }
+  }
+
+  private func invalidateInfoCache() {
+    BiliAPI.shared.invalidateVideoInfo(aid: actionAid, bvid: currentBvid)
+  }
+
+  @objc private func likeTapped() {
+    guard !likeRequesting else { return }
+    withActionAid { [weak self] aid in
+      guard let self = self, aid > 0 else { return }
+      let next = !self.liked
+      self.likeRequesting = true
+      BiliAPI.shared.like(aid: aid, on: next) { [weak self] ok in
+        guard let self = self else { return }
+        self.likeRequesting = false
+        guard ok else { return }
+        self.liked = next
+        self.likeCount = max(0, self.likeCount + (next ? 1 : -1))
+        self.actionRevision += 1
+        self.updateActionUI()
+        self.animateLike(next)
+        self.invalidateInfoCache()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      }
+    }
+  }
+
+  @objc private func coinTapped() {
+    guard !coinRequesting else { return }
+    if userCoins >= 2 {
+      UINotificationFeedbackGenerator().notificationOccurred(.warning)
+      shake(coinIcon)
+      return
+    }
+    withActionAid { [weak self] aid in
+      guard let self = self, aid > 0 else { return }
+      self.coinRequesting = true
+      BiliAPI.shared.coin(aid: aid, count: 1, likeAlso: false) { [weak self] ok in
+        guard let self = self else { return }
+        self.coinRequesting = false
+        guard ok else { return }
+        self.userCoins = min(2, self.userCoins + 1)
+        self.coinCount += 1
+        self.actionRevision += 1
+        self.updateActionUI()
+        self.animateCoin()
+        self.invalidateInfoCache()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+      }
+    }
+  }
+
+  @objc private func favoriteTapped() {
+    withActionAid { [weak self] aid in
+      guard let self = self, aid > 0,
+            let host = self.hostViewController else { return }
+      let sheet = FavoriteFolderSheetViewController()
+      sheet.aid = aid
+      sheet.initialFolders = self.favoriteFolders
+      sheet.modalPresentationStyle = .overFullScreen
+      sheet.onToggle = { [weak self] folder, on, done in
+        guard let self = self else { done(false); return }
+        BiliAPI.shared.favorite(aid: aid, folderId: folder.id, on: on) {
+          [weak self] ok in
+          guard let self = self else { done(ok); return }
+          if ok {
+            let wasFaved = self.faved
+            self.applyFolder(folder, faved: on)
+            self.faved = self.favoriteFolders.contains { $0.faved }
+            if self.faved != wasFaved {
+              self.favoriteCount = max(
+                0, self.favoriteCount + (self.faved ? 1 : -1))
+            }
+            self.actionRevision += 1
+            self.updateActionUI()
+            self.animateFavorite()
+            self.invalidateInfoCache()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+          }
+          done(ok)
+        }
+      }
+      host.present(sheet, animated: false)
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+  }
+
+  private func applyFolder(_ folder: FavoriteFolder, faved: Bool) {
+    if let index = favoriteFolders.firstIndex(where: { $0.id == folder.id }) {
+      favoriteFolders[index].faved = faved
+      favoriteFolders[index].count = max(
+        0, favoriteFolders[index].count + (faved ? 1 : -1))
+    } else {
+      var created = folder
+      created.faved = faved
+      if faved { created.count = max(1, created.count) }
+      favoriteFolders.append(created)
+    }
+  }
+
+  private func animateLike(_ on: Bool) {
+    likeIcon.layer.removeAllAnimations()
+    let bounce = CASpringAnimation(keyPath: "transform.scale")
+    bounce.fromValue = on ? 0.7 : 1.18
+    bounce.toValue = 1.0
+    bounce.mass = 0.5
+    bounce.stiffness = 320
+    bounce.damping = 12
+    bounce.duration = bounce.settlingDuration
+    likeIcon.layer.add(bounce, forKey: "likeBounce")
+    if on {
+      let iconRect = likeIcon.convert(likeIcon.bounds, to: self)
+      let side = max(24, min(iconRect.width, iconRect.height) + 6)
+      let ring = UIView(frame: CGRect(
+        x: iconRect.midX - side / 2, y: iconRect.midY - side / 2,
+        width: side, height: side))
+      ring.backgroundColor = .clear
+      ring.isUserInteractionEnabled = false
+      ring.layer.cornerRadius = side / 2
+      ring.layer.borderWidth = 1.5
+      ring.layer.borderColor = NativeTheme.likePastelActive.cgColor
+      addSubview(ring)
+      UIView.animate(withDuration: 0.42, animations: {
+        ring.transform = CGAffineTransform(scaleX: 1.9, y: 1.9)
+        ring.alpha = 0
+      }, completion: { _ in ring.removeFromSuperview() })
+    }
+  }
+
+  private func animateCoin() {
+    coinIcon.layer.removeAllAnimations()
+    let bounce = CASpringAnimation(keyPath: "transform.scale")
+    bounce.fromValue = 0.7
+    bounce.toValue = 1.0
+    bounce.mass = 0.5
+    bounce.stiffness = 300
+    bounce.damping = 11
+    bounce.duration = bounce.settlingDuration
+    coinIcon.layer.add(bounce, forKey: "coinBounce")
+  }
+
+  private func animateFavorite() {
+    favoriteIcon.layer.removeAllAnimations()
+    let bounce = CASpringAnimation(keyPath: "transform.scale")
+    bounce.fromValue = 0.72
+    bounce.toValue = 1.0
+    bounce.mass = 0.5
+    bounce.stiffness = 300
+    bounce.damping = 11
+    bounce.duration = bounce.settlingDuration
+    favoriteIcon.layer.add(bounce, forKey: "favoriteBounce")
+  }
+
+  private func shake(_ view: UIView) {
+    let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
+    shake.values = [0, -4, 4, -3, 3, 0]
+    shake.duration = 0.25
+    view.layer.add(shake, forKey: "limitShake")
   }
 
   @objc private func tapped() {

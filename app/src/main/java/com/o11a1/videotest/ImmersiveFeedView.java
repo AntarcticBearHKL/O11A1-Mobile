@@ -16,6 +16,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -25,6 +26,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.resource.bitmap.CircleCrop;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -243,6 +245,7 @@ final class ImmersiveFeedView extends FrameLayout {
         final ImmersivePageView page = (ImmersivePageView) child;
         final VideoItem item = items.get(index);
         page.showLoading();
+        page.prepareActions();
         prefetch(index + 1, 3);
 
         String key = key(item);
@@ -348,6 +351,7 @@ final class ImmersiveFeedView extends FrameLayout {
 
         engine.play();
         page.hideLoading();
+        page.prepareActions();
         lastProgressSaveAt = System.currentTimeMillis();
     }
 
@@ -523,7 +527,8 @@ final class ImmersiveFeedView extends FrameLayout {
 
     private final class Adapter extends RecyclerView.Adapter<Adapter.Holder> {
         @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            ImmersivePageView page = new ImmersivePageView(parent.getContext());
+            ImmersivePageView page =
+                new ImmersivePageView(parent.getContext(), api, cookies);
             page.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             return new Holder(page);
@@ -556,7 +561,11 @@ final class ImmersiveFeedView extends FrameLayout {
     }
 
     /** One full-screen video page with the right-side creator rail. */
-    static final class ImmersivePageView extends FrameLayout {
+    static final class ImmersivePageView extends FrameLayout
+        implements FavoriteFolderDrawer.Host {
+        private final BiliApi api;
+        private final BiliExtras extras;
+        private final Handler main = new Handler(Looper.getMainLooper());
         private final ImageView cover;
         private final FrameLayout mediaHost;
         private final ProgressBar loading;
@@ -565,9 +574,32 @@ final class ImmersiveFeedView extends FrameLayout {
         private final ImageView avatar;
         private final TextView owner;
         private final LinearLayout rail;
+        private final ImageView likeIcon;
+        private final ImageView coinIcon;
+        private final ImageView favoriteIcon;
+        private final TextView likeValue;
+        private final TextView coinValue;
+        private final TextView favoriteValue;
+        private VideoItem currentItem;
+        private long actionAid = 0;
+        private boolean liked = false;
+        private boolean faved = false;
+        private int userCoins = 0;
+        private long likeCount = 0;
+        private long coinCount = 0;
+        private long favoriteCount = 0;
+        private boolean likeRequesting = false;
+        private boolean coinRequesting = false;
+        private boolean actionStateLoading = false;
+        private boolean actionStateLoaded = false;
+        private int actionRevision = 0;
+        private FavoriteFolderDrawer favoriteDrawer;
+        private final List<FavoriteFolder> favoriteFolders = new ArrayList<>();
 
-        ImmersivePageView(Context context) {
+        ImmersivePageView(Context context, BiliApi api, CookieStore cookies) {
             super(context);
+            this.api = api;
+            this.extras = new BiliExtras(cookies, api);
             setBackgroundColor(Color.BLACK);
             setClickable(true);
             int nav = navigationBar(context);
@@ -661,6 +693,53 @@ final class ImmersiveFeedView extends FrameLayout {
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
             ownerParams.topMargin = NativeTheme.dp(context, 6);
             rail.addView(owner, ownerParams);
+
+            likeIcon = actionIcon(R.drawable.ic_heart, 0xFFF99FB7);
+            coinIcon = actionIcon(R.drawable.ic_coin, 0xFFFACD72);
+            favoriteIcon = actionIcon(R.drawable.ic_star, 0xFFFAB080);
+            likeValue = actionValue();
+            coinValue = actionValue();
+            favoriteValue = actionValue();
+            LinearLayout likeGroup = actionGroup(likeIcon, likeValue);
+            LinearLayout coinGroup = actionGroup(coinIcon, coinValue);
+            LinearLayout favGroup = actionGroup(favoriteIcon, favoriteValue);
+            likeGroup.setOnClickListener(v -> toggleLike());
+            coinGroup.setOnClickListener(v -> addCoin());
+            favGroup.setOnClickListener(v -> toggleFavorite());
+            rail.addView(likeGroup, statParams());
+            rail.addView(coinGroup, statParams());
+            rail.addView(favGroup, statParams());
+        }
+
+        private ImageView actionIcon(int resource, int tint) {
+            ImageView icon = new ImageView(getContext());
+            icon.setImageResource(resource);
+            icon.setColorFilter(tint);
+            icon.setLayoutParams(new LinearLayout.LayoutParams(
+                NativeTheme.dp(getContext(), 24), NativeTheme.dp(getContext(), 24)));
+            return icon;
+        }
+
+        private TextView actionValue() {
+            TextView value = new TextView(getContext());
+            value.setTextColor(Color.WHITE);
+            value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            value.setTypeface(NativeTheme.numberTypeface());
+            value.setGravity(Gravity.CENTER);
+            value.setShadowLayer(NativeTheme.dp(getContext(), 4), 0, 1, 0xB3000000);
+            return value;
+        }
+
+        private LinearLayout actionGroup(ImageView icon, TextView value) {
+            LinearLayout row = new LinearLayout(getContext());
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setGravity(Gravity.CENTER_HORIZONTAL);
+            row.setClickable(true);
+            row.addView(icon, new LinearLayout.LayoutParams(
+                NativeTheme.dp(getContext(), 24), NativeTheme.dp(getContext(), 24)));
+            row.addView(value, new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            return row;
         }
 
         private static int navigationBar(Context context) {
@@ -670,11 +749,24 @@ final class ImmersiveFeedView extends FrameLayout {
 
         @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
-            LayoutParams params = (LayoutParams) rail.getLayoutParams();
-            if (params == null) return;
-            params.topMargin = Math.max(0,
-                h / 2 - NativeTheme.dp(getContext(), 23));
-            rail.setLayoutParams(params);
+            rail.post(this::positionRail);
+        }
+
+        private void positionRail() {
+            int height = getHeight();
+            if (height <= 0) return;
+            int target = Math.round(height * 0.75f)
+                - NativeTheme.dp(getContext(), 23);
+            int bottomLimit = height - navigationBar(getContext())
+                - NativeTheme.dp(getContext(), 8);
+            int railHeight = rail.getHeight();
+            if (railHeight <= 0) {
+                rail.measure(MeasureSpec.makeMeasureSpec(
+                        NativeTheme.dp(getContext(), 74), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                railHeight = rail.getMeasuredHeight();
+            }
+            rail.setY(Math.max(0, Math.min(target, bottomLimit - railHeight)));
         }
 
         FrameLayout mediaHost() {
@@ -699,6 +791,28 @@ final class ImmersiveFeedView extends FrameLayout {
         }
 
         void bind(VideoItem item) {
+            boolean changed = currentItem == null
+                || !currentItem.bvid.equals(item.bvid);
+            if (changed) {
+                currentItem = item;
+                actionAid = item.aid;
+                liked = false;
+                faved = false;
+                userCoins = 0;
+                likeCount = item.like;
+                coinCount = item.coin;
+                favoriteCount = item.favorite;
+                actionStateLoaded = false;
+                actionStateLoading = false;
+                actionRevision += 1;
+                likeRequesting = false;
+                coinRequesting = false;
+                favoriteFolders.clear();
+            } else if (!actionStateLoaded) {
+                likeCount = item.like;
+                coinCount = item.coin;
+                favoriteCount = item.favorite;
+            }
             title.setText(item.title);
             String count = item.playText == null || item.playText.isEmpty()
                 ? NativeTheme.count(item.play) : item.playText;
@@ -715,37 +829,296 @@ final class ImmersiveFeedView extends FrameLayout {
                 Glide.with(this).load(item.ownerFace)
                     .transform(new CircleCrop()).into(avatar);
             }
-            rail.removeViews(2, Math.max(0, rail.getChildCount() - 2));
-            rail.addView(stat(R.drawable.ic_heart, item.like), statParams());
-            rail.addView(stat(R.drawable.ic_coin, item.coin), statParams());
-            rail.addView(stat(R.drawable.ic_star, item.favorite), statParams());
+            updateActionUI();
+            rail.post(this::positionRail);
         }
 
-        private LinearLayout stat(int iconRes, long count) {
-            LinearLayout row = new LinearLayout(getContext());
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setGravity(Gravity.CENTER_HORIZONTAL);
-            ImageView icon = new ImageView(getContext());
-            icon.setImageResource(iconRes);
-            icon.setColorFilter(Color.WHITE);
-            row.addView(icon, new LinearLayout.LayoutParams(
-                NativeTheme.dp(getContext(), 46), NativeTheme.dp(getContext(), 46)));
-            TextView value = new TextView(getContext());
-            value.setText(NativeTheme.count(count));
-            value.setTextColor(Color.WHITE);
-            value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            value.setTypeface(NativeTheme.numberTypeface());
-            value.setGravity(Gravity.CENTER);
-            value.setShadowLayer(NativeTheme.dp(getContext(), 4), 0, 1, 0xB3000000);
-            row.addView(value, new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-            return row;
+        void prepareActions() {
+            if (currentItem == null || actionStateLoaded || actionStateLoading
+                || currentItem.bvid == null || currentItem.bvid.isEmpty()) return;
+            actionStateLoading = true;
+            final String bvid = currentItem.bvid;
+            final int revision = actionRevision;
+            new Thread(() -> {
+                JSONObject info = extras.videoInfo(bvid);
+                main.post(() -> {
+                    actionStateLoading = false;
+                    if (currentItem == null || !bvid.equals(currentItem.bvid)
+                        || revision != actionRevision) return;
+                    if (info == null || !info.optBoolean("ok", false)) return;
+                    long aid = info.optLong("aid", 0);
+                    if (aid > 0) actionAid = aid;
+                    JSONObject stat = info.optJSONObject("stat");
+                    if (stat != null) {
+                        likeCount = stat.optLong("like", likeCount);
+                        coinCount = stat.optLong("coin", coinCount);
+                        favoriteCount = stat.optLong("favorite", favoriteCount);
+                    }
+                    liked = info.optBoolean("liked", false);
+                    faved = info.optBoolean("faved", false);
+                    userCoins = Math.max(0, Math.min(2, info.optInt("coined", 0)));
+                    favoriteFolders.clear();
+                    JSONArray rows = info.optJSONArray("favoriteFolders");
+                    if (rows != null) {
+                        for (int i = 0; i < rows.length(); i += 1) {
+                            JSONObject row = rows.optJSONObject(i);
+                            if (row == null) continue;
+                            FavoriteFolder folder = new FavoriteFolder();
+                            folder.id = row.optLong("id", 0);
+                            folder.title = row.optString("title", "收藏夹");
+                            folder.count = row.optInt("count", 0);
+                            folder.faved = row.optBoolean("faved", false);
+                            if (folder.id > 0) favoriteFolders.add(folder);
+                        }
+                        for (FavoriteFolder folder : favoriteFolders) {
+                            if (folder.faved) faved = true;
+                        }
+                    }
+                    actionStateLoaded = true;
+                    updateActionUI();
+                });
+            }, "immersive-actions").start();
+        }
+
+        private void updateActionUI() {
+            likeIcon.setColorFilter(liked ? 0xFFE9638D : 0xFFF99FB7);
+            coinIcon.setColorFilter(userCoins > 0 ? 0xFFE9B13C : 0xFFFACD72);
+            favoriteIcon.setColorFilter(faved ? 0xFFE87F4F : 0xFFFAB080);
+            likeValue.setText(NativeTheme.count(likeCount));
+            coinValue.setText(NativeTheme.count(coinCount));
+            favoriteValue.setText(NativeTheme.count(favoriteCount));
+        }
+
+        private void toggleLike() {
+            if (likeRequesting || actionAid <= 0) return;
+            final boolean next = !liked;
+            likeRequesting = true;
+            new Thread(() -> {
+                JSONObject value = extras.like(actionAid, next);
+                main.post(() -> {
+                    likeRequesting = false;
+                    if (currentItem == null) return;
+                    if (value != null && value.optBoolean("ok", false)) {
+                        liked = next;
+                        likeCount = Math.max(0, likeCount + (next ? 1 : -1));
+                        actionRevision += 1;
+                        updateActionUI();
+                        animateLike(next);
+                    }
+                });
+            }, "immersive-like").start();
+        }
+
+        private void addCoin() {
+            if (coinRequesting || actionAid <= 0) return;
+            if (userCoins >= 2) {
+                Toast.makeText(getContext(), "最多投 2 个币", Toast.LENGTH_SHORT).show();
+                shake(coinIcon);
+                return;
+            }
+            coinRequesting = true;
+            new Thread(() -> {
+                JSONObject value = extras.coin(actionAid, 1, false);
+                main.post(() -> {
+                    coinRequesting = false;
+                    if (currentItem == null) return;
+                    if (value == null || !value.optBoolean("ok", false)) {
+                        Toast.makeText(getContext(), value == null ? "投币失败"
+                            : value.optString("error", "投币失败"),
+                            Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    userCoins = Math.min(2, userCoins + 1);
+                    coinCount += 1;
+                    actionRevision += 1;
+                    updateActionUI();
+                    animateCoin();
+                });
+            }, "immersive-coin").start();
+        }
+
+        private void toggleFavorite() {
+            if (actionAid <= 0) return;
+            if (favoriteDrawer != null && favoriteDrawer.isShowing()) return;
+            favoriteDrawer = new FavoriteFolderDrawer(getContext(), this, favoriteFolders);
+            favoriteDrawer.show();
+        }
+
+        private void animateLike(boolean on) {
+            likeIcon.animate().cancel();
+            likeIcon.setScaleX(on ? 0.7f : 1.18f);
+            likeIcon.setScaleY(on ? 0.7f : 1.18f);
+            likeIcon.animate().scaleX(1f).scaleY(1f)
+                .setDuration(on ? 280 : 180)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(3f))
+                .start();
+            if (on) {
+                int[] icon = new int[2];
+                int[] root = new int[2];
+                likeIcon.getLocationInWindow(icon);
+                getLocationInWindow(root);
+                int centerX = icon[0] - root[0] + likeIcon.getWidth() / 2;
+                int centerY = icon[1] - root[1] + likeIcon.getHeight() / 2;
+                int size = NativeTheme.dp(getContext(), 24);
+                View ripple = new View(getContext());
+                GradientDrawable ring = new GradientDrawable();
+                ring.setShape(GradientDrawable.OVAL);
+                ring.setColor(Color.TRANSPARENT);
+                ring.setStroke(Math.max(1, NativeTheme.dp(getContext(), 1.5f)), 0xB3E9638D);
+                ripple.setBackground(ring);
+                LayoutParams params = new LayoutParams(size, size);
+                params.leftMargin = centerX - size / 2;
+                params.topMargin = centerY - size / 2;
+                addView(ripple, params);
+                ripple.animate().scaleX(1.9f).scaleY(1.9f).alpha(0f)
+                    .setDuration(420).withEndAction(() -> removeView(ripple)).start();
+            }
+        }
+
+        private void animateCoin() {
+            coinIcon.animate().cancel();
+            coinIcon.setScaleX(0.7f);
+            coinIcon.setScaleY(0.7f);
+            coinIcon.animate().scaleX(1f).scaleY(1f).setDuration(300)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f))
+                .start();
+        }
+
+        private void shake(View view) {
+            android.animation.ObjectAnimator animator = android.animation.ObjectAnimator.ofFloat(
+                view, "translationX", 0f, -4f, 4f, -3f, 3f, 0f);
+            animator.setDuration(250);
+            animator.start();
+        }
+
+        @Override public void loadFolders(FavoriteFolderDrawer.LoadCallback done) {
+            if (actionAid <= 0) {
+                done.done(null, "视频信息未加载");
+                return;
+            }
+            new Thread(() -> {
+                JSONObject value = extras.favoriteFolders(actionAid);
+                main.post(() -> {
+                    if (value == null || !value.optBoolean("ok", false)) {
+                        done.done(null, value == null ? "收藏夹加载失败"
+                            : value.optString("error", "收藏夹加载失败"));
+                        return;
+                    }
+                    List<FavoriteFolder> list = parseFolders(value.optJSONArray("folders"));
+                    boolean wasFaved = faved;
+                    favoriteFolders.clear();
+                    favoriteFolders.addAll(list);
+                    faved = anyFaved();
+                    if (faved != wasFaved) {
+                        favoriteCount = Math.max(0, favoriteCount + (faved ? 1 : -1));
+                    }
+                    updateActionUI();
+                    done.done(list, null);
+                });
+            }, "immersive-folders").start();
+        }
+
+        @Override public void toggleFolder(FavoriteFolder folder, boolean on,
+                                           FavoriteFolderDrawer.ToggleCallback done) {
+            if (actionAid <= 0 || folder == null || folder.id <= 0) {
+                done.done(false);
+                return;
+            }
+            new Thread(() -> {
+                JSONObject value = extras.favorite(actionAid, folder.id, on);
+                main.post(() -> {
+                    boolean ok = value != null && value.optBoolean("ok", false);
+                    if (ok) {
+                        int index = -1;
+                        for (int i = 0; i < favoriteFolders.size(); i += 1) {
+                            if (favoriteFolders.get(i).id == folder.id) {
+                                index = i;
+                                break;
+                            }
+                        }
+                        if (index >= 0) {
+                            FavoriteFolder existing = favoriteFolders.get(index);
+                            existing.faved = on;
+                            existing.count = Math.max(0, existing.count + (on ? 1 : -1));
+                        } else if (on) {
+                            FavoriteFolder created = new FavoriteFolder();
+                            created.id = folder.id;
+                            created.title = folder.title;
+                            created.count = Math.max(1, folder.count);
+                            created.faved = true;
+                            favoriteFolders.add(created);
+                        }
+                        boolean wasFaved = faved;
+                        faved = anyFaved();
+                        if (faved != wasFaved) {
+                            favoriteCount = Math.max(0,
+                                favoriteCount + (faved ? 1 : -1));
+                        }
+                        actionRevision += 1;
+                        updateActionUI();
+                        animateFavorite();
+                    }
+                    done.done(ok);
+                });
+            }, "immersive-favorite").start();
+        }
+
+        @Override public void createFolder(String name, FavoriteFolderDrawer.CreateCallback done) {
+            new Thread(() -> {
+                JSONObject value = extras.createFavoriteFolder(name);
+                main.post(() -> {
+                    if (value == null || !value.optBoolean("ok", false)) {
+                        done.done(null, value == null ? "创建失败"
+                            : value.optString("error", "创建失败"));
+                        return;
+                    }
+                    FavoriteFolder folder = new FavoriteFolder();
+                    folder.id = value.optLong("id", 0);
+                    folder.title = value.optString("title", name);
+                    folder.count = value.optInt("count", 0);
+                    folder.faved = false;
+                    // Drawer adds newly created folders itself.
+                    done.done(folder, null);
+                });
+            }, "immersive-folder-create").start();
+        }
+
+        private List<FavoriteFolder> parseFolders(JSONArray rows) {
+            List<FavoriteFolder> result = new ArrayList<>();
+            if (rows == null) return result;
+            for (int i = 0; i < rows.length(); i += 1) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row == null) continue;
+                FavoriteFolder folder = new FavoriteFolder();
+                folder.id = row.optLong("id", 0);
+                folder.title = row.optString("title", "收藏夹");
+                folder.count = row.optInt("count", 0);
+                folder.faved = row.optBoolean("faved", false);
+                if (folder.id > 0) result.add(folder);
+            }
+            return result;
+        }
+
+        private boolean anyFaved() {
+            for (FavoriteFolder folder : favoriteFolders) {
+                if (folder.faved) return true;
+            }
+            return false;
+        }
+
+        private void animateFavorite() {
+            favoriteIcon.animate().cancel();
+            favoriteIcon.setScaleX(0.72f);
+            favoriteIcon.setScaleY(0.72f);
+            favoriteIcon.animate().scaleX(1f).scaleY(1f).setDuration(280)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(3f))
+                .start();
         }
 
         private LinearLayout.LayoutParams statParams() {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            params.topMargin = NativeTheme.dp(getContext(), 18);
+            params.topMargin = NativeTheme.dp(getContext(), 20);
             return params;
         }
     }
