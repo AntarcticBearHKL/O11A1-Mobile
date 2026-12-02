@@ -946,6 +946,12 @@ final class FeedViewController: UIViewController,
     topFade.isHidden = immersive
     applyFeedBackground()
     if immersive {
+      // Douyin mode owns a fixed chrome: the bottom toolbar never follows the
+      // vertical swipe, so make sure it is visible when this layout opens.
+      if toolbarHidden {
+        toolbarHidden = false
+        onToolbar?(false)
+      }
       previewSuspended = true
       unloadPreviewMedia()
       statusLabel.textColor = .white
@@ -966,6 +972,11 @@ final class FeedViewController: UIViewController,
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    // Douyin mode uses a fixed toolbar; the hidden list must not drive it.
+    guard !HomeFeedLayout.isImmersive else {
+      lastOffset = scrollView.contentOffset.y
+      return
+    }
     let delta = scrollView.contentOffset.y - lastOffset
     let cruising = isFrictionlessScrolling
     if cruising {

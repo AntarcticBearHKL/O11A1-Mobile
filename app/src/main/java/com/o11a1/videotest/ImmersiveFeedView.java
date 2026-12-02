@@ -80,7 +80,6 @@ final class ImmersiveFeedView extends FrameLayout {
     private boolean active = false;
     private boolean suspended = false;
     private boolean moreRequested = false;
-    private int lastScrollY = 0;
 
     ImmersiveFeedView(Context context, BiliApi api, CookieStore cookies,
                       Listener listener) {
@@ -102,13 +101,8 @@ final class ImmersiveFeedView extends FrameLayout {
         new PagerSnapHelper().attachToRecyclerView(list);
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                if (dy > 4 && lastScrollY >= 0) {
-                    lastScrollY = 1;
-                    if (listener != null) listener.onToolbarHidden(true);
-                } else if (dy < -4 && lastScrollY <= 0) {
-                    lastScrollY = -1;
-                    if (listener != null) listener.onToolbarHidden(false);
-                }
+                // Douyin mode keeps the home toolbar fixed; vertical swipes only
+                // change the playing page and never hide/show the toolbar.
                 maybeNeedMore();
             }
 
@@ -590,6 +584,9 @@ final class ImmersiveFeedView extends FrameLayout {
         private final TextView likeValue;
         private final TextView coinValue;
         private final TextView favoriteValue;
+        private LinearLayout likeGroup;
+        private LinearLayout coinGroup;
+        private LinearLayout favoriteGroup;
         private VideoItem currentItem;
         private long actionAid = 0;
         private boolean liked = false;
@@ -679,7 +676,7 @@ final class ImmersiveFeedView extends FrameLayout {
             rail.setOrientation(LinearLayout.VERTICAL);
             rail.setGravity(Gravity.CENTER_HORIZONTAL);
             LayoutParams railParams = new LayoutParams(
-                NativeTheme.dp(context, 74), LayoutParams.WRAP_CONTENT);
+                NativeTheme.dp(context, 74), LayoutParams.MATCH_PARENT);
             railParams.gravity = Gravity.TOP | Gravity.END;
             railParams.rightMargin = NativeTheme.dp(context, 10);
             addView(rail, railParams);
@@ -713,6 +710,9 @@ final class ImmersiveFeedView extends FrameLayout {
             LinearLayout likeGroup = actionGroup(likeIcon, likeValue);
             LinearLayout coinGroup = actionGroup(coinIcon, coinValue);
             LinearLayout favGroup = actionGroup(favoriteIcon, favoriteValue);
+            this.likeGroup = likeGroup;
+            this.coinGroup = coinGroup;
+            this.favoriteGroup = favGroup;
             likeGroup.setOnClickListener(v -> toggleLike());
             coinGroup.setOnClickListener(v -> addCoin());
             favGroup.setOnClickListener(v -> toggleFavorite());
@@ -765,18 +765,41 @@ final class ImmersiveFeedView extends FrameLayout {
         private void positionRail() {
             int height = getHeight();
             if (height <= 0) return;
-            int target = Math.round(height * 0.25f)
-                - NativeTheme.dp(getContext(), 23);
-            int bottomLimit = height - navigationBar(getContext())
-                - NativeTheme.dp(getContext(), 8);
-            int railHeight = rail.getHeight();
-            if (railHeight <= 0) {
-                rail.measure(MeasureSpec.makeMeasureSpec(
-                        NativeTheme.dp(getContext(), 74), MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-                railHeight = rail.getMeasuredHeight();
+            int avatarCenterY = height / 2;
+            int titleCenterY = title.getTop() + title.getHeight() / 2;
+            if (title.getHeight() <= 0) {
+                titleCenterY = height - navigationBar(getContext())
+                    - NativeTheme.dp(getContext(), 132)
+                    - NativeTheme.dp(getContext(), 19);
             }
-            rail.setY(Math.max(0, Math.min(target, bottomLimit - railHeight)));
+            int gap = Math.max(0, (titleCenterY - avatarCenterY) / 3);
+            placeCenter(avatar, avatarCenterY);
+            placeCenter(likeGroup, avatarCenterY + gap);
+            placeCenter(coinGroup, avatarCenterY + gap * 2);
+            placeCenter(favoriteGroup, titleCenterY);
+
+            // The creator caption sits under the avatar when there is room,
+            // otherwise above it, so it never collides with the like row.
+            int avatarHalf = avatar.getHeight() / 2;
+            int ownerTop = avatarCenterY + avatarHalf
+                + NativeTheme.dp(getContext(), 6);
+            int ownerAboveTop = avatarCenterY - avatarHalf
+                - NativeTheme.dp(getContext(), 6) - owner.getHeight();
+            int likeTop = avatarCenterY + gap - likeGroup.getHeight() / 2;
+            boolean ownerBelow = ownerTop + owner.getHeight()
+                + NativeTheme.dp(getContext(), 4) <= likeTop;
+            if (owner.getText().length() > 0) {
+                owner.setVisibility(VISIBLE);
+                placeCenter(owner, (ownerBelow ? ownerTop : ownerAboveTop)
+                    + owner.getHeight() / 2);
+            } else {
+                owner.setVisibility(INVISIBLE);
+            }
+        }
+
+        private void placeCenter(View child, int centerY) {
+            int laidOutCenter = child.getTop() + child.getHeight() / 2;
+            child.setTranslationY(centerY - laidOutCenter);
         }
 
         FrameLayout mediaHost() {

@@ -23,7 +23,6 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var active = false
   private var suspended = false
   private var moreRequested = false
-  private var lastOffset: CGFloat = 0
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -389,7 +388,6 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
        engine.isPlaying {
       return
     }
-    let previous = currentIndex
     saveCurrentProgress()
     currentIndex = index
     token += 1
@@ -433,9 +431,6 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         autoplay: true, muted: false, loop: true,
         startAt: self.resumeSeconds(for: item))
     }
-    if previous != index {
-      onToolbarHidden?(scroll.contentOffset.y > 0)
-    }
   }
 
   private func prefetch(after index: Int, count: Int) {
@@ -466,12 +461,6 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     if index != currentIndex, !scrollView.isDragging, !scrollView.isDecelerating {
       activate(index)
     }
-    if scrollView.contentOffset.y - lastOffset > 8 {
-      onToolbarHidden?(true)
-    } else if scrollView.contentOffset.y - lastOffset < -8 {
-      onToolbarHidden?(false)
-    }
-    lastOffset = scrollView.contentOffset.y
     updateMoreIfNeeded()
   }
 
@@ -497,7 +486,7 @@ private final class ImmersivePageView: UIView {
   private let loading = UIActivityIndicatorView(style: .medium)
   private let title = UILabel()
   private let playLabel = UILabel()
-  private let rail = UIStackView()
+  private let rail = ImmersiveRailView()
   private let avatar = UIImageView()
   private let owner = UILabel()
   private let likeLabel = UILabel()
@@ -506,6 +495,9 @@ private final class ImmersivePageView: UIView {
   private let likeIcon = UIImageView()
   private let coinIcon = UIImageView()
   private let favoriteIcon = UIImageView()
+  private var likeGroup: UIView?
+  private var coinGroup: UIView?
+  private var favoriteGroup: UIView?
   private var mid: Int64 = 0
   private var currentBvid = ""
   private var actionAid: Int64 = 0
@@ -574,11 +566,8 @@ private final class ImmersivePageView: UIView {
     addSubview(playLabel)
     playLabel.translatesAutoresizingMaskIntoConstraints = false
 
-    rail.axis = .vertical
-    rail.alignment = .center
-    rail.spacing = 18
-    addSubview(rail)
     rail.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(rail)
 
     avatar.contentMode = .scaleAspectFill
     avatar.clipsToBounds = true
@@ -586,11 +575,9 @@ private final class ImmersivePageView: UIView {
     avatar.layer.cornerCurve = .continuous
     avatar.backgroundColor = UIColor.white.withAlphaComponent(0.18)
     avatar.isUserInteractionEnabled = true
-    avatar.widthAnchor.constraint(equalToConstant: 46).isActive = true
-    avatar.heightAnchor.constraint(equalToConstant: 46).isActive = true
     avatar.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(avatarTapped)))
-    rail.addArrangedSubview(avatar)
+    rail.addSubview(avatar)
 
     owner.font = UIFont.systemFont(ofSize: 11.5, weight: .semibold)
     owner.textColor = .white
@@ -601,23 +588,26 @@ private final class ImmersivePageView: UIView {
     owner.layer.shadowOpacity = 0.5
     owner.layer.shadowRadius = 3
     owner.layer.shadowOffset = CGSize(width: 0, height: 1)
-    rail.addArrangedSubview(owner)
+    rail.addSubview(owner)
 
-    let likeGroup = makeStat(icon: likeIcon, label: likeLabel)
-    let coinGroup = makeStat(icon: coinIcon, label: coinLabel)
-    let favoriteGroup = makeStat(icon: favoriteIcon, label: favoriteLabel)
+    let like = makeStat(icon: likeIcon, label: likeLabel)
+    let coin = makeStat(icon: coinIcon, label: coinLabel)
+    let favorite = makeStat(icon: favoriteIcon, label: favoriteLabel)
+    likeGroup = like
+    coinGroup = coin
+    favoriteGroup = favorite
     let likeTap = UITapGestureRecognizer(target: self, action: #selector(likeTapped))
     let coinTap = UITapGestureRecognizer(target: self, action: #selector(coinTapped))
     let favTap = UITapGestureRecognizer(target: self, action: #selector(favoriteTapped))
-    likeGroup.isUserInteractionEnabled = true
-    coinGroup.isUserInteractionEnabled = true
-    favoriteGroup.isUserInteractionEnabled = true
-    likeGroup.addGestureRecognizer(likeTap)
-    coinGroup.addGestureRecognizer(coinTap)
-    favoriteGroup.addGestureRecognizer(favTap)
-    rail.addArrangedSubview(likeGroup)
-    rail.addArrangedSubview(coinGroup)
-    rail.addArrangedSubview(favoriteGroup)
+    like.isUserInteractionEnabled = true
+    coin.isUserInteractionEnabled = true
+    favorite.isUserInteractionEnabled = true
+    like.addGestureRecognizer(likeTap)
+    coin.addGestureRecognizer(coinTap)
+    favorite.addGestureRecognizer(favTap)
+    rail.addSubview(like)
+    rail.addSubview(coin)
+    rail.addSubview(favorite)
 
     NSLayoutConstraint.activate([
       cover.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -654,6 +644,7 @@ private final class ImmersivePageView: UIView {
       rail.widthAnchor.constraint(equalToConstant: 74),
       rail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
       rail.topAnchor.constraint(equalTo: topAnchor),
+      rail.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
 
     let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -667,12 +658,44 @@ private final class ImmersivePageView: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    guard bounds.height > 1 else { return }
-    let target = bounds.height * 0.25 - 23
-    let bottom = max(8, safeAreaInsets.bottom + 8)
-    let limit = bounds.height - bottom - rail.bounds.height
-    let y = max(0, min(target, limit))
-    rail.transform = CGAffineTransform(translationX: 0, y: y)
+    guard bounds.height > 1, rail.bounds.height > 1 else { return }
+    let centerX = rail.bounds.midX
+    let avatarCenterY = bounds.height * 0.5
+    let titleCenterY = title.frame.midY
+    let gap = max(0, (titleCenterY - avatarCenterY) / 3)
+
+    avatar.frame = CGRect(x: centerX - 23, y: avatarCenterY - 23,
+                          width: 46, height: 46)
+
+    var sizes: [CGSize] = []
+    for group in [likeGroup, coinGroup, favoriteGroup] {
+      guard let group = group else {
+        sizes.append(.zero)
+        continue
+      }
+      sizes.append(group.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize))
+    }
+
+    let ownerHeight = ceil(owner.font.lineHeight)
+    let ownerBelowTop = avatar.frame.maxY + 6
+    let ownerAboveTop = avatar.frame.minY - 6 - ownerHeight
+    let likeTop = avatarCenterY + gap - (sizes.first?.height ?? 0) / 2
+    let ownerBelow = ownerBelowTop + ownerHeight + 4 <= likeTop
+    owner.isHidden = (owner.text ?? "").isEmpty
+    if !owner.isHidden {
+      owner.frame = CGRect(x: 0,
+                           y: ownerBelow ? ownerBelowTop : ownerAboveTop,
+                           width: rail.bounds.width, height: ownerHeight)
+    }
+
+    let centers = [avatarCenterY + gap, avatarCenterY + gap * 2, titleCenterY]
+    for (index, group) in [likeGroup, coinGroup, favoriteGroup].enumerated() {
+      guard let group = group else { continue }
+      let size = sizes[index]
+      group.frame = CGRect(x: centerX - size.width / 2,
+                           y: centers[index] - size.height / 2,
+                           width: size.width, height: size.height)
+    }
   }
 
   func configure(_ item: VideoItem) {
@@ -1010,6 +1033,15 @@ private final class ImmersivePageView: UIView {
   @objc private func avatarTapped() {
     guard mid > 0 else { return }
     onProfile?(mid)
+  }
+}
+
+private final class ImmersiveRailView: UIView {
+  /// The rail spans the full page height for exact placement, but only its
+  /// buttons may take touches; taps on the empty column must reach the video.
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    return hit === self ? nil : hit
   }
 }
 

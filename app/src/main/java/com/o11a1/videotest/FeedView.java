@@ -234,6 +234,9 @@ final class FeedView extends FrameLayout {
             private int lastDy = 0;
 
             @Override public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                // Douyin mode owns a fixed toolbar; this hidden list must not
+                // hide or show it while the immersive feed is active.
+                if (immersiveMode) return;
                 if (isFrictionless()) {
                     if (!toolbarHidden) {
                         toolbarHidden = true;
@@ -950,6 +953,12 @@ final class FeedView extends FrameLayout {
         if (immersive != null) immersive.stop();
 
         if (immersiveMode) {
+            // Douyin mode owns a fixed chrome: the bottom toolbar never follows
+            // the vertical swipe, so show it whenever this layout opens.
+            if (toolbarHidden) {
+                toolbarHidden = false;
+                if (host != null) host.onToolbarHidden(false);
+            }
             list.setVisibility(GONE);
             topBlur.setVisibility(GONE);
             topFade.setVisibility(GONE);
