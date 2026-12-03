@@ -597,6 +597,15 @@ final class VideoEngine: NSObject {
           self.publish(.idle)
           self.videoReady = false
           self.audioPlayer?.pause()
+          if self.isPreload {
+            // A failed preload must stay failed. Retrying direct would pull
+            // the whole file in the background and starve the video the
+            // viewer is actually watching.
+            self.isPreparingStart = false
+            self.onPreparedForPlayback = nil
+            self.onError?("preload failed")
+            return
+          }
           if self.usingLoader {
             self.useResourceLoader = false
             O11A1Trace.mark(

@@ -33,7 +33,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     let source: PlaySource
   }
   private var preloadedVideos: [String: PreloadedVideo] = [:]
-  private let mediaPreloadAhead = 1
+  private let mediaPreloadAhead = 0
   private var handoffTaken = false
   private var lastProgressSave: CFTimeInterval = 0
   private var token = 0
