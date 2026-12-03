@@ -102,6 +102,7 @@ final class VideoEngine: NSObject {
   private var backupURLs: [String] = []
   private var useLocalProxy = true
   private var useResourceLoader = true
+  private var useHLS = false
   private var usingLoader = false
   private var isPreload = false
   private var proxyVideoToken: String?
@@ -249,6 +250,10 @@ final class VideoEngine: NSObject {
     // connection for the bytes it actually needs.
     self.useLocalProxy = true
     self.useResourceLoader = true
+    // A separate audio track means this is a DASH fMP4 pair. Wrap the video
+    // track in a local HLS playlist so AVPlayer can start at the first
+    // fragment instead of downloading the whole .m4s.
+    self.useHLS = !audio.isEmpty
     self.videoBitrate = max(0, bitrate)
     self.videoQualityLabel = qualityLabel
     self.videoReady = false
@@ -288,15 +293,19 @@ final class VideoEngine: NSObject {
       || contentType.lowercased().contains("mpegurl")
     if useLocalProxy, !isManifest,
        mediaURL.scheme == "http" || mediaURL.scheme == "https" {
+      let hls = useHLS && !contentType.hasPrefix("audio")
       if let local = O11A1MediaProxy.shared.localURL(
         for: [mediaURL.absoluteString] + backups,
         headers: headers,
         contentType: contentType,
-        preload: isPreload) {
+        preload: isPreload,
+        hls: hls) {
         O11A1Trace.mark(
-          "media", "\(traceName) proxy asset host=\(mediaURL.host ?? "?")")
+          "media",
+          "\(traceName) proxy asset hls=\(hls) host=\(mediaURL.host ?? "?")")
         return AVURLAsset(url: local, options: [
-          "AVURLAssetOutOfBandMIMETypeKey": contentType,
+          "AVURLAssetOutOfBandMIMETypeKey":
+            hls ? "application/vnd.apple.mpegurl" : contentType,
         ])
       }
       useLocalProxy = false

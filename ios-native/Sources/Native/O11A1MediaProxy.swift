@@ -29,6 +29,7 @@ final class O11A1MediaProxy {
     let urls: [String]
     let headers: [String: String]
     let contentType: String
+    let hls: Bool
     var preload: Bool
     let isAudio: Bool
     let lock = NSLock()
@@ -45,18 +46,21 @@ final class O11A1MediaProxy {
     var cancelled = false
     var didWarm = false
     var prefetchAllStarted = false
+    var hlsManifest: String?
+    var initLength: Int64 = 0
     var preloadLimit: Int64?
     var phase: Phase
     var measuredSpeed: Double = 0
     var lastBytesAt: CFTimeInterval = 0
 
     init(token: String, urls: [String], headers: [String: String],
-         contentType: String, preload: Bool) {
+         contentType: String, preload: Bool, hls: Bool) {
       self.token = token
       self.urls = urls
       self.headers = headers
       self.contentType = contentType
       self.preload = preload
+      self.hls = hls
       self.isAudio = contentType.hasPrefix("audio")
       self.phase = contentType.hasPrefix("audio") ? .downloading : .probing
       self.best = urls.first ?? ""
@@ -176,7 +180,8 @@ final class O11A1MediaProxy {
     for urls: [String],
     headers: [String: String],
     contentType: String,
-    preload: Bool
+    preload: Bool,
+    hls: Bool = false
   ) -> URL? {
     let clean = unique(urls.filter { $0.hasPrefix("http://") || $0.hasPrefix("https://") })
     guard !clean.isEmpty else { return nil }
@@ -190,7 +195,7 @@ final class O11A1MediaProxy {
     let token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
     let asset = Asset(
       token: token, urls: clean, headers: headers,
-      contentType: contentType, preload: preload)
+      contentType: contentType, preload: preload, hls: hls)
     stateQueue.sync { assets[token] = asset }
     probe(asset)
     if !preload {
@@ -200,7 +205,7 @@ final class O11A1MediaProxy {
     components.scheme = "http"
     components.host = "127.0.0.1"
     components.port = Int(bound)
-    let ext = contentType.hasPrefix("audio") ? "m4a" : "mp4"
+    let ext = hls ? "m3u8" : (contentType.hasPrefix("audio") ? "m4a" : "mp4")
     components.path = "/media/\(token).\(ext)"
     return components.url
   }
@@ -297,7 +302,12 @@ final class O11A1MediaProxy {
       if !key.isEmpty { headers[key] = value }
     }
     let name = path.split(separator: "/").last.map(String.init) ?? ""
-    let token = (name as NSString).deletingPathExtension
+    let isManifest = name.hasSuffix(".m3u8")
+    let isInit = name.hasSuffix("-init.mp4")
+    var token = (name as NSString).deletingPathExtension
+    if token.hasSuffix("-init") {
+      token = String(token.dropLast(5))
+    }
     let asset: Asset? = stateQueue.sync { assets[token] }
     guard let asset = asset else {
       send(connection, status: 404, body: Data()); return
@@ -305,8 +315,184 @@ final class O11A1MediaProxy {
     asset.lock.lock()
     asset.lastAccess = Date()
     asset.lock.unlock()
+    if isManifest {
+      serveManifest(connection, asset: asset)
+      return
+    }
+    if isInit {
+      serveInit(connection, asset: asset)
+      return
+    }
     serve(connection, asset: asset, method: method,
           range: headers["range"], isHead: method == "HEAD")
+  }
+
+  private func serveManifest(_ connection: NWConnection, asset: Asset) {
+    guard let text = buildHLSManifest(asset) else {
+      send(connection, status: 502, body: Data()); return
+    }
+    sendBody(connection, data: Data(text.utf8),
+             contentType: "application/vnd.apple.mpegurl")
+  }
+
+  private func serveInit(_ connection: NWConnection, asset: Asset) {
+    guard buildHLSManifest(asset) != nil else {
+      send(connection, status: 502, body: Data()); return
+    }
+    asset.lock.lock()
+    let length = asset.initLength
+    asset.lock.unlock()
+    guard length > 0 else {
+      send(connection, status: 502, body: Data()); return
+    }
+    asset.lock.lock()
+    let best = asset.best
+    let urls = asset.urls
+    let bad = asset.bad
+    asset.lock.unlock()
+    var candidates = [best]
+    for url in urls where url != best && !bad.contains(url) {
+      candidates.append(url)
+    }
+    for url in candidates {
+      let (status, data, _) = fetchRawSync(
+        url: url, headers: asset.headers, start: 0, end: length - 1,
+        timeout: 6, lane: 0)
+      if status == 206 || status == 200, let data = data, !data.isEmpty {
+        sendBody(connection, data: data, contentType: "video/mp4")
+        return
+      }
+    }
+    send(connection, status: 502, body: Data())
+  }
+
+  private func sendBody(
+    _ connection: NWConnection, data: Data, contentType: String
+  ) {
+    var payload = Data(
+      "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\n" +
+      "Content-Length: \(data.count)\r\nConnection: close\r\n\r\n".utf8)
+    payload.append(data)
+    connection.send(content: payload, completion: .contentProcessed { _ in
+      connection.cancel()
+    })
+  }
+
+  /// Turn the DASH fMP4's `sidx` into a VOD HLS playlist. The init segment is
+  /// served separately; each media segment is one `moof`+`mdat` byte range.
+  private func buildHLSManifest(_ asset: Asset) -> String? {
+    asset.lock.lock()
+    if let cached = asset.hlsManifest {
+      asset.lock.unlock()
+      return cached
+    }
+    asset.lock.unlock()
+
+    let total = ensureTotal(asset)
+    guard total > 0 else { return nil }
+    asset.lock.lock()
+    let best = asset.best
+    let urls = asset.urls
+    let bad = asset.bad
+    asset.lock.unlock()
+    var candidates = [best]
+    for url in urls where url != best && !bad.contains(url) {
+      candidates.append(url)
+    }
+    var head: Data?
+    for url in candidates {
+      let (status, data, _) = fetchRawSync(
+        url: url, headers: asset.headers, start: 0,
+        end: min(total - 1, 64 * 1024 - 1), timeout: 6, lane: 0)
+      if status == 206 || status == 200, let data = data, !data.isEmpty {
+        head = data
+        break
+      }
+    }
+    guard let data = head,
+          let parsed = parseSIDX(data, total: total) else { return nil }
+    let port = stateQueue.sync { self.port }
+    guard port != 0 else { return nil }
+    var text = "#EXTM3U\n"
+    text += "#EXT-X-VERSION:7\n"
+    let maxDuration = parsed.segments.map { $0.duration }.max() ?? 1
+    text += "#EXT-X-TARGETDURATION:\(max(1, Int(ceil(maxDuration))))\n"
+    text += "#EXT-X-MEDIA-SEQUENCE:0\n"
+    text += "#EXT-X-PLAYLIST-TYPE:VOD\n"
+    text += "#EXT-X-MAP:URI=\"http://127.0.0.1:\(port)/media/" +
+      "\(asset.token)-init.mp4\"\n"
+    for segment in parsed.segments {
+      text += "#EXTINF:\(String(format: "%.3f", segment.duration)),\n"
+      text += "#EXT-X-BYTERANGE:\(segment.size)@\(segment.offset)\n"
+      text += "http://127.0.0.1:\(port)/media/\(asset.token).mp4\n"
+    }
+    text += "#EXT-X-ENDLIST\n"
+
+    asset.lock.lock()
+    asset.hlsManifest = text
+    asset.initLength = parsed.initLength
+    asset.lock.unlock()
+    O11A1Trace.mark(
+      "media", "hls manifest segments=\(parsed.segments.count) " +
+      "init=\(parsed.initLength)")
+    return text
+  }
+
+  private func parseSIDX(
+    _ data: Data, total: Int64
+  ) -> (initLength: Int64, segments: [(offset: Int64, size: Int64, duration: Double)])? {
+    var position = 0
+    var sidxStart: Int64 = -1
+    var sidxSize = 0
+    while position + 8 <= data.count {
+      let size = Int(data.be32(position))
+      let type = String(data: data[(position + 4)..<(position + 8)],
+                        encoding: .ascii) ?? ""
+      if type == "sidx" {
+        sidxStart = Int64(position)
+        sidxSize = size
+        break
+      }
+      guard size >= 8 else { break }
+      position += size
+    }
+    guard sidxStart >= 0, sidxSize >= 12,
+          sidxStart + Int64(sidxSize) <= Int64(data.count) else { return nil }
+    let box = data.subdata(in: Int(sidxStart)..<(Int(sidxStart) + sidxSize))
+    guard box.count >= 32 else { return nil }
+    let version = box[8]
+    let timescale = box.be32(16)
+    guard timescale > 0 else { return nil }
+    var cursor: Int
+    var firstOffset: Int64
+    if version == 0 {
+      firstOffset = Int64(box.be32(24))
+      cursor = 28
+    } else {
+      firstOffset = Int64(box.be64(28))
+      cursor = 36
+    }
+    guard cursor + 4 <= box.count else { return nil }
+    let count = Int(box.be16(cursor + 2))
+    cursor += 4
+    guard count > 0 else { return nil }
+    var offset = sidxStart + Int64(sidxSize) + firstOffset
+    var segments: [(Int64, Int64, Double)] = []
+    for _ in 0..<count {
+      guard cursor + 12 <= box.count else { return nil }
+      let reference = box.be32(cursor)
+      let size = Int64(reference & 0x7FFF_FFFF)
+      let duration = box.be32(cursor + 4)
+      cursor += 12
+      guard size > 0 else { continue }
+      let seconds = Double(duration) / Double(timescale)
+      segments.append((offset, size, seconds))
+      offset += size
+    }
+    guard !segments.isEmpty else { return nil }
+    O11A1Trace.mark(
+      "media", "sidx parsed init=\(sidxStart) segments=\(segments.count)")
+    return (sidxStart, segments)
   }
 
   private func serve(
@@ -961,5 +1147,24 @@ final class O11A1MediaProxy {
       if seen.insert(value).inserted { output.append(value) }
     }
     return output
+  }
+}
+
+private extension Data {
+  func be16(_ offset: Int) -> UInt16 {
+    guard offset >= 0, offset + 2 <= count else { return 0 }
+    return UInt16(self[offset]) << 8 | UInt16(self[offset + 1])
+  }
+
+  func be32(_ offset: Int) -> UInt32 {
+    guard offset >= 0, offset + 4 <= count else { return 0 }
+    return UInt32(self[offset]) << 24 |
+      UInt32(self[offset + 1]) << 16 |
+      UInt32(self[offset + 2]) << 8 |
+      UInt32(self[offset + 3])
+  }
+
+  func be64(_ offset: Int) -> UInt64 {
+    UInt64(be32(offset)) << 32 | UInt64(be32(offset + 4))
   }
 }
