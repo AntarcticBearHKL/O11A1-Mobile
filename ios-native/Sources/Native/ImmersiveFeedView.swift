@@ -35,8 +35,11 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var preloadedVideos: [String: PreloadedVideo] = [:]
   private var preloadQueue: [(item: VideoItem, source: PlaySource, key: String)] = []
   private var preloadInFlight = false
+  private var preloadInFlightKey: String?
   private var preloadToken = 0
   private var didPrefetchCurrent = false
+  private var activeReady = false
+  private var prefetchWork: DispatchWorkItem?
   private let mediaPreloadAhead = 5
   private var handoffTaken = false
   private var lastProgressSave: CFTimeInterval = 0
@@ -232,9 +235,13 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   /// rendering while its container morphs from full screen into the top half.
   func takeHandoff() -> PreviewHandoff? {
     stopLoadFeedbackTimer()
+    prefetchWork?.cancel()
+    prefetchWork = nil
     preloadQueue.removeAll()
     preloadToken += 1
     preloadInFlight = false
+    preloadInFlightKey = nil
+    activeReady = false
     guard active, !handoffTaken, pages.indices.contains(currentIndex),
           let source = lastSource, playerView.superview != nil else {
       return nil
@@ -400,6 +407,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private func configureEngine() {
     engine.onReady = { [weak self] in
       guard let self = self, self.active, !self.handoffTaken else { return }
+      self.activeReady = true
       self.playerView.alpha = 1
       self.backdropHost.alpha = 1
       // Keep the detailed HUD through the first frame. AVPlayer can report
@@ -422,10 +430,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         // Leave the Bili API and CDN alone for a moment after the first
         // frame. If the viewer taps through immediately, the player must not
         // queue behind five speculative playQuality/preload requests.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-          guard let self = self, self.active, !self.handoffTaken else { return }
-          self.prefetch(after: self.currentIndex, count: self.mediaPreloadAhead)
-        }
+        self.schedulePrefetch(after: 2.0)
       }
     }
     engine.onError = { [weak self] _ in
@@ -557,6 +562,10 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     currentIndex = index
     token += 1
     let requestToken = token
+    activeReady = false
+    // The viewer moved on. Stop whatever speculative load is in flight so it
+    // cannot compete with the video that is now on screen.
+    suspendPreloads()
     engine.pause()
     playerView.removeFromSuperview()
     detachBackdrop()
@@ -713,8 +722,44 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.play()
     danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
     old.stop()
-    didPrefetchCurrent = true
-    prefetch(after: currentIndex, count: mediaPreloadAhead)
+    // A preloaded video can be ready the moment it is adopted; still let the
+    // picture settle before warming the next five, for the same bandwidth
+    // reason as the normal path.
+    activeReady = engine.player.currentItem?.status == .readyToPlay
+    didPrefetchCurrent = activeReady
+    if activeReady {
+      schedulePrefetch(after: 2.0)
+    }
+  }
+
+  /// Only warm the queue after the current picture is actually running and
+  /// the viewer has stopped swiping. Starting speculative loads during a swipe
+  /// delayed the video that had just become active to 5s+.
+  private func schedulePrefetch(after delay: TimeInterval) {
+    prefetchWork?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, self.active, !self.suspended,
+            !self.handoffTaken, self.activeReady,
+            !self.isScrolling else { return }
+      self.prefetch(after: self.currentIndex, count: self.mediaPreloadAhead)
+      self.startNextPreload()
+    }
+    prefetchWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  /// Drop every speculative load and hold the queue. Called when the active
+  /// page changes or the viewer starts dragging.
+  private func suspendPreloads() {
+    prefetchWork?.cancel()
+    prefetchWork = nil
+    preloadQueue.removeAll()
+    preloadToken += 1
+    preloadInFlight = false
+    if let key = preloadInFlightKey {
+      preloadedVideos.removeValue(forKey: key)?.engine.stop()
+    }
+    preloadInFlightKey = nil
   }
 
   private func prefetch(after index: Int, count: Int) {
@@ -766,6 +811,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   /// together made them fight the playing video for the same CDN connections.
   private func startNextPreload() {
     guard !preloadInFlight, !preloadQueue.isEmpty else { return }
+    // Never let a speculative stream touch the network while the active video
+    // is still starting or the viewer is between pages.
+    guard activeReady, !isScrolling else { return }
     let next = preloadQueue.removeFirst()
     guard active, !suspended, !handoffTaken,
           preloadedVideos[next.key] == nil,
@@ -778,12 +826,14 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       return
     }
     preloadInFlight = true
+    preloadInFlightKey = next.key
     preloadToken += 1
     let token = preloadToken
     let finish: () -> Void = { [weak self] in
       guard let self = self, token == self.preloadToken else { return }
       self.preloadToken += 1
       self.preloadInFlight = false
+      self.preloadInFlightKey = nil
       self.startNextPreload()
     }
     preloadVideo(
@@ -796,6 +846,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       guard let self = self, token == self.preloadToken else { return }
       if let slow = self.preloadedVideos.removeValue(forKey: key) {
         slow.engine.stop()
+      }
+      if self.preloadInFlightKey == key {
+        self.preloadInFlightKey = nil
       }
       self.preloadToken += 1
       self.preloadInFlight = false
@@ -865,9 +918,12 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   }
 
   private func releasePreloads() {
+    prefetchWork?.cancel()
+    prefetchWork = nil
     preloadQueue.removeAll()
     preloadToken += 1
     preloadInFlight = false
+    preloadInFlightKey = nil
     for value in preloadedVideos.values {
       value.engine.stop()
     }
@@ -897,6 +953,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     guard scrollView === scroll, active, !suspended, !handoffTaken else { return }
+    suspendPreloads()
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
   }
 
@@ -1150,14 +1207,11 @@ private final class ImmersivePageView: UIView {
       pauseGlyph.heightAnchor.constraint(equalToConstant: 68),
     ])
 
+    // A single tap must open the player at once. Requiring the double-tap to
+    // fail held the haptic and the player handoff for the whole double-tap
+    // interval (~0.4s), which is what made the tap feel late.
     let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
     tap.cancelsTouchesInView = false
-    let doubleTap = UITapGestureRecognizer(
-      target: self, action: #selector(doubleTapped))
-    doubleTap.numberOfTapsRequired = 2
-    doubleTap.cancelsTouchesInView = false
-    tap.require(toFail: doubleTap)
-    mediaHost.addGestureRecognizer(doubleTap)
     mediaHost.addGestureRecognizer(tap)
   }
 
@@ -1570,10 +1624,6 @@ private final class ImmersivePageView: UIView {
     DispatchQueue.main.async { [weak self] in
       self?.onOpen?()
     }
-  }
-
-  @objc private func doubleTapped() {
-    onTogglePlayback?()
   }
 
   @objc private func avatarTapped() {
