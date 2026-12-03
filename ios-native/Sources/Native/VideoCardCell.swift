@@ -206,6 +206,7 @@ final class VideoCardCell: UICollectionViewCell {
     guard let item = item else { return }
     let point = gesture.location(in: contentView)
     if avatarButton.frame.insetBy(dx: -6, dy: -6).contains(point) { return }
+    Haptics.tap()
     onOpen?(item)
   }
 }
