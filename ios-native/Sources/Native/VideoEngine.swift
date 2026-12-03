@@ -82,6 +82,8 @@ final class VideoEngine: NSObject {
   private var restoringProgrammatically = false
   private var backupURLs: [String] = []
   private var useLocalProxy = true
+  private var useResourceLoader = true
+  private var usingLoader = false
   private var isPreload = false
   private var proxyVideoToken: String?
   private var proxyAudioToken: String?
@@ -205,6 +207,7 @@ final class VideoEngine: NSObject {
     // back to direct), so it only added ten seconds to every start. Play
     // direct; the HUD takes speed from the AVPlayer access log instead.
     self.useLocalProxy = false
+    self.useResourceLoader = true
     self.videoBitrate = max(0, bitrate)
     self.videoQualityLabel = qualityLabel
     self.videoReady = false
@@ -256,6 +259,13 @@ final class VideoEngine: NSObject {
         ])
       }
       useLocalProxy = false
+    }
+    if useResourceLoader, !isManifest,
+       mediaURL.scheme == "http" || mediaURL.scheme == "https" {
+      O11A1Trace.mark(
+        "media", "\(traceName) loader asset host=\(mediaURL.host ?? "?")")
+      return O11A1MediaLoader.shared.asset(
+        for: mediaURL, headers: headers, contentType: contentType)
     }
     return AVURLAsset(url: mediaURL, options: [
       "AVURLAssetHTTPHeaderFieldsKey": headers,
@@ -447,11 +457,19 @@ final class VideoEngine: NSObject {
       proxyVideoToken = asset.url.deletingPathExtension().lastPathComponent
     }
     let item = AVPlayerItem(asset: asset)
+    usingLoader = asset.url.scheme == "o11a1media"
     item.preferredForwardBufferDuration = 2
     let watchdog = DispatchWorkItem { [weak self] in
       guard let self = self, self.player.currentItem === item,
             item.status != .readyToPlay else { return }
       O11A1Trace.mark("media", "\(self.traceName) load watchdog timeout")
+      if self.usingLoader {
+        self.useResourceLoader = false
+        O11A1Trace.mark(
+          "media", "\(self.traceName) loader timeout, retry direct")
+        self.install(url: url)
+        return
+      }
       if self.canFallbackFromProxy(url) {
         self.useLocalProxy = false
         O11A1Trace.mark(
@@ -600,6 +618,13 @@ final class VideoEngine: NSObject {
           self.publish(.idle)
           self.videoReady = false
           self.audioPlayer?.pause()
+          if self.usingLoader {
+            self.useResourceLoader = false
+            O11A1Trace.mark(
+              "media", "\(self.traceName) loader failed, retry direct")
+            self.install(url: url)
+            return
+          }
           if self.canFallbackFromProxy(url) {
             self.useLocalProxy = false
             O11A1Trace.mark(
