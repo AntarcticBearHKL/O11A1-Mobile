@@ -106,18 +106,9 @@ final class VideoLoadingView: UIView {
       hide()
       return
     }
-    let text: String
-    switch status.phase {
-    case .connecting:
-      text = "正在连接视频服务器…"
-    case .buffering:
-      text = "正在缓冲 · \(VideoLoadingView.speedText(status.bytesPerSecond))"
-    case .preparing:
-      text = "正在准备起播…"
-    case .playing, .idle:
-      hide()
-      return
-    }
+    // Plain spinning loader only. Speed/phase diagnostics were distracting
+    // during playback and are no longer shown.
+    let text = "加载中"
     if isHidden {
       pendingShow?.cancel()
       let item = DispatchWorkItem { [weak self] in
@@ -140,15 +131,9 @@ final class VideoLoadingView: UIView {
     errorIcon.isHidden = true
     label.numberOfLines = 1
     label.textAlignment = .left
-    label.text = info.stage.isEmpty ? info.headline : info.stage
-    var lines: [String] = []
-    if !info.headline.isEmpty { lines.append(info.headline) }
-    let detail = info.detail
-    if !detail.isEmpty { lines.append(detail) }
-    detailLabel.numberOfLines = 0
-    detailLabel.textAlignment = .left
-    detailLabel.text = lines.joined(separator: "\n")
-    detailLabel.isHidden = lines.isEmpty
+    label.text = "加载中"
+    detailLabel.text = nil
+    detailLabel.isHidden = true
     isUserInteractionEnabled = false
     isHidden = false
   }
@@ -162,7 +147,7 @@ final class VideoLoadingView: UIView {
     return String(format: "%.0f KB/s", bytesPerSecond / 1024)
   }
 
-  func show(_ text: String = "正在连接", detail: String? = nil) {
+  func show(_ text: String = "加载中", detail: String? = nil) {
     pendingShow?.cancel()
     pendingShow = nil
     errorMode = false
@@ -172,10 +157,10 @@ final class VideoLoadingView: UIView {
     label.numberOfLines = 1
     label.textAlignment = .left
     label.text = text
-    detailLabel.numberOfLines = 0
-    detailLabel.textAlignment = .left
-    detailLabel.text = detail
-    detailLabel.isHidden = (detail ?? "").isEmpty
+    // Diagnostics such as speed, CDN host and bitrate are intentionally not
+    // shown anymore; the spinner plus the short stage caption is enough.
+    detailLabel.text = nil
+    detailLabel.isHidden = true
     isUserInteractionEnabled = false
     isHidden = false
   }

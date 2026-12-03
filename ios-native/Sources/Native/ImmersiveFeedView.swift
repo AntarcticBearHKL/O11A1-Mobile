@@ -491,10 +491,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         self.stopLoadFeedbackTimer()
       }
     }
-    engine.onLoadInfo = { [weak self] info in
-      guard let self = self, self.active, !self.handoffTaken else { return }
-      self.page(at: self.currentIndex)?.showLoadInfo(info)
-    }
+    engine.onLoadInfo = nil
     engine.onTime = { [weak self] seconds, duration in
       guard let self = self, self.active, !self.handoffTaken,
             seconds.isFinite else { return }
@@ -678,25 +675,17 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         if shown >= 0.5 {
           self.stopLoadFeedbackTimer()
           page.hideLoading()
-          return
         }
-        page.showLoadFeedback(VideoLoadFeedback(
-          active: true, stage: "正在起播…", detail: feedback.detail))
         return
       }
-      if self.engine.isPlaying,
-         !self.engine.playerLayer.isReadyForDisplay {
-        page.showLoadFeedback(VideoLoadFeedback(
-          active: true, stage: "正在显示第一帧…", detail: feedback.detail))
+      if self.engine.isPlaying {
+        // Keep the plain spinner until the layer actually draws.
         return
       }
-      if !self.engine.isPlaying, !feedback.active {
+      if !feedback.active {
         self.stopLoadFeedbackTimer()
         page.hideLoading()
-        return
       }
-      guard feedback.active else { return }
-      page.showLoadFeedback(feedback)
     }
     RunLoop.main.add(timer, forMode: .common)
     loadFeedbackTimer = timer
@@ -1026,9 +1015,6 @@ private final class ImmersivePageView: UIView {
   let mediaHost = UIView()
   private let cover = UIImageView()
   private let loading = UIActivityIndicatorView(style: .medium)
-  private let loadInfoHost = UIView()
-  private let loadTitle = UILabel()
-  private let loadDetail = UILabel()
   private let title = UILabel()
   private let playLabel = UILabel()
   private let pauseGlyph = FrostedGlyphView()
@@ -1093,34 +1079,6 @@ private final class ImmersivePageView: UIView {
     loading.startAnimating()
     addSubview(loading)
     loading.translatesAutoresizingMaskIntoConstraints = false
-
-    loadInfoHost.backgroundColor = UIColor.black.withAlphaComponent(0.55)
-    loadInfoHost.layer.cornerRadius = 12
-    loadInfoHost.layer.cornerCurve = .continuous
-    loadInfoHost.isHidden = true
-    addSubview(loadInfoHost)
-    loadInfoHost.translatesAutoresizingMaskIntoConstraints = false
-    loadTitle.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
-    loadTitle.textColor = .white
-    loadTitle.textAlignment = .center
-    loadTitle.numberOfLines = 1
-    loadDetail.font = UIFont.monospacedDigitSystemFont(
-      ofSize: 10.5, weight: .regular)
-    loadDetail.textColor = UIColor.white.withAlphaComponent(0.82)
-    loadDetail.textAlignment = .center
-    loadDetail.numberOfLines = 0
-    let loadStack = UIStackView(arrangedSubviews: [loadTitle, loadDetail])
-    loadStack.axis = .vertical
-    loadStack.spacing = 2
-    loadStack.alignment = .fill
-    loadInfoHost.addSubview(loadStack)
-    loadStack.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      loadStack.leadingAnchor.constraint(equalTo: loadInfoHost.leadingAnchor, constant: 12),
-      loadStack.trailingAnchor.constraint(equalTo: loadInfoHost.trailingAnchor, constant: -12),
-      loadStack.topAnchor.constraint(equalTo: loadInfoHost.topAnchor, constant: 8),
-      loadStack.bottomAnchor.constraint(equalTo: loadInfoHost.bottomAnchor, constant: -8),
-    ])
 
     title.font = UIFont.systemFont(ofSize: 18, weight: .bold)
     title.textColor = .white
@@ -1217,10 +1175,6 @@ private final class ImmersivePageView: UIView {
 
       loading.centerXAnchor.constraint(equalTo: centerXAnchor),
       loading.centerYAnchor.constraint(equalTo: centerYAnchor),
-
-      loadInfoHost.centerXAnchor.constraint(equalTo: centerXAnchor),
-      loadInfoHost.topAnchor.constraint(equalTo: loading.bottomAnchor, constant: 10),
-      loadInfoHost.widthAnchor.constraint(lessThanOrEqualToConstant: 310),
 
       title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
       title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
@@ -1349,31 +1303,6 @@ private final class ImmersivePageView: UIView {
   func hideLoading() {
     loading.stopAnimating()
     loading.isHidden = true
-    hideLoadInfo()
-  }
-
-  func showLoadFeedback(_ feedback: VideoLoadFeedback) {
-    loadTitle.text = feedback.stage
-    loadDetail.text = feedback.detail
-    loadDetail.isHidden = feedback.detail.isEmpty
-    loadInfoHost.isHidden = false
-    bringSubviewToFront(loadInfoHost)
-  }
-
-  func showLoadInfo(_ info: VideoLoadInfo) {
-    loadTitle.text = info.stage.isEmpty ? info.headline : info.stage
-    var lines: [String] = []
-    if !info.headline.isEmpty { lines.append(info.headline) }
-    let detail = info.detail
-    if !detail.isEmpty { lines.append(detail) }
-    loadDetail.text = lines.joined(separator: "\n")
-    loadDetail.isHidden = lines.isEmpty
-    loadInfoHost.isHidden = false
-    bringSubviewToFront(loadInfoHost)
-  }
-
-  func hideLoadInfo() {
-    loadInfoHost.isHidden = true
   }
 
   private func makeStat(icon: UIView, label: UILabel,
