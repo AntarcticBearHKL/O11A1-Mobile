@@ -264,10 +264,58 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
       maybeFinish(context)
       return
     }
-    // Fetch the first 1MB block instead of a 0-1 probe. Its Content-Range
-    // carries the real total, and the block is immediately useful to
-    // AVPlayer. This mirrors the content-information request that worked in
-    // build 340.
+    // Ask for the headers first. A HEAD response gives the real total without
+    // priming AVPlayer with the first megabyte, which otherwise makes it read
+    // the whole file sequentially instead of jumping to the index.
+    var head = makeRequest(info)
+    head.httpMethod = "HEAD"
+    context.range = "HEAD (info)"
+    schedulePart(priority: info.priority) { [weak self] in
+      guard let self = self else { return }
+      let box = TaskBox()
+      box.task = self.session.dataTask(with: head) {
+        [weak self] _, response, error in
+        guard let self = self else { return }
+        if let task = box.task { self.unregister(task) }
+        self.partFinished()
+        self.stateQueue.async {
+          guard !context.cancelled, !context.finished else { return }
+          if let http = response as? HTTPURLResponse,
+             http.statusCode < 400, http.expectedContentLength > 0 {
+            let total = http.expectedContentLength
+            O11A1Trace.mark(
+              "loader",
+              "info head status=\(http.statusCode) total=\(total) " +
+              "ranges=\(http.value(forHTTPHeaderField: "Accept-Ranges") ?? "-")")
+            info.total = total
+            infoRequest.contentType = info.uti
+            infoRequest.contentLength = total
+            infoRequest.isByteRangeAccessSupported = true
+            context.infoDone = true
+            self.maybeFinish(context)
+            return
+          }
+          O11A1Trace.mark(
+            "loader",
+            "info head failed status=\((response as? HTTPURLResponse)?.statusCode ?? 0) " +
+            "err=\(error?.localizedDescription ?? "-"); fallback block 0")
+          self.loadContentInfoFromBlock(context, infoRequest)
+        }
+      }
+      if let task = box.task {
+        self.register(
+          task: task, headers: info.headers,
+          range: head.value(forHTTPHeaderField: "Range"))
+        task.resume()
+      }
+    }
+  }
+
+  private func loadContentInfoFromBlock(
+    _ context: RequestContext,
+    _ infoRequest: AVAssetResourceLoadingContentInformationRequest
+  ) {
+    let info = context.asset
     context.range = "block 0 (info)"
     fetchBlock(info, index: 0) { [weak self] result in
       guard let self = self else { return }
