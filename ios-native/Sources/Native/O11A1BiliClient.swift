@@ -619,6 +619,11 @@ final class O11A1BiliClient {
           let primary = videoURLs.first else { return nil }
     let quality = o11a1Int(selected["id"])
     guard quality > 0 else { return nil }
+    O11A1Trace.mark(
+      "bili",
+      "dash pick qn=\(quality) codecid=\(o11a1Int(selected["codecid"])) " +
+      "bandwidth=\(o11a1Int(selected["bandwidth"])) " +
+      "height=\(o11a1Int(selected["height"]))")
     var output: [String: Any] = [
       "ok": true,
       "cid": cid,

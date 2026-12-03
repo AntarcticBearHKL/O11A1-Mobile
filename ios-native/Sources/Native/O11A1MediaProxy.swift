@@ -322,16 +322,29 @@ final class O11A1MediaProxy {
                   bodyLength: Int(clampedEnd - start + 1), headOnly: true)
       return
     }
-    guard let body = getData(asset, start: start, end: clampedEnd) else {
-      send(connection, status: 502, body: Data()); return
-    }
+    O11A1Trace.mark(
+      "media", "proxy GET range=\(range ?? "none") total=\(total) " +
+      "start=\(start) end=\(clampedEnd)")
+    // AVPlayer needs the init segment while the rest of the request is still
+    // in flight. Buffering the whole range first meant a healthy 12 Mbps
+    // download delivered zero bytes to the player until the range finished,
+    // which tripped the 10s load watchdog. Send the headers, then stream each
+    // chunk as it arrives.
     sendHeaders(connection, asset: asset, start: start, end: clampedEnd,
                 total: total, ranged: parsed != nil,
-                bodyLength: body.count, headOnly: false)
-    connection.send(content: body, completion: .contentProcessed { _ in
-      connection.cancel()
-    })
-    schedulePrefetch(asset, from: clampedEnd + 1)
+                bodyLength: Int(clampedEnd - start + 1), headOnly: false)
+    let began = CACurrentMediaTime()
+    let ok = streamData(connection, asset: asset, start: start, end: clampedEnd)
+    let ms = Int((CACurrentMediaTime() - began) * 1000)
+    if ok {
+      O11A1Trace.mark(
+        "media", "proxy stream done range=\(start)-\(clampedEnd) \(ms)ms")
+      schedulePrefetch(asset, from: clampedEnd + 1)
+    } else {
+      O11A1Trace.mark(
+        "media", "proxy stream stopped range=\(start)-\(clampedEnd) \(ms)ms")
+    }
+    connection.cancel()
   }
 
   private func sendHeaders(
@@ -387,14 +400,18 @@ final class O11A1MediaProxy {
 
   // MARK: - Data / cache
 
-  private func getData(_ asset: Asset, start: Int64, end: Int64) -> Data? {
-    var result = Data()
+  /// Feed the requested range to the player byte range by byte range instead
+  /// of collecting it first. The first chunk is on the wire immediately, and
+  /// the rest follows at the speed the client is willing to read.
+  private func streamData(
+    _ connection: NWConnection, asset: Asset, start: Int64, end: Int64
+  ) -> Bool {
     var position = start
     asset.lock.lock()
     asset.lastRequestedChunk = start / chunkSize
     asset.lock.unlock()
     while position <= end {
-      if assetIsCancelled(asset) { return nil }
+      if assetIsCancelled(asset) { return false }
       let index = position / chunkSize
       asset.lock.lock()
       let cached = asset.chunks[index]
@@ -405,20 +422,39 @@ final class O11A1MediaProxy {
       } else if let fetched = fetchChunk(asset, index: index) {
         data = fetched
       } else {
-        return nil
+        return false
       }
       let chunkStart = index * chunkSize
       let from = Int(position - chunkStart)
-      guard from >= 0, from < data.count else { return nil }
+      guard from >= 0, from < data.count else { return false }
       let availableEnd = chunkStart + Int64(data.count) - 1
       let toByte = min(end, availableEnd)
       let to = Int(toByte - chunkStart) + 1
-      guard to > from, to <= data.count else { return nil }
-      result.append(data.subdata(in: from..<to))
+      guard to > from, to <= data.count else { return false }
+      asset.lock.lock()
+      asset.lastRequestedChunk = index
+      asset.lock.unlock()
+      let slice = data.subdata(in: from..<to)
+      guard sendAndWait(connection, slice) else { return false }
       position = chunkStart + Int64(to)
-      if data.count < Int(chunkSize) && toByte < end { return result }
+      if data.count < Int(chunkSize) && toByte < end { return true }
     }
-    return result
+    return true
+  }
+
+  /// Wait for the local socket to accept the bytes. This gives the player
+  /// backpressure, so the proxy never races far ahead of what it is reading.
+  private func sendAndWait(_ connection: NWConnection, _ data: Data) -> Bool {
+    let semaphore = DispatchSemaphore(value: 0)
+    var failed = false
+    connection.send(content: data, completion: .contentProcessed { error in
+      failed = error != nil
+      semaphore.signal()
+    })
+    guard semaphore.wait(timeout: .now() + 20) == .success else {
+      return false
+    }
+    return !failed
   }
 
   private func fetchChunk(_ asset: Asset, index: Int64, lane: Int = 0) -> Data? {
@@ -692,7 +728,6 @@ final class O11A1MediaProxy {
       request.setValue(value, forHTTPHeaderField: key)
     }
     request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
-    request.setValue("close", forHTTPHeaderField: "Connection")
     let session = sessions[min(max(0, lane), sessions.count - 1)]
     let task = session.dataTask(with: request) { data, response, error in
       let http = response as? HTTPURLResponse

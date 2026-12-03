@@ -44,6 +44,7 @@ final class VideoLoadingView: UIView {
     row.axis = .horizontal
     row.alignment = .center
     row.spacing = 7
+    row.translatesAutoresizingMaskIntoConstraints = false
 
     let stack = UIStackView(arrangedSubviews: [row, detailLabel])
     stack.axis = .vertical
