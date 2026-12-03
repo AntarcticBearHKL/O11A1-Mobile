@@ -496,7 +496,7 @@ final class VideoEngine: NSObject {
       self.startPlaybackNow()
     }
     audioGateTimeout = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
   }
 
   private func startPlaybackNow() {

@@ -767,7 +767,7 @@ final class O11A1MediaProxy {
     // The first chunk decides when the first frame appears. Fetch the same
     // small window from several mirrors at once and keep the fastest answer,
     // instead of waiting for a slow mirror to time out first.
-    if index == 0, !asset.isAudio, candidates.count > 1 {
+    if index == 0, candidates.count > 1 {
       if let (winner, status, data, totalFrom) = fetchFirstChunkRace(
         asset, urls: candidates, end: end) {
         asset.lock.lock()
@@ -857,6 +857,15 @@ final class O11A1MediaProxy {
     let bad = asset.bad
     asset.lock.unlock()
     if known > 0 { return known }
+    if asset.isAudio {
+      // Let the concurrent mirror race finish first instead of paying a slow
+      // serial Range round trip on the first host.
+      _ = asset.probeGroup.wait(timeout: .now() + 2.0)
+      asset.lock.lock()
+      let raced = asset.total
+      asset.lock.unlock()
+      if raced > 0 { return raced }
+    }
     var candidates = [best]
     for url in urls where url != best && !bad.contains(url) { candidates.append(url) }
     for url in candidates {
@@ -899,10 +908,9 @@ final class O11A1MediaProxy {
   // MARK: - CDN probe / prefetch
 
   private func probe(_ asset: Asset) {
-    if asset.isAudio {
-      asset.probeGroup.leave()
-      return
-    }
+    // Audio used to skip the mirror race entirely. Its first request then had
+    // to wait on whichever CDN host happened to be listed first, which is why
+    // the separate sound track lagged behind an already-playing picture.
     let urls = Array(asset.urls.prefix(3))
     guard !urls.isEmpty else {
       asset.probeGroup.leave()
