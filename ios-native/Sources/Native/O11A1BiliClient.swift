@@ -693,6 +693,13 @@ final class O11A1BiliClient {
       return nil
     }
     let same = usable.filter { o11a1Int($0["id"]) == best }
+    // AVC 4K tracks are three times the bitrate of the HEVC track and make
+    // AVFoundation read 100MB+ before it can start. iPhone decodes HEVC in
+    // hardware, so use it for 1080P+ and above.
+    if best >= 112,
+       let hevc = same.first(where: { o11a1Int($0["codecid"]) == 12 }) {
+      return hevc
+    }
     return same.first { o11a1Int($0["codecid"]) == 7 }
       ?? same.first { o11a1Int($0["codecid"]) == 12 }
       ?? same.first

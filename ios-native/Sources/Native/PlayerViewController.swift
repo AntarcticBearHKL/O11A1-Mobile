@@ -138,6 +138,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var upgradeAdopted = false
   private var pendingUpgradeLabel = ""
   private var pendingUpgradeSource: PlaySource?
+  private var pendingFastUpgradeQn = 0
   private var handoffLowReady = true
   private var pendingHandoffStart: Double?
   private var upgradeGeneration = 0
@@ -270,7 +271,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
     upgrade.onError = { [weak self] message in
       guard let self = self, self.engine === self.upgradeEngine else { return }
-      self.loadingView.showError(message)
+      O11A1Trace.mark("player", "upgrade failed \(message)")
     }
     upgrade.onPipClose = { [weak self] in self?.closeFromPip() }
     upgrade.onPipRestore = { [weak self] in
@@ -711,6 +712,15 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         self.pendingUpgradeSource = nil
         self.prepareQualityUpgrade(source)
       }
+      if self.pendingFastUpgradeQn > 0 {
+        let qn = self.pendingFastUpgradeQn
+        self.pendingFastUpgradeQn = 0
+        if qn > self.currentQuality {
+          O11A1Trace.mark(
+            "player", "fast start ready, upgrade qn=\(qn)")
+          self.loadQuality(qn, upgrade: true)
+        }
+      }
     }
     engine.onError = { [weak self] message in
       guard let self = self else { return }
@@ -874,7 +884,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         availableQualities = handoff.availableQn
       }
     } else {
-      loadQuality(ThemeManager.shared.quality)
+      loadInitialQuality(ThemeManager.shared.quality)
     }
     if item.roomId == 0 {
       loadDanmaku(cid: item.cid)
@@ -2557,12 +2567,73 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
   }
 
+  /// Start with the progressive MP4 so the first frame appears in a few
+  /// seconds, then upgrade to the selected DASH track in the background.
+  /// A full DASH track can spend 10s+ reading its index before ready, which
+  /// leaves the viewer on "connecting CDN" with no picture.
+  private func loadInitialQuality(_ qn: Int) {
+    guard item.roomId == 0, item.epId == 0, !item.bvid.isEmpty else {
+      loadQuality(qn)
+      return
+    }
+    currentQuality = qn
+    loadToken += 1
+    let token = loadToken
+    applyLoadStatus(VideoLoadStatus(phase: .connecting, bytesPerSecond: 0))
+    loadingView.show()
+    BiliAPI.shared.playProgressiveQuality(item, qn: min(80, qn)) {
+      [weak self] result in
+      guard let self = self, token == self.loadToken else { return }
+      switch result {
+      case .success(let source):
+        self.pendingFastUpgradeQn = qn
+        self.qualityLabel.text = source.qualityLabel.isEmpty
+          ? "\(min(80, qn))P" : source.qualityLabel
+        if source.quality > 0 {
+          self.currentQuality = source.quality
+          PlaybackSettings.effectiveQuality = source.quality
+        }
+        if !source.availableQn.isEmpty {
+          self.availableQualities = source.availableQn
+          self.refreshQualityToolbar()
+        }
+        let startAt = self.resumePosition()
+        O11A1Trace.mark(
+          "player",
+          "fast progressive start qn=\(qn) host=\(URL(string: source.url)?.host ?? "?") " +
+          "startAt=\(String(format: "%.1f", startAt))")
+        self.engine.load(
+          url: source.url,
+          backup: source.backup,
+          backups: source.backups,
+          audio: source.audio,
+          audioBackup: source.audioBackup,
+          audioBackups: source.audioBackups,
+          headers: BiliAPI.shared.mediaHeaders,
+          autoplay: !self.userPaused,
+          muted: false,
+          loop: self.loopMode == .single,
+          startAt: startAt,
+          bitrate: source.bitrate,
+          qualityLabel: source.qualityLabel
+        )
+        if self.userPaused { self.engine.pause() }
+        self.adoptPlaybackCid(source.cid)
+      case .failure(let error):
+        O11A1Trace.mark(
+          "player",
+          "fast progressive failed \(error.localizedDescription); use DASH")
+        self.loadQuality(qn)
+      }
+    }
+  }
+
   @objc private func retryPlayback() {
     guard !closing else { return }
     loadingView.hide()
     resolutionRetryUsed = false
     mediaRefreshCount = 0
-    loadQuality(item.roomId > 0 ? currentQuality : ThemeManager.shared.quality)
+    loadInitialQuality(item.roomId > 0 ? currentQuality : ThemeManager.shared.quality)
   }
 
   /// Called when every media URL handed to AVPlayer failed. Bust the cached
@@ -3229,7 +3300,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     initialSeekPending = false
     loadDanmaku(cid: page.cid)
     contentController?.setCurrentPage(page)
-    loadQuality(ThemeManager.shared.quality)
+    loadInitialQuality(ThemeManager.shared.quality)
   }
 
   private func openRelatedPanel() {
@@ -3306,7 +3377,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       select: .comments
     )
     view.setNeedsLayout()
-    loadQuality(currentQuality)
+    loadInitialQuality(currentQuality)
   }
 
   private func openCommentsPanel() {
