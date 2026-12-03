@@ -204,11 +204,12 @@ final class VideoEngine: NSObject {
     self.wantsMuted = muted
     self.startAt = max(0, startAt)
     self.isPreload = isPreload
-    // The local range proxy never reached readyToPlay on large DASH tracks
-    // (AVPlayer kept re-requesting ranges and the 10s watchdog always fell
-    // back to direct), so it only added ten seconds to every start. Play
-    // direct; the HUD takes speed from the AVPlayer access log instead.
-    self.useLocalProxy = false
+    // AVPlayer's native HTTP loader probes the tail/index correctly; the
+    // custom resource loader makes long files read sequentially from zero.
+    // Put the shared multi-thread chunk cache behind a localhost HTTP Range
+    // server so the player can jump to the index and still use every
+    // connection for the bytes it actually needs.
+    self.useLocalProxy = true
     self.useResourceLoader = true
     self.videoBitrate = max(0, bitrate)
     self.videoQualityLabel = qualityLabel
