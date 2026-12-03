@@ -29,10 +29,15 @@ enum PlaybackLoopMode: String, CaseIterable {
 }
 
 enum PlaybackSettings {
+  /// The phone screen is 2K-class; 4K tracks only waste bandwidth and make
+  /// AVFoundation read much more data before the first frame. 116 (1080P60)
+  /// is the highest track below 4K. The DASH picker also refuses any track
+  /// taller than 1440 pixels.
+  static let maxQuality = 116
   /// Ordered from the best picture down. A setting is a ceiling: playback
   /// always starts at the highest entry at or below it and only steps down
   /// when the server cannot return that track.
-  static let qualityLadder = [120, 116, 112, 80, 74, 64, 32, 16]
+  static let qualityLadder = [116, 112, 80, 74, 64, 32, 16]
 
   /// The quality the last real playback actually used. Feed and Douyin
   /// previews follow this instead of requesting a different resolution than
@@ -40,11 +45,16 @@ enum PlaybackSettings {
   static var effectiveQuality = 0
 
   static var previewQuality: Int {
-    return effectiveQuality > 0 ? effectiveQuality : ThemeManager.shared.quality
+    return clampQuality(effectiveQuality > 0
+      ? effectiveQuality : ThemeManager.shared.quality)
+  }
+
+  static func clampQuality(_ qn: Int) -> Int {
+    return min(max(qn, 16), maxQuality)
   }
 
   static func qualityCandidates(upTo ceiling: Int) -> [Int] {
-    let cap = ceiling <= 0 ? 80 : ceiling
+    let cap = min(maxQuality, ceiling <= 0 ? 80 : ceiling)
     return qualityLadder.filter { $0 <= cap }
   }
 
@@ -53,7 +63,7 @@ enum PlaybackSettings {
   }
 
   static let qualityOptions = [
-    "最高", "4K", "1080P60", "1080P+", "1080P", "720P60", "720P", "480P", "360P",
+    "最高", "1080P60", "1080P+", "1080P", "720P60", "720P", "480P", "360P",
   ]
 
   static func qualityName(_ qn: Int) -> String {
@@ -72,7 +82,7 @@ enum PlaybackSettings {
 
   static func qualityValue(_ name: String) -> Int {
     switch name {
-    case "4K": return 120
+    case "4K": return maxQuality
     case "1080P60": return 116
     case "1080P+": return 112
     case "1080P": return 80
@@ -86,7 +96,7 @@ enum PlaybackSettings {
 
   static func defaultQualityName() -> String {
     if let saved = UserDefaults.standard.string(forKey: "o11a1.defaultQuality"),
-       !saved.isEmpty {
+       !saved.isEmpty, saved != "4K" {
       return saved
     }
     return qualityName(ThemeManager.shared.quality)

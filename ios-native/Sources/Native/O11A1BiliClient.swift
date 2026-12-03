@@ -530,7 +530,7 @@ final class O11A1BiliClient {
     let params: [String: String] = [
       "bvid": bvid,
       "cid": "\(cid)",
-      "qn": "120",
+      "qn": "\(PlaybackSettings.maxQuality)",
       "fnval": "4048",
       "fnver": "0",
       "fourk": "1",
@@ -589,7 +589,7 @@ final class O11A1BiliClient {
     guard epId > 0 else { return nil }
     let params: [String: String] = [
       "ep_id": "\(epId)",
-      "qn": "120",
+      "qn": "\(PlaybackSettings.maxQuality)",
       "fnval": "4048",
       "fnver": "0",
       "fourk": "1",
@@ -683,11 +683,13 @@ final class O11A1BiliClient {
     _ videos: [[String: Any]],
     ceiling: Int
   ) -> [String: Any]? {
-    let limit = max(16, ceiling)
+    let limit = max(16, min(ceiling, PlaybackSettings.maxQuality))
     let usable = videos.filter { track in
       let qn = o11a1Int(track["id"])
       let codecid = o11a1Int(track["codecid"])
-      return qn > 0 && qn <= limit && (codecid == 7 || codecid == 12)
+      let height = o11a1Int(track["height"])
+      return qn > 0 && qn <= limit && (height == 0 || height <= 1440)
+        && (codecid == 7 || codecid == 12)
     }
     guard let best = usable.map({ o11a1Int($0["id"]) }).max() else {
       return nil

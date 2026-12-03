@@ -38,10 +38,11 @@ final class ThemeManager {
   var quality: Int {
     get {
       let value = UserDefaults.standard.integer(forKey: qualityKey)
-      return value > 0 ? value : 80
+      return PlaybackSettings.clampQuality(value > 0 ? value : 80)
     }
     set {
-      UserDefaults.standard.set(newValue, forKey: qualityKey)
+      UserDefaults.standard.set(
+        PlaybackSettings.clampQuality(newValue), forKey: qualityKey)
     }
   }
 

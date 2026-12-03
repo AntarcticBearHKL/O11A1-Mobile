@@ -2442,6 +2442,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   private func loadQuality(_ qn: Int, upgrade: Bool = false) {
+    let qn = PlaybackSettings.clampQuality(qn)
     currentQuality = qn
     loadToken += 1
     let token = loadToken
@@ -2578,6 +2579,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   /// A full DASH track can spend 10s+ reading its index before ready, which
   /// leaves the viewer on "connecting CDN" with no picture.
   private func loadInitialQuality(_ qn: Int) {
+    let qn = PlaybackSettings.clampQuality(qn)
     guard item.roomId == 0, item.epId == 0, !item.bvid.isEmpty else {
       loadQuality(qn)
       return

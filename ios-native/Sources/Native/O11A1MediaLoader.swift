@@ -26,6 +26,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     var cache = Data()
     var bytesPerSecond: Double = 0
     var lastBytesAt: CFTimeInterval = 0
+    var receivedBytes: Double = 0
 
     init(url: URL, headers: [String: String], contentType: String) {
       self.url = url
@@ -50,6 +51,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
         }
       }
       lastBytesAt = now
+      receivedBytes += Double(bytes)
       lock.unlock()
     }
   }
@@ -67,6 +69,13 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     var windowRequestedOffset: Int64 = 0
     var windowRequestedLength: Int64 = 0
     var buffer = Data()
+    var parts: [URLSessionDataTask] = []
+    var partIDs: [Int] = []
+    var partData: [Int: Data] = [:]
+    var partResponses: [Int: HTTPURLResponse] = [:]
+    var partsExpected = 0
+    var partsDone = 0
+    var isParallel = false
 
     init(request: AVAssetResourceLoadingRequest, asset: AssetInfo) {
       self.request = request
@@ -94,6 +103,18 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     config.requestCachePolicy = .reloadIgnoringLocalCacheData
     config.httpMaximumConnectionsPerHost = 6
     return URLSession(configuration: config, delegate: self, delegateQueue: delegateQueue)
+  }()
+
+  /// Two range requests run at once for every 1MB window. This is the
+  /// multi-connection download the old local proxy promised, now inside the
+  /// resource loader so it works without a local HTTP server.
+  private lazy var parallelSession: URLSession = {
+    let config = URLSessionConfiguration.default
+    config.timeoutIntervalForRequest = 30
+    config.timeoutIntervalForResource = 3600
+    config.requestCachePolicy = .reloadIgnoringLocalCacheData
+    config.httpMaximumConnectionsPerHost = 4
+    return URLSession(configuration: config)
   }()
 
   /// The player must never queue behind feed-preview and preload media
@@ -146,6 +167,20 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     return best > 0 ? best : nil
   }
 
+  func bytes(for url: String) -> Double {
+    guard !url.isEmpty else { return 0 }
+    lock.lock()
+    let infos = assets.values.filter { $0.url.absoluteString == url }
+    lock.unlock()
+    var total: Double = 0
+    for info in infos {
+      info.lock.lock()
+      total += info.receivedBytes
+      info.lock.unlock()
+    }
+    return total
+  }
+
   func resourceLoader(
     _ resourceLoader: AVAssetResourceLoader,
     shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
@@ -189,8 +224,29 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
           range = "bytes=\(offset)-\(offset + length - 1)"
         }
       } else {
-        windowStart = -1
-        range = "bytes=\(offset)-"
+        // AVFoundation often asks for "everything from 0". Feeding it the
+        // 1MB window already cached by the content-information request lets
+        // it parse the moov at once instead of streaming the whole file.
+        if assetInfo.cacheStart >= 0, offset >= assetInfo.cacheStart,
+           offset < assetInfo.cacheStart + Int64(assetInfo.cache.count) {
+          let start = Int(offset - assetInfo.cacheStart)
+          let slice = assetInfo.cache.subdata(in: start..<assetInfo.cache.count)
+          dataRequest.respond(with: slice)
+          loadingRequest.finishLoading()
+          O11A1Trace.mark(
+            "loader",
+            "cache stream range=bytes=\(offset)-\(assetInfo.cacheStart + Int64(assetInfo.cache.count) - 1)")
+          return true
+        }
+        // Serve open-ended reads as bounded 1MB windows too. The old code
+        // streamed the whole file through one connection, which is what made
+        // AVFoundation read 10-25MB before readyToPlay.
+        windowStart = offset
+        var end = offset + windowSize - 1
+        if assetInfo.total > 0 {
+          end = min(end, assetInfo.total - 1)
+        }
+        range = "bytes=\(windowStart)-\(end)"
       }
     } else {
       windowStart = 0
@@ -201,6 +257,16 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
       range = "bytes=0-\(end)"
     }
     request.setValue(range, forHTTPHeaderField: "Range")
+    if windowStart >= 0, let bounds = fetchBounds(range) {
+      let context = RequestContext(request: loadingRequest, asset: assetInfo)
+      context.range = range
+      context.windowStart = windowStart
+      context.windowRequestedOffset = windowRequestedOffset
+      context.windowRequestedLength = windowRequestedLength
+      startParallelFetch(context, url: assetInfo.url, headers: assetInfo.headers,
+                         start: bounds.0, end: bounds.1)
+      return true
+    }
     let task = session.dataTask(with: request)
     let context = RequestContext(request: loadingRequest, asset: assetInfo)
     context.task = task
@@ -215,12 +281,138 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     return true
   }
 
+  private func fetchBounds(_ range: String) -> (Int64, Int64)? {
+    guard range.hasPrefix("bytes=") else { return nil }
+    let spec = range.dropFirst(6)
+      .split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+    guard spec.count == 2,
+          let start = Int64(spec[0]),
+          let end = Int64(spec[1]),
+          end >= start else { return nil }
+    return (start, end)
+  }
+
+  private func startParallelFetch(
+    _ context: RequestContext, url: URL, headers: [String: String],
+    start: Int64, end: Int64
+  ) {
+    let total = end - start + 1
+    let parts = total > 1 ? 2 : 1
+    let partSize = max(1, total / Int64(parts))
+    context.partsExpected = parts
+    context.partsDone = 0
+    context.isParallel = true
+    for index in 0..<parts {
+      let partStart = start + Int64(index) * partSize
+      let partEnd = index == parts - 1
+        ? end : min(end, partStart + partSize - 1)
+      var request = URLRequest(url: url)
+      for (key, value) in headers {
+        request.setValue(value, forHTTPHeaderField: key)
+      }
+      request.setValue("bytes=\(partStart)-\(partEnd)", forHTTPHeaderField: "Range")
+      let task = parallelSession.dataTask(with: request) {
+        [weak self] data, response, error in
+        guard let self = self else { return }
+        self.callbackQueue.async {
+          self.handlePart(context, index: index, data: data,
+                          response: response as? HTTPURLResponse, error: error)
+        }
+      }
+      context.parts.append(task)
+      context.partIDs.append(task.taskIdentifier)
+      contexts[task.taskIdentifier] = context
+      task.resume()
+    }
+    O11A1Trace.mark(
+      "loader",
+      "parallel req host=\(url.host ?? "?") range=\(context.range) parts=\(parts)")
+  }
+
+  private func handlePart(
+    _ context: RequestContext, index: Int, data: Data?,
+    response: HTTPURLResponse?, error: Error?
+  ) {
+    guard !context.finished else { return }
+    if let error = error {
+      finish(context, error: error)
+      return
+    }
+    guard let http = response,
+          http.statusCode == 206 ||
+            (http.statusCode == 200 && context.windowStart == 0) else {
+      finish(context, error: NSError(
+        domain: "O11A1MediaLoader",
+        code: response?.statusCode ?? 0,
+        userInfo: [NSLocalizedDescriptionKey: "parallel range failed"]))
+      return
+    }
+    if let data = data { context.partData[index] = data }
+    context.partResponses[index] = http
+    context.partsDone += 1
+    if context.partsDone >= context.partsExpected {
+      finishParallel(context)
+    }
+  }
+
+  private func finishParallel(_ context: RequestContext) {
+    var combined = Data()
+    for index in 0..<context.partsExpected {
+      guard let data = context.partData[index] else {
+        finish(context, error: NSError(
+          domain: "O11A1MediaLoader", code: -1,
+          userInfo: [NSLocalizedDescriptionKey: "parallel part missing"]))
+        return
+      }
+      combined.append(data)
+    }
+    context.buffer = combined
+    if let info = context.request.contentInformationRequest,
+       let http = context.partResponses[0] {
+      info.contentType = context.asset.uti
+      var total = http.expectedContentLength
+      if let value = http.value(forHTTPHeaderField: "Content-Range")?
+        .split(separator: "/").last, let parsed = Int64(value) {
+        total = parsed
+      }
+      if total > 0 {
+        info.contentLength = total
+        context.asset.total = total
+      }
+      info.isByteRangeAccessSupported = true
+    }
+    if context.windowStart >= 0, !combined.isEmpty {
+      context.asset.cacheStart = context.windowStart
+      context.asset.cache = combined
+    }
+    if let dataRequest = context.request.dataRequest {
+      let requestedStart = Int(max(0, context.windowRequestedOffset - context.windowStart))
+      let start = min(max(0, requestedStart), combined.count)
+      let end: Int
+      if context.windowRequestedLength > 0 {
+        end = min(combined.count, start + Int(context.windowRequestedLength))
+      } else {
+        // Open-ended request: answer with this bounded window. AVFoundation
+        // issues the next window instead of the loader reading the file.
+        end = combined.count
+      }
+      if end > start {
+        dataRequest.respond(with: combined.subdata(in: start..<end))
+      }
+    }
+    finish(context)
+  }
+
   func resourceLoader(
     _ resourceLoader: AVAssetResourceLoader,
     didCancel loadingRequest: AVAssetResourceLoadingRequest
   ) {
     guard let entry = contexts.first(where: { $0.value.request === loadingRequest }) else { return }
     entry.value.task?.cancel()
+    entry.value.parts.forEach { $0.cancel() }
+    for id in entry.value.partIDs {
+      contexts.removeValue(forKey: id)
+    }
     contexts.removeValue(forKey: entry.key)
   }
 
@@ -343,6 +535,10 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     if let task = context.task {
       contexts.removeValue(forKey: task.taskIdentifier)
     }
+    for id in context.partIDs {
+      contexts.removeValue(forKey: id)
+    }
+    context.parts.forEach { $0.cancel() }
     O11A1Trace.mark(
       "loader",
       "done range=\(context.range ?? "-") " +
@@ -352,19 +548,6 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
       NSLog("[O11A1] media failed %@ %@", context.asset.url.host ?? "?", error.localizedDescription)
       context.request.finishLoading(with: error)
     } else {
-      if context.windowStart >= 0, !context.buffer.isEmpty {
-        context.asset.cacheStart = context.windowStart
-        context.asset.cache = context.buffer
-        if let dataRequest = context.request.dataRequest,
-           context.windowRequestedLength > 0 {
-          let start = Int(max(0, context.windowRequestedOffset - context.windowStart))
-          let count = min(Int(context.windowRequestedLength),
-                          context.buffer.count - start)
-          if start >= 0, count > 0 {
-            dataRequest.respond(with: context.buffer.subdata(in: start..<start + count))
-          }
-        }
-      }
       context.request.finishLoading()
     }
   }

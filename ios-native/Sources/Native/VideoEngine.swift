@@ -25,6 +25,7 @@ struct VideoLoadInfo {
   var bitrate: Double
   var host: String?
   var quality: String
+  var buffered: Double = 0
 
   var headline: String {
     return quality.isEmpty ? title : "\(title) · \(quality)"
@@ -38,6 +39,9 @@ struct VideoLoadInfo {
     if bitrate > 0 {
       parts.append(String(format: "码率 %.1f Mbps", bitrate / 1_000_000))
       parts.append(String(format: "建议 ≥ %.1f Mbps", bitrate * 2 / 1_000_000))
+    }
+    if buffered > 0.3 {
+      parts.append(String(format: "缓冲 %.1fs", buffered))
     }
     var lines: [String] = []
     let first = parts.joined(separator: " · ")
@@ -776,12 +780,42 @@ final class VideoEngine: NSObject {
     return loader.speed(for: url) ?? 0
   }
 
+  private func loaderBytes() -> Double {
+    let url = currentVideoURL
+    guard !url.isEmpty else { return 0 }
+    let loader = (traceName == "preview" || traceName == "upgrade")
+      ? O11A1MediaLoader.shared : O11A1MediaLoader.priority
+    return loader.bytes(for: url)
+  }
+
+  private func bufferedSeconds() -> Double {
+    guard let item = player.currentItem else { return 0 }
+    let current = player.currentTime().seconds
+    guard current.isFinite else { return 0 }
+    var forward: Double = 0
+    for value in item.loadedTimeRanges {
+      let range = value.timeRangeValue
+      let start = range.start.seconds
+      let end = start + range.duration.seconds
+      guard start.isFinite, end.isFinite, end > current else { continue }
+      forward += end - max(start, current)
+    }
+    return max(0, forward)
+  }
+
+  private func cacheSeconds() -> Double {
+    let loaded = bufferedSeconds()
+    if loaded > 0.3 || videoBitrate <= 0 { return loaded }
+    return loaderBytes() * 8 / videoBitrate
+  }
+
   private func publishInfo() {
     guard loadPhase == .connecting || loadPhase == .buffering else { return }
     let metrics = O11A1MediaProxy.shared.metrics(token: proxyVideoToken)
     let speed = metrics?.bytesPerSecond
       ?? (smoothedSpeed > 0 ? smoothedSpeed : loaderSpeed())
     let host = metrics?.host ?? URL(string: currentVideoURL)?.host
+    let buffered = cacheSeconds()
     let title: String
     if loadPhase == .connecting {
       let elapsed = O11A1Trace.now - installStartedAt
@@ -802,7 +836,8 @@ final class VideoEngine: NSObject {
       speed: speed,
       bitrate: videoBitrate,
       host: host,
-      quality: videoQualityLabel))
+      quality: videoQualityLabel,
+      buffered: buffered))
   }
 
   private func resetSpeed() {
