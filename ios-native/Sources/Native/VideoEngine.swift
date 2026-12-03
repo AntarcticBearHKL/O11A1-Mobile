@@ -200,7 +200,11 @@ final class VideoEngine: NSObject {
     self.wantsMuted = muted
     self.startAt = max(0, startAt)
     self.isPreload = isPreload
-    self.useLocalProxy = true
+    // The local range proxy never reached readyToPlay on large DASH tracks
+    // (AVPlayer kept re-requesting ranges and the 10s watchdog always fell
+    // back to direct), so it only added ten seconds to every start. Play
+    // direct; the HUD takes speed from the AVPlayer access log instead.
+    self.useLocalProxy = false
     self.videoBitrate = max(0, bitrate)
     self.videoQualityLabel = qualityLabel
     self.videoReady = false
