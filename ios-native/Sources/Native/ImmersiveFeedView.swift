@@ -479,7 +479,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.onPlaying = { [weak self] playing in
       guard let self = self, self.active, !self.handoffTaken else { return }
       if playing {
-        self.page(at: self.currentIndex)?.cancelPendingLoading()
+        self.page(at: self.currentIndex)?.hideLoading()
       }
       self.danmakuOverlay.setPlaybackActive(playing, at: self.engine.currentTime)
     }
@@ -490,9 +490,8 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         page.showLoading()
         self.startLoadFeedbackTimer()
       } else if status.phase == .playing {
-        // Do not drop the spinner on .playing alone: wait for the first frame.
-        // If playback began within a second, cancel the pending spinner.
-        page.cancelPendingLoading()
+        // The picture is running: drop the spinner immediately.
+        page.hideLoading()
         self.startLoadFeedbackTimer()
       } else {
         page.hideLoading()
@@ -1359,22 +1358,11 @@ private final class ImmersivePageView: UIView {
   }
 
   func showLoading() {
-    // Only surface the spinner when loading actually takes noticeable time.
-    // Videos that start within a second should never flash a loader.
-    if !loading.isHidden {
-      loading.startAnimating()
-      return
-    }
-    guard loadingShowWork == nil else { return }
-    let work = DispatchWorkItem { [weak self] in
-      guard let self = self else { return }
-      self.loadingShowWork = nil
-      self.loading.isHidden = false
-      self.loading.startAnimating()
-      self.bringSubviewToFront(self.loading)
-    }
-    loadingShowWork = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
+    loadingShowWork?.cancel()
+    loadingShowWork = nil
+    loading.isHidden = false
+    loading.startAnimating()
+    bringSubviewToFront(loading)
   }
 
   func hideLoading() {

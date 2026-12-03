@@ -858,13 +858,16 @@ final class O11A1MediaProxy {
     asset.lock.unlock()
     if known > 0 { return known }
     if asset.isAudio {
-      // Let the concurrent mirror race finish first instead of paying a slow
-      // serial Range round trip on the first host.
-      _ = asset.probeGroup.wait(timeout: .now() + 2.0)
-      asset.lock.lock()
-      let raced = asset.total
-      asset.lock.unlock()
-      if raced > 0 { return raced }
+      // Do not wait for every mirror in the probe group: the first successful
+      // response already set `total` and a usable `best` host above.
+      let deadline = Date().addingTimeInterval(0.8)
+      while Date() < deadline {
+        asset.lock.lock()
+        let raced = asset.total
+        asset.lock.unlock()
+        if raced > 0 { return raced }
+        Thread.sleep(forTimeInterval: 0.02)
+      }
     }
     var candidates = [best]
     for url in urls where url != best && !bad.contains(url) { candidates.append(url) }
@@ -928,6 +931,17 @@ final class O11A1MediaProxy {
           lock.lock()
           results.append((url, CACurrentMediaTime() - started, data, total))
           lock.unlock()
+          // Audio must not wait for all three mirrors before it can start
+          // reading its first bytes. The first successful response provides
+          // the total length and a working host immediately.
+          if asset.isAudio {
+            asset.lock.lock()
+            if asset.total == 0, total > 0 { asset.total = total }
+            if asset.best == asset.urls.first, url != asset.best {
+              asset.best = url
+            }
+            asset.lock.unlock()
+          }
         }
         group.leave()
       }

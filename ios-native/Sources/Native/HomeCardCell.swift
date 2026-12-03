@@ -372,20 +372,11 @@ final class HomeCardCell: UITableViewCell {
   }
 
   private func schedulePreviewSpinner() {
-    if !previewLoading.isHidden {
-      previewSpinner.startAnimating()
-      return
-    }
-    guard previewLoadingWork == nil else { return }
-    let work = DispatchWorkItem { [weak self] in
-      guard let self = self else { return }
-      self.previewLoadingWork = nil
-      self.previewLoading.isHidden = false
-      self.previewSpinner.startAnimating()
-      self.previewLoading.superview?.bringSubviewToFront(self.previewLoading)
-    }
-    previewLoadingWork = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
+    previewLoadingWork?.cancel()
+    previewLoadingWork = nil
+    previewLoading.isHidden = false
+    previewSpinner.startAnimating()
+    previewLoading.superview?.bringSubviewToFront(previewLoading)
   }
 
   func hidePreviewLoading() {

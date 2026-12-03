@@ -1672,6 +1672,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     videoContainer.backgroundColor = .clear
     if playing {
       cancelDanmakuHold()
+      loadingView.hide()
       if scrubLoadingShown {
         loadingView.hide()
         scrubLoadingShown = false
@@ -1765,7 +1766,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       }
       let feedback = self.engine.loadFeedback()
       if self.engine.isPlaying, self.engine.playerLayer.isReadyForDisplay {
-        self.loadingView.cancelPendingShow()
+        self.loadingView.hide()
         if self.firstFrameAt == nil {
           self.firstFrameAt = CACurrentMediaTime()
         }
@@ -1776,12 +1777,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           self.loadingView.hide()
           return
         }
-        self.loadingView.show("正在起播…", detail: feedback.detail)
         return
       }
       if self.engine.isPlaying,
          !self.engine.playerLayer.isReadyForDisplay {
-        self.loadingView.show("正在显示第一帧…", detail: feedback.detail)
+        self.loadingView.hide()
         return
       }
       guard feedback.active else { return }
@@ -1804,17 +1804,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     // frame. Keep the HUD through that gap instead of revealing a blank
     // player and starting the video a moment later.
     if status.phase == .playing, !closing {
-      if firstFrameAt == nil {
-        firstFrameAt = CACurrentMediaTime()
-      }
-      mediaLoadActive = true
+      mediaLoadActive = false
       playButton.isHidden = true
       playButton.alpha = 0
-      startLoadFeedbackTimer()
-      loadingView.show(
-        engine.playerLayer.isReadyForDisplay
-          ? "正在起播…" : "正在显示第一帧…",
-        detail: engine.loadFeedback().detail)
+      stopLoadFeedbackTimer()
+      loadingView.hide()
+      updatePauseButton()
       return
     }
     mediaLoadActive = status.isActive && !closing

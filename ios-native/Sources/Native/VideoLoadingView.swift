@@ -119,18 +119,9 @@ final class VideoLoadingView: UIView {
   /// second of waiting so sub-second starts never flash a loader.
   private func scheduleSpinner() {
     loadingWanted = true
-    if !isHidden {
-      presentSpinner()
-      return
-    }
-    guard pendingShow == nil else { return }
-    let item = DispatchWorkItem { [weak self] in
-      guard let self = self, self.loadingWanted else { return }
-      self.pendingShow = nil
-      self.presentSpinner()
-    }
-    pendingShow = item
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: item)
+    pendingShow?.cancel()
+    pendingShow = nil
+    presentSpinner()
   }
 
   private func presentSpinner() {
