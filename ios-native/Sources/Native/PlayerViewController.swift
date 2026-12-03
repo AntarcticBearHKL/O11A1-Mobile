@@ -1765,6 +1765,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       }
       let feedback = self.engine.loadFeedback()
       if self.engine.isPlaying, self.engine.playerLayer.isReadyForDisplay {
+        self.loadingView.cancelPendingShow()
         if self.firstFrameAt == nil {
           self.firstFrameAt = CACurrentMediaTime()
         }

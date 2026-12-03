@@ -21,6 +21,7 @@ final class HomeCardCell: UITableViewCell {
   private let previewBar = PreviewProgressBar()
   private let previewLoading = UIView()
   private let previewSpinner = UIActivityIndicatorView(style: .medium)
+  private var previewLoadingWork: DispatchWorkItem?
   private let previewLoadingLabel = UILabel()
   private let previewDetailLabel = UILabel()
   private let avatar = UIImageView()
@@ -108,9 +109,8 @@ final class HomeCardCell: UITableViewCell {
     }
     previewBar.isUserInteractionEnabled = false
 
-    previewLoading.backgroundColor = UIColor.black.withAlphaComponent(0.58)
-    previewLoading.layer.cornerRadius = 16
-    previewLoading.layer.cornerCurve = .continuous
+    previewLoading.backgroundColor = .clear
+    previewLoading.layer.cornerRadius = 0
     previewLoading.isHidden = true
     previewLoading.isUserInteractionEnabled = false
     media.addSubview(previewLoading)
@@ -119,6 +119,7 @@ final class HomeCardCell: UITableViewCell {
     previewSpinner.color = .white
     previewSpinner.hidesWhenStopped = true
     previewLoadingLabel.text = "正在加载"
+    previewLoadingLabel.isHidden = true
     previewLoadingLabel.font = UIFont.systemFont(ofSize: 11.5, weight: .medium)
     previewLoadingLabel.textColor = .white
     previewDetailLabel.font = UIFont.monospacedDigitSystemFont(
@@ -353,11 +354,7 @@ final class HomeCardCell: UITableViewCell {
   }
 
   func showPreviewLoading() {
-    previewLoadingLabel.text = "正在连接"
-    previewDetailLabel.text = nil
-    previewDetailLabel.isHidden = true
-    previewLoading.isHidden = false
-    previewSpinner.startAnimating()
+    schedulePreviewSpinner()
   }
 
   func applyPreviewLoading(_ status: VideoLoadStatus) {
@@ -365,34 +362,35 @@ final class HomeCardCell: UITableViewCell {
       hidePreviewLoading()
       return
     }
-    switch status.phase {
-    case .connecting:
-      previewLoadingLabel.text = "正在连接"
-    case .buffering:
-      previewLoadingLabel.text = "正在缓冲 · \(VideoLoadingView.speedText(status.bytesPerSecond))"
-    case .preparing:
-      previewLoadingLabel.text = "正在准备起播…"
-    case .playing, .idle:
-      hidePreviewLoading()
-      return
-    }
-    previewLoading.isHidden = false
-    previewSpinner.startAnimating()
+    // Ignore the detailed phase/speed text: every video loader is now the
+    // same plain spinner, and only after one second of waiting.
+    schedulePreviewSpinner()
   }
 
   func applyPreviewInfo(_ info: VideoLoadInfo) {
-    previewLoadingLabel.text = info.stage.isEmpty ? info.headline : info.stage
-    var lines: [String] = []
-    if !info.headline.isEmpty { lines.append(info.headline) }
-    let detail = info.detail
-    if !detail.isEmpty { lines.append(detail) }
-    previewDetailLabel.text = lines.joined(separator: "\n")
-    previewDetailLabel.isHidden = lines.isEmpty
-    previewLoading.isHidden = false
-    previewSpinner.startAnimating()
+    schedulePreviewSpinner()
+  }
+
+  private func schedulePreviewSpinner() {
+    if !previewLoading.isHidden {
+      previewSpinner.startAnimating()
+      return
+    }
+    guard previewLoadingWork == nil else { return }
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self else { return }
+      self.previewLoadingWork = nil
+      self.previewLoading.isHidden = false
+      self.previewSpinner.startAnimating()
+      self.media.bringSubviewToFront(self.previewLoading)
+    }
+    previewLoadingWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
   }
 
   func hidePreviewLoading() {
+    previewLoadingWork?.cancel()
+    previewLoadingWork = nil
     previewLoading.isHidden = true
     previewSpinner.stopAnimating()
   }

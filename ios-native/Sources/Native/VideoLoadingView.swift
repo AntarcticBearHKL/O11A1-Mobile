@@ -10,6 +10,7 @@ final class VideoLoadingView: UIView {
   private let label = UILabel()
   private let detailLabel = UILabel()
   private var pendingShow: DispatchWorkItem?
+  private var loadingWanted = false
   private var errorMode = false
 
   override init(frame: CGRect) {
@@ -71,7 +72,7 @@ final class VideoLoadingView: UIView {
       detailLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 300),
     ])
 
-    spinner.color = NativeTheme.navBlue
+    spinner.color = .white
     spinner.hidesWhenStopped = true
     label.textColor = NativeTheme.foreground
     detailLabel.textColor = NativeTheme.secondary
@@ -94,7 +95,7 @@ final class VideoLoadingView: UIView {
     blur.effect = UIBlurEffect(style: .systemUltraThinMaterial)
     blur.contentView.backgroundColor = NativeTheme.glassWhite
     layer.borderColor = NativeTheme.hairline.cgColor
-    spinner.color = NativeTheme.navBlue
+    spinner.color = .white
     errorIcon.tintColor = NativeTheme.pipRose
     label.textColor = NativeTheme.foreground
     detailLabel.textColor = NativeTheme.secondary
@@ -106,36 +107,50 @@ final class VideoLoadingView: UIView {
       hide()
       return
     }
-    // Plain spinning loader only. Speed/phase diagnostics were distracting
-    // during playback and are no longer shown.
-    let text = "加载中"
-    if isHidden {
-      pendingShow?.cancel()
-      let item = DispatchWorkItem { [weak self] in
-        guard let self = self, self.isHidden else { return }
-        self.show(text)
-      }
-      pendingShow = item
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: item)
-    } else {
-      setText(text)
-    }
+    scheduleSpinner()
   }
 
   func apply(_ info: VideoLoadInfo) {
     guard !errorMode else { return }
-    pendingShow?.cancel()
-    pendingShow = nil
+    scheduleSpinner()
+  }
+
+  /// All video loaders now use the same plain spinner, and only after a full
+  /// second of waiting so sub-second starts never flash a loader.
+  private func scheduleSpinner() {
+    loadingWanted = true
+    if !isHidden {
+      presentSpinner()
+      return
+    }
+    guard pendingShow == nil else { return }
+    let item = DispatchWorkItem { [weak self] in
+      guard let self = self, self.loadingWanted else { return }
+      self.pendingShow = nil
+      self.presentSpinner()
+    }
+    pendingShow = item
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: item)
+  }
+
+  private func presentSpinner() {
+    errorMode = false
     spinner.isHidden = false
     spinner.startAnimating()
     errorIcon.isHidden = true
-    label.numberOfLines = 1
-    label.textAlignment = .left
-    label.text = "加载中"
-    detailLabel.text = nil
+    label.isHidden = true
     detailLabel.isHidden = true
+    blur.isHidden = true
+    layer.borderWidth = 0
     isUserInteractionEnabled = false
     isHidden = false
+  }
+
+  /// Playback started before the spinner was needed; never flash it.
+  func cancelPendingShow() {
+    pendingShow?.cancel()
+    pendingShow = nil
+    loadingWanted = false
   }
 
   static func speedText(_ bytesPerSecond: Double) -> String {
@@ -148,35 +163,23 @@ final class VideoLoadingView: UIView {
   }
 
   func show(_ text: String = "加载中", detail: String? = nil) {
-    pendingShow?.cancel()
-    pendingShow = nil
-    errorMode = false
-    spinner.isHidden = false
-    spinner.startAnimating()
-    errorIcon.isHidden = true
-    label.numberOfLines = 1
-    label.textAlignment = .left
-    label.text = text
-    // Diagnostics such as speed, CDN host and bitrate are intentionally not
-    // shown anymore; the spinner plus the short stage caption is enough.
-    detailLabel.text = nil
-    detailLabel.isHidden = true
-    isUserInteractionEnabled = false
-    isHidden = false
+    scheduleSpinner()
   }
 
   func showError(_ text: String) {
-    pendingShow?.cancel()
-    pendingShow = nil
+    cancelPendingShow()
     errorMode = true
     spinner.stopAnimating()
     spinner.isHidden = true
     errorIcon.isHidden = false
+    label.isHidden = false
     label.numberOfLines = 0
     label.textAlignment = .center
     label.text = text
     detailLabel.text = nil
     detailLabel.isHidden = true
+    blur.isHidden = false
+    layer.borderWidth = 0.5
     isUserInteractionEnabled = true
     isHidden = false
     accessibilityLabel = text
@@ -197,15 +200,19 @@ final class VideoLoadingView: UIView {
   func hide() {
     pendingShow?.cancel()
     pendingShow = nil
+    loadingWanted = false
     errorMode = false
     isHidden = true
     spinner.stopAnimating()
     spinner.isHidden = false
     errorIcon.isHidden = true
+    label.isHidden = false
     label.numberOfLines = 1
     label.textAlignment = .left
     detailLabel.text = nil
     detailLabel.isHidden = true
+    blur.isHidden = false
+    layer.borderWidth = 0.5
     isUserInteractionEnabled = false
     accessibilityTraits = .staticText
   }

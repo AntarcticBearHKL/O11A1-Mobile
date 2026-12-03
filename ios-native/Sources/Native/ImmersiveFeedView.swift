@@ -453,7 +453,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         return
       }
       self.feedFirstFrameAt = nil
-      self.page(at: self.currentIndex)?.showLoading()
+      self.page(at: self.currentIndex)?.cancelPendingLoading()
       self.startLoadFeedbackTimer()
       self.engine.play()
       self.danmakuOverlay.setPlaybackActive(true, at: self.engine.currentTime)
@@ -478,6 +478,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     }
     engine.onPlaying = { [weak self] playing in
       guard let self = self, self.active, !self.handoffTaken else { return }
+      if playing {
+        self.page(at: self.currentIndex)?.cancelPendingLoading()
+      }
       self.danmakuOverlay.setPlaybackActive(playing, at: self.engine.currentTime)
     }
     engine.onLoadStatus = { [weak self] status in
@@ -487,8 +490,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         page.showLoading()
         self.startLoadFeedbackTimer()
       } else if status.phase == .playing {
-        // Do not drop the HUD on .playing alone: wait for the first frame.
-        page.showLoading()
+        // Do not drop the spinner on .playing alone: wait for the first frame.
+        // If playback began within a second, cancel the pending spinner.
+        page.cancelPendingLoading()
         self.startLoadFeedbackTimer()
       } else {
         page.hideLoading()
@@ -1074,6 +1078,7 @@ private final class ImmersivePageView: UIView {
   let mediaHost = UIView()
   private let cover = UIImageView()
   private let loading = UIActivityIndicatorView(style: .medium)
+  private var loadingShowWork: DispatchWorkItem?
   private let title = UILabel()
   private let playLabel = UILabel()
   private let pauseGlyph = FrostedGlyphView()
@@ -1133,7 +1138,8 @@ private final class ImmersivePageView: UIView {
     bottomShade.translatesAutoresizingMaskIntoConstraints = false
 
     loading.color = .white
-    loading.startAnimating()
+    loading.hidesWhenStopped = true
+    loading.isHidden = true
     addSubview(loading)
     loading.translatesAutoresizingMaskIntoConstraints = false
 
@@ -1353,13 +1359,35 @@ private final class ImmersivePageView: UIView {
   }
 
   func showLoading() {
-    loading.isHidden = false
-    loading.startAnimating()
+    // Only surface the spinner when loading actually takes noticeable time.
+    // Videos that start within a second should never flash a loader.
+    if !loading.isHidden {
+      loading.startAnimating()
+      return
+    }
+    guard loadingShowWork == nil else { return }
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self else { return }
+      self.loadingShowWork = nil
+      self.loading.isHidden = false
+      self.loading.startAnimating()
+      self.bringSubviewToFront(self.loading)
+    }
+    loadingShowWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
   }
 
   func hideLoading() {
+    loadingShowWork?.cancel()
+    loadingShowWork = nil
     loading.stopAnimating()
     loading.isHidden = true
+  }
+
+  /// Playback began before the one-second mark: never flash the spinner.
+  func cancelPendingLoading() {
+    loadingShowWork?.cancel()
+    loadingShowWork = nil
   }
 
   private func makeStat(icon: UIView, label: UILabel,
