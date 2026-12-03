@@ -40,7 +40,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var didPrefetchCurrent = false
   private var activeReady = false
   private var prefetchWork: DispatchWorkItem?
-  private let mediaPreloadAhead = 5
+  private let mediaPreloadAhead = 10
   private var handoffTaken = false
   private var lastProgressSave: CFTimeInterval = 0
   private var token = 0

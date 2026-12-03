@@ -1425,7 +1425,9 @@ final class FeedViewController: UIViewController,
     previewIndex = bestRow
     previewCell = cell
     previewSuspended = false
-    prewarmPreviewURLs(from: bestRow + 1, count: 1)
+    // YouTube mode: warm the play URLs for the next ten cards so scrolling
+    // never waits on a cold playurl round trip.
+    prewarmPreviewURLs(from: bestRow + 1, count: 10)
     if previewEngine.player.currentItem != nil, previewView.superview === cell.mediaHost {
       cell.hidePreviewLoading()
       previewView.alpha = 1
@@ -1454,7 +1456,10 @@ final class FeedViewController: UIViewController,
     previewItemKey = ""
     previewPendingKey = key
     previewEngine.stop()
-    BiliAPI.shared.playProgressiveQuality(
+    // Use the same 1080P DASH/HLS stream as the Douyin feed. The progressive
+    // fallback was low quality, huge and slow, which made the inline preview
+    // effectively unwatchable.
+    BiliAPI.shared.playQuality(
       item, qn: min(80, PlaybackSettings.previewQuality)) {
       [weak self] result in
       guard let self = self, token == self.previewToken,
@@ -1487,7 +1492,7 @@ final class FeedViewController: UIViewController,
         muted: false,
         loop: true,
         startAt: resume,
-        isPreload: true,
+        isPreload: false,
         bitrate: source.bitrate,
         qualityLabel: source.qualityLabel
       )
