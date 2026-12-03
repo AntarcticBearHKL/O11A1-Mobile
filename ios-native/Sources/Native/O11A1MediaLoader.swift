@@ -16,6 +16,9 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     let headers: [String: String]
     let uti: String
     var loggedStatus = false
+    var total: Int64 = 0
+    var cacheStart: Int64 = -1
+    var cache = Data()
 
     init(url: URL, headers: [String: String], contentType: String) {
       self.url = url
@@ -37,6 +40,10 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     var finished = false
     var startedAt = CACurrentMediaTime()
     var firstDataLogged = false
+    var windowStart: Int64 = -1
+    var windowRequestedOffset: Int64 = 0
+    var windowRequestedLength: Int64 = 0
+    var buffer = Data()
 
     init(request: AVAssetResourceLoadingRequest, asset: AssetInfo) {
       self.request = request
@@ -104,21 +111,59 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     for (key, value) in assetInfo.headers {
       request.setValue(value, forHTTPHeaderField: key)
     }
-    var range = "bytes=0-1"
+    let windowSize: Int64 = 1024 * 1024
+    var range = "bytes=0-\(windowSize - 1)"
+    var windowStart: Int64 = 0
+    var windowRequestedOffset: Int64 = 0
+    var windowRequestedLength: Int64 = 0
     if let dataRequest = loadingRequest.dataRequest {
       let offset = max(0, dataRequest.requestedOffset)
       let length = max(0, dataRequest.requestedLength)
-      if dataRequest.requestsAllDataToEndOfResource || length == 0 {
-        range = "bytes=\(offset)-"
+      windowRequestedOffset = offset
+      windowRequestedLength = length
+      if !dataRequest.requestsAllDataToEndOfResource, length > 0 {
+        if assetInfo.cacheStart >= 0, offset >= assetInfo.cacheStart,
+           offset + length <= assetInfo.cacheStart + Int64(assetInfo.cache.count) {
+          let start = Int(offset - assetInfo.cacheStart)
+          let slice = assetInfo.cache.subdata(in: start..<start + Int(length))
+          dataRequest.respond(with: slice)
+          loadingRequest.finishLoading()
+          O11A1Trace.mark(
+            "loader",
+            "cache hit range=bytes=\(offset)-\(offset + length - 1)")
+          return true
+        }
+        if length <= windowSize {
+          windowStart = offset
+          var end = offset + max(length, windowSize) - 1
+          if assetInfo.total > 0 {
+            end = min(end, assetInfo.total - 1)
+          }
+          range = "bytes=\(windowStart)-\(end)"
+        } else {
+          windowStart = -1
+          range = "bytes=\(offset)-\(offset + length - 1)"
+        }
       } else {
-        range = "bytes=\(offset)-\(offset + Int64(length) - 1)"
+        windowStart = -1
+        range = "bytes=\(offset)-"
       }
+    } else {
+      windowStart = 0
+      var end = windowSize - 1
+      if assetInfo.total > 0 {
+        end = min(end, assetInfo.total - 1)
+      }
+      range = "bytes=0-\(end)"
     }
     request.setValue(range, forHTTPHeaderField: "Range")
     let task = session.dataTask(with: request)
     let context = RequestContext(request: loadingRequest, asset: assetInfo)
     context.task = task
     context.range = range
+    context.windowStart = windowStart
+    context.windowRequestedOffset = windowRequestedOffset
+    context.windowRequestedLength = windowRequestedLength
     contexts[task.taskIdentifier] = context
     O11A1Trace.mark(
       "loader", "req host=\(assetInfo.url.host ?? "?") range=\(range)")
@@ -187,6 +232,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
         total = parsed
       }
       if total > 0 {
+        context.asset.total = total
         info.contentLength = total
       }
       let acceptsRanges = (http?.value(forHTTPHeaderField: "Accept-Ranges")?
@@ -201,8 +247,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     dataTask: URLSessionDataTask,
     didReceive data: Data
   ) {
-    guard let context = contexts[dataTask.taskIdentifier],
-          let dataRequest = context.request.dataRequest else { return }
+    guard let context = contexts[dataTask.taskIdentifier] else { return }
     if !context.firstDataLogged {
       context.firstDataLogged = true
       O11A1Trace.mark(
@@ -210,7 +255,11 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
         "first data range=\(context.range ?? "-") bytes=\(data.count) " +
         "\(Int((CACurrentMediaTime() - context.startedAt) * 1000))ms")
     }
-    dataRequest.respond(with: data)
+    if context.windowStart >= 0 {
+      context.buffer.append(data)
+    } else if let dataRequest = context.request.dataRequest {
+      dataRequest.respond(with: data)
+    }
   }
 
   func urlSession(
@@ -258,6 +307,19 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
       NSLog("[O11A1] media failed %@ %@", context.asset.url.host ?? "?", error.localizedDescription)
       context.request.finishLoading(with: error)
     } else {
+      if context.windowStart >= 0, !context.buffer.isEmpty {
+        context.asset.cacheStart = context.windowStart
+        context.asset.cache = context.buffer
+        if let dataRequest = context.request.dataRequest,
+           context.windowRequestedLength > 0 {
+          let start = Int(max(0, context.windowRequestedOffset - context.windowStart))
+          let count = min(Int(context.windowRequestedLength),
+                          context.buffer.count - start)
+          if start >= 0, count > 0 {
+            dataRequest.respond(with: context.buffer.subdata(in: start..<start + count))
+          }
+        }
+      }
       context.request.finishLoading()
     }
   }
