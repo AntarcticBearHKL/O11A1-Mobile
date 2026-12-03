@@ -20,9 +20,12 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     let headers: [String: String]
     let uti: String
     var loggedStatus = false
+    let lock = NSLock()
     var total: Int64 = 0
     var cacheStart: Int64 = -1
     var cache = Data()
+    var bytesPerSecond: Double = 0
+    var lastBytesAt: CFTimeInterval = 0
 
     init(url: URL, headers: [String: String], contentType: String) {
       self.url = url
@@ -32,6 +35,22 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
       // whole asset on device.
       self.uti = contentType.hasPrefix("audio")
         ? "public.mpeg-4-audio" : "public.mpeg-4"
+    }
+
+    func record(bytes: Int) {
+      guard bytes > 0 else { return }
+      lock.lock()
+      let now = CACurrentMediaTime()
+      if lastBytesAt > 0 {
+        let elapsed = now - lastBytesAt
+        if elapsed > 0.04 {
+          let instant = Double(bytes) / elapsed
+          bytesPerSecond = bytesPerSecond > 0
+            ? bytesPerSecond * 0.6 + instant * 0.4 : instant
+        }
+      }
+      lastBytesAt = now
+      lock.unlock()
     }
   }
 
@@ -109,6 +128,22 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     lock.lock()
     defer { lock.unlock() }
     return assets[token]
+  }
+
+  /// Live download rate for the original media URL, used by the loading HUD
+  /// while AVPlayer has not produced an access log entry yet.
+  func speed(for url: String) -> Double? {
+    guard !url.isEmpty else { return nil }
+    lock.lock()
+    let infos = assets.values.filter { $0.url.absoluteString == url }
+    lock.unlock()
+    var best: Double = 0
+    for info in infos {
+      info.lock.lock()
+      best = max(best, info.bytesPerSecond)
+      info.lock.unlock()
+    }
+    return best > 0 ? best : nil
   }
 
   func resourceLoader(
@@ -257,6 +292,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     didReceive data: Data
   ) {
     guard let context = contexts[dataTask.taskIdentifier] else { return }
+    context.asset.record(bytes: data.count)
     if !context.firstDataLogged {
       context.firstDataLogged = true
       O11A1Trace.mark(

@@ -768,15 +768,26 @@ final class VideoEngine: NSObject {
     }
   }
 
+  private func loaderSpeed() -> Double {
+    let url = currentVideoURL
+    guard !url.isEmpty else { return 0 }
+    let loader = (traceName == "preview" || traceName == "upgrade")
+      ? O11A1MediaLoader.shared : O11A1MediaLoader.priority
+    return loader.speed(for: url) ?? 0
+  }
+
   private func publishInfo() {
     guard loadPhase == .connecting || loadPhase == .buffering else { return }
     let metrics = O11A1MediaProxy.shared.metrics(token: proxyVideoToken)
-    let speed = metrics?.bytesPerSecond ?? smoothedSpeed
+    let speed = metrics?.bytesPerSecond
+      ?? (smoothedSpeed > 0 ? smoothedSpeed : loaderSpeed())
     let host = metrics?.host ?? URL(string: currentVideoURL)?.host
     let title: String
     if loadPhase == .connecting {
       let elapsed = O11A1Trace.now - installStartedAt
-      if proxyVideoToken != nil, elapsed < 1.0 {
+      if speed > 1000 {
+        title = "正在下载视频"
+      } else if proxyVideoToken != nil, elapsed < 1.0 {
         title = "正在测试 CDN 线路"
       } else if metrics?.phase == .probing {
         title = "正在测试 CDN 线路"
@@ -834,6 +845,9 @@ final class VideoEngine: NSObject {
       if instant <= 0, event.observedBitrate > 0 {
         instant = Double(event.observedBitrate) / 8.0
       }
+    }
+    if instant <= 0 {
+      instant = loaderSpeed()
     }
     lastSpeedSample = now
     if instant > 0 {
