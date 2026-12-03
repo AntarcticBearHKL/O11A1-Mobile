@@ -33,7 +33,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     let source: PlaySource
   }
   private var preloadedVideos: [String: PreloadedVideo] = [:]
-  private let mediaPreloadAhead = 0
+  private let mediaPreloadAhead = 5
   private var handoffTaken = false
   private var lastProgressSave: CFTimeInterval = 0
   private var token = 0
@@ -244,7 +244,11 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     danmakuOverlay.removeFromSuperview()
     playerView.removeFromSuperview()
     detachBackdrop()
-    releasePreloads()
+    // Stopping five preload engines synchronously here stalls the very first
+    // frame of the half-screen player. Release them after the handoff.
+    DispatchQueue.main.async { [weak self] in
+      self?.releasePreloads()
+    }
     if pages.indices.contains(currentIndex) {
       pages[currentIndex].setPaused(false)
     }
@@ -580,7 +584,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         startAt: self.resumeSeconds(for: item),
         bitrate: source.bitrate,
         qualityLabel: source.qualityLabel)
-      self.prefetch(after: index, count: 3)
+      self.prefetch(after: index, count: self.mediaPreloadAhead)
     }
   }
 
@@ -681,7 +685,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.play()
     danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
     old.stop()
-    prefetch(after: currentIndex, count: 3)
+    prefetch(after: currentIndex, count: mediaPreloadAhead)
   }
 
   private func prefetch(after index: Int, count: Int) {

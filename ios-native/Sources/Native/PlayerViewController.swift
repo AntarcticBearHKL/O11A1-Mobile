@@ -170,6 +170,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var forcePageStart = false
   private let miniCloseButton = UIButton(type: .system)
   private var contentReady = false
+  private var suppressContentBuild = false
   private var panDirectionDecided = false
   private var contentController: PlayerContentViewController?
   private var isLandscapePlayer = false
@@ -1397,16 +1398,43 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       let target = view.bounds.width > view.bounds.height
         ? view.bounds : portraitVideoRects().top
       let source = view.convert(sourceFrame, from: nil)
-      videoContainer.backgroundColor = .black
-      videoContainer.frame = source
-      layoutVideoSubviews()
-      danmakuOverlay.alpha = 0
-      ensurePlayerContent().setReveal(0)
-      applyBackdrop(transform: sourceBackdropTransform(source), alpha: 0.35)
-      animateOpening(from: source, to: target)
+      if isImmersiveHandoff {
+        // 0s handoff: place the still-playing picture directly in the
+        // half-screen stage instead of running a 0.42s morph. Building the
+        // comments panel synchronously here is what made the tap feel stuck.
+        videoContainer.backgroundColor = .clear
+        videoContainer.frame = target
+        layoutVideoSubviews()
+        danmakuOverlay.alpha = 1
+        applyBackdrop(transform: .identity, alpha: 1)
+        suppressContentBuild = true
+        if !isLandscapePlayer {
+          applyPortraitTransition(portraitTransition)
+        }
+        suppressContentBuild = false
+        scheduleContentAfterHandoff()
+      } else {
+        videoContainer.backgroundColor = .black
+        videoContainer.frame = source
+        layoutVideoSubviews()
+        danmakuOverlay.alpha = 0
+        ensurePlayerContent().setReveal(0)
+        applyBackdrop(transform: sourceBackdropTransform(source), alpha: 0.35)
+        animateOpening(from: source, to: target)
+      }
       sourceFrame = .zero
     } else if !isLandscapePlayer {
       applyPortraitTransition(portraitTransition)
+    }
+  }
+
+  /// Build the comments/related panel one runloop after the video handoff so
+  /// its first layout cannot block the half-screen transition.
+  private func scheduleContentAfterHandoff() {
+    guard isImmersiveHandoff, contentController == nil else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+      guard let self = self, !self.closing else { return }
+      self.applyPortraitTransition(self.portraitTransition)
     }
   }
 
@@ -1916,14 +1944,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     seekBubble.frame = CGRect(x: full.midX - 40, y: panelY - 27,
                               width: 80, height: 21)
 
-    let content = ensurePlayerContent()
-    content.view.frame = CGRect(x: 0, y: videoRect.maxY,
-                                width: full.width,
-                                height: max(0, full.height - videoRect.maxY))
+    let content: PlayerContentViewController? = suppressContentBuild
+      ? contentController : ensurePlayerContent()
+    content?.view.frame = CGRect(x: 0, y: videoRect.maxY,
+                                 width: full.width,
+                                 height: max(0, full.height - videoRect.maxY))
     let reveal = p * p * (3 - 2 * p)
-    content.setReveal(contentReady ? reveal : 0)
+    content?.setReveal(contentReady ? reveal : 0)
     view.bringSubviewToFront(danmakuOverlay)
-    view.bringSubviewToFront(content.view)
+    if let content = content {
+      view.bringSubviewToFront(content.view)
+    }
     view.bringSubviewToFront(bottomPanel)
     view.bringSubviewToFront(seekBubble)
     bottomPanel.layoutIfNeeded()

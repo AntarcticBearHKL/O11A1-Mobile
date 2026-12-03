@@ -549,7 +549,6 @@ final class RootViewController: UIViewController, UIGestureRecognizerDelegate {
     // The player owns its edge gestures. While it is open (or opening) the
     // home search pan must not compete with close/seek swipes.
     homeSearchPan?.isEnabled = false
-    UIImpactFeedbackGenerator(style: .light).impactOccurred()
     if let presented = presentedViewController {
       presented.dismiss(animated: false)
     }
