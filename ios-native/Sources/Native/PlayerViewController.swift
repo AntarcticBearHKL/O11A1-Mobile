@@ -2685,15 +2685,15 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     firstFrameAt = nil
     engine.loadStageNote = "正在请求播放地址…"
     applyLoadStatus(VideoLoadStatus(phase: .connecting, bytesPerSecond: 0))
-    loadingView.show("正在请求播放地址…", detail: "progressive 1080P · 升级 \(qn)P")
-    BiliAPI.shared.playProgressiveQuality(item, qn: min(80, qn)) {
+    loadingView.show("正在请求播放地址…", detail: "快速起播 720P · 升级 \(qn)P")
+    BiliAPI.shared.playProgressiveQuality(item, qn: min(64, qn)) {
       [weak self] result in
       guard let self = self, token == self.loadToken else { return }
       switch result {
       case .success(let source):
         self.pendingFastUpgradeQn = qn
         self.qualityLabel.text = source.qualityLabel.isEmpty
-          ? "\(min(80, qn))P" : source.qualityLabel
+          ? "\(min(64, qn))P" : source.qualityLabel
         if source.quality > 0 {
           self.currentQuality = source.quality
           PlaybackSettings.effectiveQuality = source.quality
@@ -2790,7 +2790,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           qn: currentQuality, completion: completion)
       } else {
         BiliAPI.shared.playProgressiveQuality(
-          item, qn: currentQuality, completion: completion)
+          item, qn: min(64, currentQuality), completion: completion)
       }
     } else {
       BiliAPI.shared.refreshPlay(

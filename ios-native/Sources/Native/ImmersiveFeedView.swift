@@ -529,11 +529,12 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       adoptPreloaded(preloaded, page: page, item: item)
       return
     }
-    // Douyin mode must start on the fast progressive 1080P source. The
-    // 1080P+/60 DASH file is often 80MB+ and AVPlayer reads it from byte 0;
-    // the player upgrades to the configured top quality after handoff.
+    // Douyin mode must start on the fast progressive source. Bilibili's
+    // legacy MP4 endpoint tops out at 720P (qn 64); asking for 80 only adds
+    // two downgrade round-trips before the API finally returns 64. The
+    // player upgrades to the configured DASH quality after handoff.
     BiliAPI.shared.playProgressiveQuality(
-      item, qn: min(80, PlaybackSettings.previewQuality)
+      item, qn: min(64, PlaybackSettings.previewQuality)
     ) { [weak self] result in
       guard let self = self, requestToken == self.token,
             self.active, !self.suspended else { return }
