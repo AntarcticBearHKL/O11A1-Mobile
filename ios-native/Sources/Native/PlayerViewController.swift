@@ -658,7 +658,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             self.videoFrameReady = true
             self.initialSeekPending = false
             self.poster.isHidden = true
-            self.loadingView.hide()
+            self.loadingView.show("正在起播…")
             self.backdropVideo.alpha = 1
             if !self.userPaused {
               self.engine.play()
@@ -683,7 +683,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       let needsResumeSeek = resumeSeconds > 0
       self.initialSeekPending = needsResumeSeek
       self.poster.isHidden = true
-      self.loadingView.hide()
+      self.loadingView.show("正在起播…")
       self.backdropVideo.alpha = 1
       if !self.userPaused {
         self.engine.play()
@@ -822,7 +822,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         self.initialSeekPending = false
         self.poster.isHidden = true
         self.pausedVeil.isHidden = true
-        self.loadingView.hide()
+        self.loadingView.show("正在起播…")
         self.backdropVideo.alpha = 1
         if handoffDuration > 0, adopted.currentTime >= handoffDuration - 3 {
           adopted.seek(to: 0, resume: false) { [weak self] in
@@ -2471,6 +2471,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
     if !upgrade {
       applyLoadStatus(VideoLoadStatus(phase: .connecting, bytesPerSecond: 0))
+      loadingView.show("正在请求播放地址…", detail: "\(qn)P · \(item.bvid)")
       // Do not leave the previous track's audio playing underneath the
       // "switching quality" poster/spinner.
       engine.suspendAudio()
@@ -2602,7 +2603,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     loadToken += 1
     let token = loadToken
     applyLoadStatus(VideoLoadStatus(phase: .connecting, bytesPerSecond: 0))
-    loadingView.show()
+    loadingView.show("正在请求播放地址…", detail: "progressive 1080P · 升级 \(qn)P")
     BiliAPI.shared.playProgressiveQuality(item, qn: min(80, qn)) {
       [weak self] result in
       guard let self = self, token == self.loadToken else { return }

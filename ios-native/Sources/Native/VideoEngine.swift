@@ -7,6 +7,7 @@ struct VideoLoadStatus {
   enum Phase {
     case connecting
     case buffering
+    case preparing
     case playing
     case idle
   }
@@ -15,7 +16,7 @@ struct VideoLoadStatus {
   var bytesPerSecond: Double
 
   var isActive: Bool {
-    phase == .connecting || phase == .buffering
+    phase == .connecting || phase == .buffering || phase == .preparing
   }
 }
 
@@ -26,6 +27,8 @@ struct VideoLoadInfo {
   var host: String?
   var quality: String
   var buffered: Double = 0
+  var stage: String = ""
+  var elapsed: Double = 0
 
   var headline: String {
     return quality.isEmpty ? title : "\(title) · \(quality)"
@@ -33,6 +36,9 @@ struct VideoLoadInfo {
 
   var detail: String {
     var parts: [String] = []
+    if elapsed > 0 {
+      parts.append(String(format: "已等待 %.1fs", elapsed))
+    }
     if speed > 1000 {
       parts.append(String(format: "下载 %.1f Mbps", speed * 8 / 1_000_000))
     }
@@ -67,6 +73,9 @@ final class VideoEngine: NSObject {
   var onError: ((String) -> Void)?
   var onLoadStatus: ((VideoLoadStatus) -> Void)?
   var onLoadInfo: ((VideoLoadInfo) -> Void)?
+  /// Set by the player while it is resolving a URL or switching quality, so
+  /// the HUD can explain the wait instead of showing a generic spinner.
+  var loadStageNote: String?
   var onEnd: (() -> Void)?
   var onPipStart: (() -> Void)?
   var onPipClose: (() -> Void)?
@@ -730,8 +739,11 @@ final class VideoEngine: NSObject {
     case .paused:
       if item.status != .readyToPlay {
         if loadPhase != .connecting { publish(.connecting) }
-      } else if loadPhase == .buffering || loadPhase == .connecting {
-        publish(.idle)
+      } else if loadPhase == .buffering || loadPhase == .connecting
+                  || loadPhase == .preparing {
+        // Do not hide the HUD in the gap between readyToPlay and the first
+        // frame (seek, audio sync, upgrade). Hide only when the viewer paused.
+        publish(userPaused ? .idle : .preparing)
       }
     @unknown default:
       break
@@ -740,17 +752,17 @@ final class VideoEngine: NSObject {
 
   private func publish(_ phase: VideoLoadStatus.Phase) {
     loadPhase = phase
-    if phase == .buffering || phase == .connecting {
+    if phase == .buffering || phase == .connecting || phase == .preparing {
       startSpeedTimer()
     } else {
       stopSpeedTimer()
     }
-    let speed = phase == .buffering ? smoothedSpeed : 0
+    let speed = phase == .buffering || phase == .preparing ? smoothedSpeed : 0
     onLoadStatus?(VideoLoadStatus(phase: phase, bytesPerSecond: speed))
     publishInfo()
     if !isPreload {
       O11A1MediaProxy.shared.setCurrentBuffering(
-        phase == .buffering || phase == .connecting)
+        phase == .buffering || phase == .connecting || phase == .preparing)
     }
   }
 
@@ -793,8 +805,32 @@ final class VideoEngine: NSObject {
     return bufferedSeconds()
   }
 
+  private func currentLoadStage() -> String {
+    if let note = loadStageNote, !note.isEmpty { return note }
+    if let item = player.currentItem {
+      if item.status != .readyToPlay {
+        if let metrics = O11A1MediaProxy.shared.metrics(token: proxyVideoToken),
+           metrics.phase == .probing {
+          return "正在选择 CDN…"
+        }
+        if proxyVideoToken != nil {
+          return "正在读取视频索引…"
+        }
+        return "正在连接视频服务器…"
+      }
+      if let audio = audioItem, audio.status != .readyToPlay {
+        return "正在同步音频…"
+      }
+      if player.timeControlStatus != .playing {
+        return "正在准备起播…"
+      }
+    }
+    return "正在加载…"
+  }
+
   private func publishInfo() {
-    guard loadPhase == .connecting || loadPhase == .buffering else { return }
+    guard loadPhase == .connecting || loadPhase == .buffering
+            || loadPhase == .preparing else { return }
     let metrics = O11A1MediaProxy.shared.metrics(token: proxyVideoToken)
     let speed = metrics?.bytesPerSecond
       ?? (smoothedSpeed > 0 ? smoothedSpeed : loaderSpeed())
@@ -812,6 +848,8 @@ final class VideoEngine: NSObject {
       } else {
         title = "正在连接 CDN"
       }
+    } else if loadPhase == .preparing {
+      title = "正在准备起播"
     } else {
       title = speed > 1000 ? "正在下载视频" : "缓冲中"
     }
@@ -821,7 +859,10 @@ final class VideoEngine: NSObject {
       bitrate: videoBitrate,
       host: host,
       quality: videoQualityLabel,
-      buffered: buffered))
+      buffered: buffered,
+      stage: currentLoadStage(),
+      elapsed: installStartedAt > 0
+        ? O11A1Trace.now - installStartedAt : 0))
   }
 
   private func resetSpeed() {

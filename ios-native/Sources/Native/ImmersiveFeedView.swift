@@ -1088,10 +1088,13 @@ private final class ImmersivePageView: UIView {
   }
 
   func showLoadInfo(_ info: VideoLoadInfo) {
-    loadTitle.text = info.headline
+    loadTitle.text = info.stage.isEmpty ? info.headline : info.stage
+    var lines: [String] = []
+    if !info.headline.isEmpty { lines.append(info.headline) }
     let detail = info.detail
-    loadDetail.text = detail
-    loadDetail.isHidden = detail.isEmpty
+    if !detail.isEmpty { lines.append(detail) }
+    loadDetail.text = lines.joined(separator: "\n")
+    loadDetail.isHidden = lines.isEmpty
     loadInfoHost.isHidden = false
     bringSubviewToFront(loadInfoHost)
   }

@@ -109,9 +109,11 @@ final class VideoLoadingView: UIView {
     let text: String
     switch status.phase {
     case .connecting:
-      text = "正在连接"
+      text = "正在连接视频服务器…"
     case .buffering:
-      text = VideoLoadingView.speedText(status.bytesPerSecond)
+      text = "正在缓冲 · \(VideoLoadingView.speedText(status.bytesPerSecond))"
+    case .preparing:
+      text = "正在准备起播…"
     case .playing, .idle:
       hide()
       return
@@ -138,10 +140,15 @@ final class VideoLoadingView: UIView {
     errorIcon.isHidden = true
     label.numberOfLines = 1
     label.textAlignment = .left
-    label.text = info.headline
+    label.text = info.stage.isEmpty ? info.headline : info.stage
+    var lines: [String] = []
+    if !info.headline.isEmpty { lines.append(info.headline) }
     let detail = info.detail
-    detailLabel.text = detail
-    detailLabel.isHidden = detail.isEmpty
+    if !detail.isEmpty { lines.append(detail) }
+    detailLabel.numberOfLines = 0
+    detailLabel.textAlignment = .left
+    detailLabel.text = lines.joined(separator: "\n")
+    detailLabel.isHidden = lines.isEmpty
     isUserInteractionEnabled = false
     isHidden = false
   }
@@ -155,7 +162,7 @@ final class VideoLoadingView: UIView {
     return String(format: "%.0f KB/s", bytesPerSecond / 1024)
   }
 
-  func show(_ text: String = "正在连接") {
+  func show(_ text: String = "正在连接", detail: String? = nil) {
     pendingShow?.cancel()
     pendingShow = nil
     errorMode = false
@@ -165,8 +172,10 @@ final class VideoLoadingView: UIView {
     label.numberOfLines = 1
     label.textAlignment = .left
     label.text = text
-    detailLabel.text = nil
-    detailLabel.isHidden = true
+    detailLabel.numberOfLines = 0
+    detailLabel.textAlignment = .left
+    detailLabel.text = detail
+    detailLabel.isHidden = (detail ?? "").isEmpty
     isUserInteractionEnabled = false
     isHidden = false
   }

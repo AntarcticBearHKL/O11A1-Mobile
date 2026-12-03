@@ -369,7 +369,9 @@ final class HomeCardCell: UITableViewCell {
     case .connecting:
       previewLoadingLabel.text = "正在连接"
     case .buffering:
-      previewLoadingLabel.text = VideoLoadingView.speedText(status.bytesPerSecond)
+      previewLoadingLabel.text = "正在缓冲 · \(VideoLoadingView.speedText(status.bytesPerSecond))"
+    case .preparing:
+      previewLoadingLabel.text = "正在准备起播…"
     case .playing, .idle:
       hidePreviewLoading()
       return
@@ -379,10 +381,13 @@ final class HomeCardCell: UITableViewCell {
   }
 
   func applyPreviewInfo(_ info: VideoLoadInfo) {
-    previewLoadingLabel.text = info.headline
+    previewLoadingLabel.text = info.stage.isEmpty ? info.headline : info.stage
+    var lines: [String] = []
+    if !info.headline.isEmpty { lines.append(info.headline) }
     let detail = info.detail
-    previewDetailLabel.text = detail
-    previewDetailLabel.isHidden = detail.isEmpty
+    if !detail.isEmpty { lines.append(detail) }
+    previewDetailLabel.text = lines.joined(separator: "\n")
+    previewDetailLabel.isHidden = lines.isEmpty
     previewLoading.isHidden = false
     previewSpinner.startAnimating()
   }
