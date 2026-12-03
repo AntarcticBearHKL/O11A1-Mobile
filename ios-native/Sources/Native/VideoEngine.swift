@@ -805,8 +805,14 @@ final class VideoEngine: NSObject {
 
   private func cacheSeconds() -> Double {
     let loaded = bufferedSeconds()
-    if loaded > 0.3 || videoBitrate <= 0 { return loaded }
-    return loaderBytes() * 8 / videoBitrate
+    if loaded > 0.3 { return loaded }
+    guard videoBitrate > 0 else { return 0 }
+    var bytes = loaderBytes()
+    if bytes <= 0, let event = player.currentItem?.accessLog()?.events.last {
+      bytes = Double(event.numberOfBytesTransferred)
+    }
+    guard bytes > 0 else { return 0 }
+    return bytes * 8 / videoBitrate
   }
 
   private func publishInfo() {
