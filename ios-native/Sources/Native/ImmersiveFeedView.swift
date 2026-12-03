@@ -949,11 +949,13 @@ private final class ImmersivePageView: UIView {
   private var actionStateLoaded = false
   private var actionRevision = 0
   private var favoriteFolders: [FavoriteFolder] = []
+  private let tapFeedback = UIImpactFeedbackGenerator(style: .light)
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     backgroundColor = .black
     clipsToBounds = true
+    tapFeedback.prepare()
 
     cover.contentMode = .scaleAspectFit
     cover.clipsToBounds = true
@@ -1546,10 +1548,14 @@ private final class ImmersivePageView: UIView {
   }
 
   @objc private func tapped() {
-    // Fire on touch-down so the feedback is immediate, before the player
-    // view controller and its content panel are built.
-    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    onOpen?()
+    // Deliver the haptic before constructing the player. Doing the handoff
+    // and the player's viewDidLoad synchronously here blocks the main thread
+    // long enough that the vibration used to arrive after the wait.
+    tapFeedback.impactOccurred()
+    tapFeedback.prepare()
+    DispatchQueue.main.async { [weak self] in
+      self?.onOpen?()
+    }
   }
 
   @objc private func doubleTapped() {
