@@ -317,7 +317,17 @@ final class O11A1MediaProxy {
     guard start >= 0, start < total, end >= start else {
       send(connection, status: 416, body: Data()); return
     }
-    let clampedEnd = min(end, total - 1)
+    var clampedEnd = min(end, total - 1)
+    asset.lock.lock()
+    let preload = asset.preload
+    let preloadLimit = asset.preloadLimit
+    asset.lock.unlock()
+    if preload, let limit = preloadLimit {
+      if start >= limit {
+        send(connection, status: 416, body: Data()); return
+      }
+      clampedEnd = min(clampedEnd, limit - 1)
+    }
     if isHead {
       sendHeaders(connection, asset: asset, start: start, end: clampedEnd,
                   total: total, ranged: parsed != nil,
@@ -326,7 +336,7 @@ final class O11A1MediaProxy {
     }
     O11A1Trace.mark(
       "media", "proxy GET range=\(range ?? "none") total=\(total) " +
-      "start=\(start) end=\(clampedEnd)")
+      "start=\(start) end=\(clampedEnd) preload=\(preload)")
     // AVPlayer needs the init segment while the rest of the request is still
     // in flight. Buffering the whole range first meant a healthy 12 Mbps
     // download delivered zero bytes to the player until the range finished,
@@ -341,7 +351,9 @@ final class O11A1MediaProxy {
     if ok {
       O11A1Trace.mark(
         "media", "proxy stream done range=\(start)-\(clampedEnd) \(ms)ms")
-      schedulePrefetch(asset, from: clampedEnd + 1)
+      if !preload || preloadLimit == nil || clampedEnd + 1 < (preloadLimit ?? 0) {
+        schedulePrefetch(asset, from: clampedEnd + 1)
+      }
     } else {
       O11A1Trace.mark(
         "media", "proxy stream stopped range=\(start)-\(clampedEnd) \(ms)ms")
@@ -610,9 +622,10 @@ final class O11A1MediaProxy {
     let already = asset.didWarm
     let total = asset.total
     let cancelled = asset.cancelled
-    if total > 0, !already, !cancelled { asset.didWarm = true }
+    let preload = asset.preload
+    if total > 0, !already, !cancelled, !preload { asset.didWarm = true }
     asset.lock.unlock()
-    guard total > 0, !already, !cancelled else { return }
+    guard total > 0, !already, !cancelled, !preload else { return }
     let last = (total - 1) / chunkSize
     let lastEnd = min(total - 1, (last + 1) * chunkSize - 1)
     O11A1Trace.mark(

@@ -59,6 +59,7 @@ final class VideoEngine: NSObject {
   private let traceName: String
   private var installStartedAt: TimeInterval = 0
   private var loggedPlaying = false
+  private var loggedBufferStart = false
 
   var onTime: ((Double, Double) -> Void)?
   var onPlaying: ((Bool) -> Void)?
@@ -452,6 +453,7 @@ final class VideoEngine: NSObject {
     audioPlayer?.pause()
     installStartedAt = O11A1Trace.now
     loggedPlaying = false
+    loggedBufferStart = false
     lastBufferEmpty = nil
     lastKeepUp = nil
     O11A1Trace.mark("media", "\(traceName) install host=\(mediaURL.host ?? "?") startAt=\(String(format: "%.1f", startAt))")
@@ -845,6 +847,12 @@ final class VideoEngine: NSObject {
        player.timeControlStatus != .playing,
        item.status == .readyToPlay,
        bufferedSeconds() >= 1.0 {
+      if !loggedBufferStart {
+        loggedBufferStart = true
+        O11A1Trace.mark(
+          "media",
+          "\(traceName) start at buffer=\(String(format: "%.2f", bufferedSeconds()))s")
+      }
       player.play()
       resumeAudio()
     }
