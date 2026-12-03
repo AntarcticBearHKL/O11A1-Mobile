@@ -107,6 +107,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var userPaused = false
   private var lastAppliedPlaying = false
   private var loadToken = 0
+  private var loadFeedbackTimer: Timer?
   private var resolutionRetryUsed = false
   private var mediaRefreshCount = 0
   private var started = false
@@ -724,6 +725,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
     engine.onError = { [weak self] message in
       guard let self = self else { return }
+      self.stopLoadFeedbackTimer()
       self.loadingView.hide()
       self.handoffLowReady = true
       if self.refreshMediaSource(resumeAt: self.engine.currentTime) { return }
@@ -1646,11 +1648,33 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
   }
 
+  private func startLoadFeedbackTimer() {
+    guard loadFeedbackTimer == nil else { return }
+    let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+      guard let self = self, !self.closing, self.mediaLoadActive else {
+        return
+      }
+      let feedback = self.engine.loadFeedback()
+      guard feedback.active else { return }
+      self.loadingView.show(feedback.stage, detail: feedback.detail)
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    loadFeedbackTimer = timer
+  }
+
+  private func stopLoadFeedbackTimer() {
+    loadFeedbackTimer?.invalidate()
+    loadFeedbackTimer = nil
+  }
+
   private func applyLoadStatus(_ status: VideoLoadStatus) {
     mediaLoadActive = status.isActive && !closing
     if mediaLoadActive {
       playButton.isHidden = true
       playButton.alpha = 0
+      startLoadFeedbackTimer()
+    } else {
+      stopLoadFeedbackTimer()
     }
     guard mediaLoadActive else {
       loadingView.hide()
@@ -2470,6 +2494,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       upgradeEngine?.stop()
     }
     if !upgrade {
+      engine.loadStageNote = "正在请求播放地址…"
       applyLoadStatus(VideoLoadStatus(phase: .connecting, bytesPerSecond: 0))
       loadingView.show("正在请求播放地址…", detail: "\(qn)P · \(item.bvid)")
       // Do not leave the previous track's audio playing underneath the
@@ -2602,6 +2627,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     currentQuality = qn
     loadToken += 1
     let token = loadToken
+    engine.loadStageNote = "正在请求播放地址…"
     applyLoadStatus(VideoLoadStatus(phase: .connecting, bytesPerSecond: 0))
     loadingView.show("正在请求播放地址…", detail: "progressive 1080P · 升级 \(qn)P")
     BiliAPI.shared.playProgressiveQuality(item, qn: min(80, qn)) {
@@ -3485,6 +3511,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private func closePlayer(animated: Bool, feedback: Bool = true) {
     guard !closing else { return }
     closing = true
+    stopLoadFeedbackTimer()
     if feedback {
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }

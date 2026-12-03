@@ -37,6 +37,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var handoffTaken = false
   private var lastProgressSave: CFTimeInterval = 0
   private var token = 0
+  private var loadFeedbackTimer: Timer?
   private var active = false
   private var suspended = false
   private var moreRequested = false
@@ -190,6 +191,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   }
 
   func stop() {
+    stopLoadFeedbackTimer()
     saveCurrentProgress()
     suspended = true
     active = false
@@ -224,6 +226,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   /// Hand the currently playing page to the full player so the same video keeps
   /// rendering while its container morphs from full screen into the top half.
   func takeHandoff() -> PreviewHandoff? {
+    stopLoadFeedbackTimer()
     guard active, !handoffTaken, pages.indices.contains(currentIndex),
           let source = lastSource, engine.player.currentItem != nil,
           playerView.superview != nil else { return nil }
@@ -402,8 +405,10 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       guard let page = self.page(at: self.currentIndex) else { return }
       if status.isActive {
         page.showLoading()
+        self.startLoadFeedbackTimer()
       } else {
         page.hideLoading()
+        self.stopLoadFeedbackTimer()
       }
     }
     engine.onLoadInfo = { [weak self] info in
@@ -561,6 +566,24 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         qualityLabel: source.qualityLabel)
       self.prefetch(after: index, count: 3)
     }
+  }
+
+  private func startLoadFeedbackTimer() {
+    guard loadFeedbackTimer == nil else { return }
+    let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+      guard let self = self, self.active, !self.handoffTaken,
+            let page = self.page(at: self.currentIndex) else { return }
+      let feedback = self.engine.loadFeedback()
+      guard feedback.active else { return }
+      page.showLoadFeedback(feedback)
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    loadFeedbackTimer = timer
+  }
+
+  private func stopLoadFeedbackTimer() {
+    loadFeedbackTimer?.invalidate()
+    loadFeedbackTimer = nil
   }
 
   private func adoptPreloaded(
@@ -1085,6 +1108,14 @@ private final class ImmersivePageView: UIView {
     loading.stopAnimating()
     loading.isHidden = true
     hideLoadInfo()
+  }
+
+  func showLoadFeedback(_ feedback: VideoLoadFeedback) {
+    loadTitle.text = feedback.stage
+    loadDetail.text = feedback.detail
+    loadDetail.isHidden = feedback.detail.isEmpty
+    loadInfoHost.isHidden = false
+    bringSubviewToFront(loadInfoHost)
   }
 
   func showLoadInfo(_ info: VideoLoadInfo) {

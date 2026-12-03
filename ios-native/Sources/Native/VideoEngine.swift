@@ -20,6 +20,12 @@ struct VideoLoadStatus {
   }
 }
 
+struct VideoLoadFeedback {
+  var active: Bool
+  var stage: String
+  var detail: String
+}
+
 struct VideoLoadInfo {
   var title: String
   var speed: Double
@@ -457,6 +463,7 @@ final class VideoEngine: NSObject {
       endObserver = nil
     }
     resetSpeed()
+    loadStageNote = nil
     publish(.buffering)
     videoReady = false
     audioPlayer?.pause()
@@ -803,6 +810,42 @@ final class VideoEngine: NSObject {
     // Report the player's real loaded range, not bytes downloaded by a
     // prefetcher. A huge "buffer" that AVPlayer cannot decode is misleading.
     return bufferedSeconds()
+  }
+
+  /// A snapshot the UI can poll while a video is loading. It is independent
+  /// of the throttled onLoadInfo callback, so the HUD can always show what is
+  /// happening before the first frame.
+  func loadFeedback() -> VideoLoadFeedback {
+    let active = loadPhase == .connecting || loadPhase == .buffering
+      || loadPhase == .preparing
+    let elapsed = installStartedAt > 0
+      ? O11A1Trace.now - installStartedAt : 0
+    let metrics = O11A1MediaProxy.shared.metrics(token: proxyVideoToken)
+    let speed = metrics?.bytesPerSecond
+      ?? (smoothedSpeed > 0 ? smoothedSpeed : loaderSpeed())
+    var parts: [String] = []
+    if elapsed > 0 {
+      parts.append(String(format: "已等待 %.1fs", elapsed))
+    }
+    if speed > 1000 {
+      parts.append(String(format: "下载 %.1f Mbps", speed * 8 / 1_000_000))
+    }
+    let downloaded = loaderBytes()
+    if downloaded > 0 {
+      parts.append(String(format: "已下载 %.1f MB", downloaded / 1_048_576))
+    }
+    if videoBitrate > 0 {
+      parts.append(String(format: "码率 %.1f Mbps", videoBitrate / 1_000_000))
+    }
+    parts.append(String(format: "缓冲 %.1fs", cacheSeconds()))
+    let host = metrics?.host ?? URL(string: currentVideoURL)?.host
+    if let host = host, !host.isEmpty {
+      parts.append("CDN \(host)")
+    }
+    return VideoLoadFeedback(
+      active: active || !(loadStageNote ?? "").isEmpty,
+      stage: currentLoadStage(),
+      detail: parts.joined(separator: " · "))
   }
 
   private func currentLoadStage() -> String {
