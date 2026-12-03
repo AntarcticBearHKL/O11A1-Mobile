@@ -1453,7 +1453,8 @@ final class FeedViewController: UIViewController,
     previewItemKey = ""
     previewPendingKey = key
     previewEngine.stop()
-    BiliAPI.shared.playQuality(item, qn: PlaybackSettings.previewQuality) {
+    BiliAPI.shared.playProgressiveQuality(
+      item, qn: min(80, PlaybackSettings.previewQuality)) {
       [weak self] result in
       guard let self = self, token == self.previewToken,
             !self.previewSuspended, FeedPreviewSettings.enabled else { return }

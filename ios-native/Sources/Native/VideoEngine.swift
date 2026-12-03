@@ -264,7 +264,7 @@ final class VideoEngine: NSObject {
        mediaURL.scheme == "http" || mediaURL.scheme == "https" {
       O11A1Trace.mark(
         "media", "\(traceName) loader asset host=\(mediaURL.host ?? "?")")
-      let loader = traceName == "preview"
+      let loader = (traceName == "preview" || traceName == "upgrade")
         ? O11A1MediaLoader.shared : O11A1MediaLoader.priority
       return loader.asset(
         for: mediaURL, headers: headers, contentType: contentType)

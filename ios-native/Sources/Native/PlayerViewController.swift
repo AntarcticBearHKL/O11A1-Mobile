@@ -2507,7 +2507,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           "player",
           "source qn=\(qn) upgrade=\(upgrade) label=\(source.qualityLabel) host=\(URL(string: source.url)?.host ?? "?") \(O11A1Trace.since(requestStarted))")
         if upgrade {
-          self.prepareQualityUpgrade(source)
+          if source.quality > 0, source.quality <= self.currentQuality {
+            O11A1Trace.mark(
+              "player",
+              "skip upgrade quality=\(source.quality) current=\(self.currentQuality)")
+          } else {
+            self.prepareQualityUpgrade(source)
+          }
         } else {
           let startAt = self.resumePosition()
           O11A1Trace.mark("player", "startAt \(String(format: "%.1f", startAt))")
