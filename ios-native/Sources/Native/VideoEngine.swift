@@ -127,6 +127,9 @@ final class VideoEngine: NSObject {
     playerLayer.videoGravity = .resizeAspect
     super.init()
     player.actionAtItemEnd = .none
+    // Start as soon as one second is buffered; do not let AVPlayer's
+    // conservative stall heuristic hold a ready item at rate 0.
+    player.automaticallyWaitsToMinimizeStalling = false
     addPeriodicObserver()
     backgroundObserver = NotificationCenter.default.addObserver(
       forName: UIApplication.didEnterBackgroundNotification,
@@ -323,7 +326,7 @@ final class VideoEngine: NSObject {
       proxyAudioToken = asset.url.deletingPathExtension().lastPathComponent
     }
     let item = AVPlayerItem(asset: asset)
-    item.preferredForwardBufferDuration = 2
+    item.preferredForwardBufferDuration = 1
     audioItem = item
     let audio = audioPlayer ?? AVPlayer()
     audio.actionAtItemEnd = .none
@@ -462,7 +465,7 @@ final class VideoEngine: NSObject {
     }
     let item = AVPlayerItem(asset: asset)
     usingLoader = asset.url.scheme == "o11a1media"
-    item.preferredForwardBufferDuration = 2
+    item.preferredForwardBufferDuration = 1
     // No total-time watchdog: the loader reports real HTTP/session errors, and
     // a healthy transfer must never be killed just because AVPlayer needs a
     // few more seconds to parse a large file.
@@ -774,15 +777,9 @@ final class VideoEngine: NSObject {
   }
 
   private func cacheSeconds() -> Double {
-    let loaded = bufferedSeconds()
-    if loaded > 0.3 { return loaded }
-    guard videoBitrate > 0 else { return 0 }
-    var bytes = loaderBytes()
-    if bytes <= 0, let event = player.currentItem?.accessLog()?.events.last {
-      bytes = Double(event.numberOfBytesTransferred)
-    }
-    guard bytes > 0 else { return 0 }
-    return bytes * 8 / videoBitrate
+    // Report the player's real loaded range, not bytes downloaded by a
+    // prefetcher. A huge "buffer" that AVPlayer cannot decode is misleading.
+    return bufferedSeconds()
   }
 
   private func publishInfo() {
@@ -842,6 +839,15 @@ final class VideoEngine: NSObject {
   private func sampleSpeed() {
     guard loadPhase == .buffering || loadPhase == .connecting,
           let item = player.currentItem else { return }
+    // One second of decodable data is enough to start. AVPlayer may still
+    // sit at rate 0 with isPlaybackLikelyToKeepUp == false; push it.
+    if loadPhase == .buffering, !userPaused, shouldAutoplay,
+       player.timeControlStatus != .playing,
+       item.status == .readyToPlay,
+       bufferedSeconds() >= 1.0 {
+      player.play()
+      resumeAudio()
+    }
     let now = CACurrentMediaTime()
     var instant: Double = 0
     if let event = item.accessLog()?.events.last {

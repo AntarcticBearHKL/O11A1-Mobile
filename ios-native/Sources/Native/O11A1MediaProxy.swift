@@ -620,12 +620,6 @@ final class O11A1MediaProxy {
       "proxy warm total=\(total) tail=\(last * chunkSize)-\(lastEnd)")
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       _ = self?.fetchChunk(asset, index: last, lane: 0)
-      if last > 0 {
-        _ = self?.fetchChunk(asset, index: last - 1, lane: 0)
-      }
-    }
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      _ = self?.fetchChunk(asset, index: 0, lane: 1)
     }
   }
 
