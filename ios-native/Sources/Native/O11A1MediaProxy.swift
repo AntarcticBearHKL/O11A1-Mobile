@@ -89,10 +89,11 @@ final class O11A1MediaProxy {
   // Smaller windows start faster: the first chunk is on screen sooner and a
   // slow mirror can be dropped after 4s instead of stalling the whole 1MB.
   private let chunkSize: Int64 = 256 * 1024
-  // AVPlayer rejects a 206 whose Content-Range is a subset of an open-ended
-  // bytes=0- request (NSURLErrorDomain -1) and falls back to the sequential
-  // loader. Keep the range honest and use the smaller 1080P track instead.
   private let maxResponseSize: Int64 = Int64.max
+  // A full-range 206 with Content-Length makes AVPlayer wait for the whole
+  // body before it reports ready. Chunked transfer keeps the range honest
+  // while letting AVFoundation parse the moov/sidx as the bytes arrive.
+  private let chunkedThreshold: Int64 = 2 * 1024 * 1024
   private let maxChunks = 48
   private let startSemaphore = DispatchSemaphore(value: 0)
 
@@ -340,10 +341,12 @@ final class O11A1MediaProxy {
       clampedEnd = start + maxResponseSize - 1
     }
     let ranged = parsed != nil || clampedEnd < end
+    let chunked = !isHead && clampedEnd - start + 1 > chunkedThreshold
     if isHead {
       sendHeaders(connection, asset: asset, start: start, end: clampedEnd,
                   total: total, ranged: ranged,
-                  bodyLength: Int(clampedEnd - start + 1), headOnly: true)
+                  bodyLength: Int(clampedEnd - start + 1),
+                  headOnly: true, chunked: false)
       return
     }
     O11A1Trace.mark(
@@ -371,7 +374,7 @@ final class O11A1MediaProxy {
            let data = data, !data.isEmpty {
           sendHeaders(connection, asset: asset, start: start, end: clampedEnd,
                       total: total, ranged: ranged,
-                      bodyLength: data.count, headOnly: false)
+                      bodyLength: data.count, headOnly: false, chunked: false)
           connection.send(content: data, completion: .contentProcessed { _ in
             connection.cancel()
           })
@@ -388,9 +391,14 @@ final class O11A1MediaProxy {
     // chunk as it arrives.
     sendHeaders(connection, asset: asset, start: start, end: clampedEnd,
                 total: total, ranged: ranged,
-                bodyLength: Int(clampedEnd - start + 1), headOnly: false)
+                bodyLength: Int(clampedEnd - start + 1),
+                headOnly: false, chunked: chunked)
     let began = CACurrentMediaTime()
-    let ok = streamData(connection, asset: asset, start: start, end: clampedEnd)
+    let ok = streamData(
+      connection, asset: asset, start: start, end: clampedEnd, chunked: chunked)
+    if chunked, ok {
+      _ = sendAndWait(connection, Data("0\r\n\r\n".utf8))
+    }
     let ms = Int((CACurrentMediaTime() - began) * 1000)
     if ok {
       O11A1Trace.mark(
@@ -413,19 +421,24 @@ final class O11A1MediaProxy {
     total: Int64,
     ranged: Bool,
     bodyLength: Int,
-    headOnly: Bool
+    headOnly: Bool,
+    chunked: Bool
   ) {
     var head = ranged
       ? "HTTP/1.1 206 Partial Content\r\n"
       : "HTTP/1.1 200 OK\r\n"
     head += "Content-Type: \(asset.contentType)\r\n"
-    head += "Content-Length: \(bodyLength)\r\n"
+    if chunked {
+      head += "Transfer-Encoding: chunked\r\n"
+    } else {
+      head += "Content-Length: \(bodyLength)\r\n"
+    }
     if ranged {
       head += "Content-Range: bytes \(start)-\(end)/\(total)\r\n"
     }
     head += "Accept-Ranges: bytes\r\nConnection: close\r\n\r\n"
     connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in
-      if headOnly || bodyLength == 0 { connection.cancel() }
+      if headOnly || (!chunked && bodyLength == 0) { connection.cancel() }
     })
   }
 
@@ -462,7 +475,8 @@ final class O11A1MediaProxy {
   /// of collecting it first. The first chunk is on the wire immediately, and
   /// the rest follows at the speed the client is willing to read.
   private func streamData(
-    _ connection: NWConnection, asset: Asset, start: Int64, end: Int64
+    _ connection: NWConnection, asset: Asset, start: Int64, end: Int64,
+    chunked: Bool
   ) -> Bool {
     var position = start
     asset.lock.lock()
@@ -493,7 +507,16 @@ final class O11A1MediaProxy {
       asset.lastRequestedChunk = index
       asset.lock.unlock()
       let slice = data.subdata(in: from..<to)
-      guard sendAndWait(connection, slice) else { return false }
+      let payload: Data
+      if chunked {
+        var framed = Data("\(String(slice.count, radix: 16))\r\n".utf8)
+        framed.append(slice)
+        framed.append(Data("\r\n".utf8))
+        payload = framed
+      } else {
+        payload = slice
+      }
+      guard sendAndWait(connection, payload) else { return false }
       position = chunkStart + Int64(to)
       // Once the first chunk is on the wire, spend a spare connection on the
       // tail/index. DASH tracks keep their moov box there; warming it after
