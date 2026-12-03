@@ -447,7 +447,7 @@ final class VideoEngine: NSObject {
       proxyVideoToken = asset.url.deletingPathExtension().lastPathComponent
     }
     let item = AVPlayerItem(asset: asset)
-    item.preferredForwardBufferDuration = 8
+    item.preferredForwardBufferDuration = 2
     let watchdog = DispatchWorkItem { [weak self] in
       guard let self = self, self.player.currentItem === item,
             item.status != .readyToPlay else { return }
@@ -470,6 +470,28 @@ final class VideoEngine: NSObject {
     }
     loadWatchdog = watchdog
     DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: watchdog)
+    // Temporary start-up diagnostics: show whether the item is still unknown
+    // (no moov yet) or already parsed but waiting for a buffer target.
+    for step in 1...9 {
+      DispatchQueue.main.asyncAfter(deadline: .now() + Double(step)) {
+        [weak self, weak item] in
+        guard let self = self, let item = item,
+              self.player.currentItem === item,
+              item.status != .readyToPlay else { return }
+        let seconds = item.duration.seconds
+        let duration = seconds.isFinite ? "\(String(format: "%.1f", seconds))" : "nan"
+        let log = item.accessLog()?.events.last
+        let ranges = item.loadedTimeRanges.compactMap {
+          ($0 as? NSValue)?.timeRangeValue
+        }.map { "\(String(format: "%.1f", $0.start.seconds))+\(String(format: "%.1f", $0.duration.seconds))" }
+        O11A1Trace.mark(
+          "media",
+          "\(self.traceName) tick \(step)s status=\(item.status.rawValue) " +
+          "dur=\(duration) playable=\(item.asset.isPlayable) " +
+          "empty=\(item.isPlaybackBufferEmpty) keep=\(item.isPlaybackLikelyToKeepUp) " +
+          "ranges=\(ranges.joined(separator: ",")) bytes=\(log?.numberOfBytesTransferred ?? 0)")
+      }
+    }
     let diagnose = DispatchWorkItem { [weak self, weak item] in
       guard let self = self, let item = item,
             self.player.currentItem === item else { return }
