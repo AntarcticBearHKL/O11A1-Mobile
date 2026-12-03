@@ -86,7 +86,9 @@ final class O11A1MediaProxy {
   private let stateQueue = DispatchQueue(label: "o11a1.media.proxy.state")
   private let workQueue = DispatchQueue(
     label: "o11a1.media.proxy.work", qos: .userInitiated, attributes: .concurrent)
-  private let chunkSize: Int64 = 1024 * 1024
+  // Smaller windows start faster: the first chunk is on screen sooner and a
+  // slow mirror can be dropped after 4s instead of stalling the whole 1MB.
+  private let chunkSize: Int64 = 256 * 1024
   private let maxChunks = 48
   private let startSemaphore = DispatchSemaphore(value: 0)
 
@@ -521,11 +523,33 @@ final class O11A1MediaProxy {
       : chunkStart + chunkSize - 1
     var candidates = [best]
     for url in urls where url != best && !bad.contains(url) { candidates.append(url) }
+
+    // The first chunk decides when the first frame appears. Fetch the same
+    // small window from several mirrors at once and keep the fastest answer,
+    // instead of waiting for a slow mirror to time out first.
+    if index == 0, !asset.isAudio, candidates.count > 1 {
+      if let (winner, status, data, totalFrom) = fetchFirstChunkRace(
+        asset, urls: candidates, end: end) {
+        asset.lock.lock()
+        if totalFrom > 0, asset.total == 0 { asset.total = totalFrom }
+        if !winner.isEmpty { asset.best = winner }
+        asset.chunks[index] = data
+        asset.lastAccess = Date()
+        evictLocked(asset)
+        asset.lock.unlock()
+        asset.record(bytes: data.count)
+        O11A1Trace.mark(
+          "media", "proxy first chunk race host=\(URL(string: winner)?.host ?? "?") " +
+          "status=\(status) \(data.count)B")
+        return data
+      }
+    }
+
     for url in candidates {
       if assetIsCancelled(asset) { return nil }
       let (status, data, totalFrom) = fetchRawSync(
         url: url, headers: asset.headers, start: chunkStart, end: end,
-        timeout: 6, lane: lane)
+        timeout: 4, lane: lane)
       if totalFrom > 0 {
         asset.lock.lock()
         if asset.total == 0 { asset.total = totalFrom }
@@ -761,6 +785,46 @@ final class O11A1MediaProxy {
   }
 
   // MARK: - Upstream
+
+  private func fetchFirstChunkRace(
+    _ asset: Asset, urls: [String], end: Int64
+  ) -> (String, Int, Data, Int64)? {
+    let lock = NSLock()
+    var winner: (String, Int, Data, Int64)?
+    var completed = 0
+    let launched = min(3, urls.count)
+    guard launched > 0 else { return nil }
+    let semaphore = DispatchSemaphore(value: 0)
+    for (offset, url) in urls.prefix(launched).enumerated() {
+      fetchRaw(
+        url: url, headers: asset.headers, start: 0, end: end,
+        timeout: 3.5, lane: offset + 1
+      ) { status, data, total in
+        lock.lock()
+        if winner == nil, status == 206 || status == 200,
+           let data = data, !data.isEmpty {
+          winner = (url, status, data, total)
+        }
+        completed += 1
+        lock.unlock()
+        semaphore.signal()
+      }
+    }
+    let deadline = Date().addingTimeInterval(4.0)
+    while Date() < deadline {
+      lock.lock()
+      let result = winner
+      let done = completed >= launched
+      lock.unlock()
+      if let result { return result }
+      if done { return nil }
+      _ = semaphore.wait(timeout: .now() + 0.05)
+    }
+    lock.lock()
+    let result = winner
+    lock.unlock()
+    return result
+  }
 
   private func fetchRawSync(
     url: String, headers: [String: String], start: Int64, end: Int64,

@@ -826,6 +826,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         self.poster.isHidden = true
         self.pausedVeil.isHidden = true
         self.loadingView.show("正在起播…")
+        // The adopted preview may already be playing, so no new .playing
+        // status arrives to start the refresh timer. Arm it here or the HUD
+        // would stay on screen forever after the first frame is visible.
+        self.mediaLoadActive = true
+        self.firstFrameAt = self.engine.playerLayer.isReadyForDisplay
+          ? CACurrentMediaTime() : nil
+        self.startLoadFeedbackTimer()
         self.backdropVideo.alpha = 1
         if handoffDuration > 0, adopted.currentTime >= handoffDuration - 3 {
           adopted.seek(to: 0, resume: false) { [weak self] in
@@ -1653,6 +1660,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     guard loadFeedbackTimer == nil else { return }
     let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
       guard let self = self, !self.closing, self.mediaLoadActive else {
+        return
+      }
+      if self.userPaused {
+        self.stopLoadFeedbackTimer()
+        self.mediaLoadActive = false
+        self.loadingView.hide()
+        self.updatePauseButton()
         return
       }
       let feedback = self.engine.loadFeedback()
