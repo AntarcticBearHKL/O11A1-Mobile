@@ -346,10 +346,17 @@ final class O11A1MediaProxy {
       send(connection, status: 502, body: Data()); return
     }
     asset.lock.lock()
+    let cached = asset.chunks[0]
     let best = asset.best
     let urls = asset.urls
     let bad = asset.bad
     asset.lock.unlock()
+    if let cached = cached, cached.count >= Int(length) {
+      sendBody(
+        connection, data: cached.subdata(in: 0..<Int(length)),
+        contentType: "video/mp4")
+      return
+    }
     var candidates = [best]
     for url in urls where url != best && !bad.contains(url) {
       candidates.append(url)
@@ -399,14 +406,18 @@ final class O11A1MediaProxy {
     for url in urls where url != best && !bad.contains(url) {
       candidates.append(url)
     }
-    var head: Data?
-    for url in candidates {
-      let (status, data, _) = fetchRawSync(
-        url: url, headers: asset.headers, start: 0,
-        end: min(total - 1, 64 * 1024 - 1), timeout: 6, lane: 0)
-      if status == 206 || status == 200, let data = data, !data.isEmpty {
-        head = data
-        break
+    asset.lock.lock()
+    var head = asset.chunks[0]
+    asset.lock.unlock()
+    if head == nil {
+      for url in candidates {
+        let (status, data, _) = fetchRawSync(
+          url: url, headers: asset.headers, start: 0,
+          end: min(total - 1, 8 * 1024 - 1), timeout: 5, lane: 0)
+        if status == 206 || status == 200, let data = data, !data.isEmpty {
+          head = data
+          break
+        }
       }
     }
     guard let data = head,
@@ -894,35 +905,35 @@ final class O11A1MediaProxy {
     }
     let group = DispatchGroup()
     let lock = NSLock()
-    var results: [(String, Double)] = []
+    var results: [(String, Double, Data?, Int64)] = []
     for (index, url) in urls.enumerated() {
       group.enter()
       let started = CACurrentMediaTime()
       fetchRaw(url: url, headers: asset.headers, start: 0,
-               end: 256 * 1024 - 1, timeout: 2, lane: index) { status, _, total in
-        if (status == 206 || status == 200) {
+               end: 256 * 1024 - 1, timeout: 2, lane: index) { status, data, total in
+        if status == 206 || status == 200 {
           lock.lock()
-          results.append((url, CACurrentMediaTime() - started))
+          results.append((url, CACurrentMediaTime() - started, data, total))
           lock.unlock()
-          if total > 0 {
-            asset.lock.lock()
-            if asset.total == 0 { asset.total = total }
-            asset.lock.unlock()
-          }
         }
         group.leave()
       }
     }
     group.notify(queue: .global(qos: .utility)) {
       lock.lock()
-      let best = results.min(by: { $0.1 < $1.1 })?.0
+      let winner = results.min(by: { $0.1 < $1.1 })
       lock.unlock()
-      if let best = best {
+      if let winner = winner {
         asset.lock.lock()
-        asset.best = best
+        asset.best = winner.0
+        if asset.total == 0, winner.3 > 0 { asset.total = winner.3 }
+        if let data = winner.2, !data.isEmpty, asset.chunks[0] == nil {
+          asset.chunks[0] = data
+        }
         asset.phase = .downloading
         asset.lock.unlock()
-        O11A1Trace.mark("media", "proxy probe best host=\(URL(string: best)?.host ?? "?")")
+        O11A1Trace.mark(
+          "media", "proxy probe best host=\(URL(string: winner.0)?.host ?? "?")")
       }
       asset.probeGroup.leave()
     }
