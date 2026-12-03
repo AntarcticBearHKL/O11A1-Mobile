@@ -22,6 +22,7 @@ final class HomeCardCell: UITableViewCell {
   private let previewLoading = UIView()
   private let previewSpinner = UIActivityIndicatorView(style: .medium)
   private let previewLoadingLabel = UILabel()
+  private let previewDetailLabel = UILabel()
   private let avatar = UIImageView()
   private let avatarInitial = UILabel()
   private let avatarButton = UIButton(type: .custom)
@@ -120,8 +121,17 @@ final class HomeCardCell: UITableViewCell {
     previewLoadingLabel.text = "正在加载"
     previewLoadingLabel.font = UIFont.systemFont(ofSize: 11.5, weight: .medium)
     previewLoadingLabel.textColor = .white
-    let loadingRow = UIStackView(arrangedSubviews: [previewSpinner,
-                                                    previewLoadingLabel])
+    previewDetailLabel.font = UIFont.monospacedDigitSystemFont(
+      ofSize: 9.5, weight: .regular)
+    previewDetailLabel.textColor = UIColor.white.withAlphaComponent(0.82)
+    previewDetailLabel.numberOfLines = 0
+    previewDetailLabel.isHidden = true
+    let textStack = UIStackView(arrangedSubviews: [previewLoadingLabel,
+                                                    previewDetailLabel])
+    textStack.axis = .vertical
+    textStack.alignment = .fill
+    textStack.spacing = 1
+    let loadingRow = UIStackView(arrangedSubviews: [previewSpinner, textStack])
     loadingRow.axis = .horizontal
     loadingRow.alignment = .center
     loadingRow.spacing = 6
@@ -132,11 +142,12 @@ final class HomeCardCell: UITableViewCell {
                                           constant: 12),
       loadingRow.trailingAnchor.constraint(equalTo: previewLoading.trailingAnchor,
                                            constant: -14),
-      loadingRow.topAnchor.constraint(equalTo: previewLoading.topAnchor),
-      loadingRow.bottomAnchor.constraint(equalTo: previewLoading.bottomAnchor),
+      loadingRow.topAnchor.constraint(equalTo: previewLoading.topAnchor, constant: 8),
+      loadingRow.bottomAnchor.constraint(equalTo: previewLoading.bottomAnchor, constant: -8),
+      previewDetailLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 280),
       previewLoading.centerXAnchor.constraint(equalTo: media.centerXAnchor),
       previewLoading.centerYAnchor.constraint(equalTo: media.centerYAnchor),
-      previewLoading.heightAnchor.constraint(equalToConstant: 32),
+      previewLoading.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
     ])
 
     copyView.backgroundColor = NativeTheme.surface
@@ -343,6 +354,8 @@ final class HomeCardCell: UITableViewCell {
 
   func showPreviewLoading() {
     previewLoadingLabel.text = "正在连接"
+    previewDetailLabel.text = nil
+    previewDetailLabel.isHidden = true
     previewLoading.isHidden = false
     previewSpinner.startAnimating()
   }
@@ -361,6 +374,15 @@ final class HomeCardCell: UITableViewCell {
       hidePreviewLoading()
       return
     }
+    previewLoading.isHidden = false
+    previewSpinner.startAnimating()
+  }
+
+  func applyPreviewInfo(_ info: VideoLoadInfo) {
+    previewLoadingLabel.text = info.headline
+    let detail = info.detail
+    previewDetailLabel.text = detail
+    previewDetailLabel.isHidden = detail.isEmpty
     previewLoading.isHidden = false
     previewSpinner.startAnimating()
   }

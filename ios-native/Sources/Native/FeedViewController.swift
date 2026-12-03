@@ -1321,6 +1321,11 @@ final class FeedViewController: UIViewController,
       guard let self = self, !self.previewSuspended else { return }
       self.previewCell?.applyPreviewLoading(status)
     }
+    previewEngine.onLoadInfo = { [weak self] info in
+      guard let self = self, !self.previewSuspended,
+            !self.previewScrubbing else { return }
+      self.previewCell?.applyPreviewInfo(info)
+    }
     previewEngine.onTime = { [weak self] seconds, duration in
       guard let self = self, !self.previewSuspended, !self.previewScrubbing,
             duration > 0,
