@@ -485,6 +485,12 @@ final class O11A1MediaProxy {
       let slice = data.subdata(in: from..<to)
       guard sendAndWait(connection, slice) else { return false }
       position = chunkStart + Int64(to)
+      // Once the first chunk is on the wire, spend a spare connection on the
+      // tail/index. DASH tracks keep their moov box there; warming it after
+      // the first frame is requested avoids competing with the 0-1 probe.
+      if index == 0, start == 0, !asset.isAudio {
+        warm(asset)
+      }
       if data.count < Int(chunkSize) && toByte < end { return true }
     }
     return true
