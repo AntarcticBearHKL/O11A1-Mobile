@@ -300,21 +300,49 @@ final class ShortShareResolver: NSObject, URLSessionDataDelegate {
                   didReceive response: URLResponse,
                   completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
     finalURL = response.url
+    // b23.tv normally redirects straight to the video page. The final URL in
+    // the headers is already everything we need, so stop here instead of
+    // downloading the landing page and waiting for the body to finish.
+    if let raw = response.url?.absoluteString, Self.isDirectVideo(raw) {
+      finish(with: raw)
+      completionHandler(.cancel)
+      return
+    }
     completionHandler(.allow)
   }
 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
                   didReceive data: Data) {
     buffer.append(data)
+    // Jump pages embed the real video URL in their first few KB. Finish as
+    // soon as it appears rather than waiting for the 32KB cap.
+    let text = String(data: buffer, encoding: .utf8)
+      ?? String(data: buffer, encoding: .isoLatin1)
+      ?? ""
+    let unescaped = text.replacingOccurrences(of: "\\/", with: "/")
+    if let candidate = Self.videoURL(in: unescaped),
+       Self.isDirectVideo(candidate) {
+      finish(with: candidate)
+      dataTask.cancel()
+      return
+    }
     if buffer.count >= maxBytes {
       dataTask.cancel()
     }
   }
 
-  func urlSession(_ session: URLSession, task: URLSessionTask,
-                  didCompleteWithError error: Error?) {
+  private func finish(with candidate: String?) {
     guard let block = completion else { return }
     completion = nil
+    if let candidate = candidate, let requestedURL = requestedURL {
+      cache[requestedURL.absoluteString] = (candidate, Date())
+    }
+    block(candidate)
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask,
+                  didCompleteWithError error: Error?) {
+    guard completion != nil else { return }
     let rawURL = finalURL?.absoluteString
       ?? task.currentRequest?.url?.absoluteString
       ?? requestedURL?.absoluteString
@@ -333,12 +361,7 @@ final class ShortShareResolver: NSObject, URLSessionDataDelegate {
     } else {
       candidate = rawCandidate
     }
-    if let candidate = candidate, let requestedURL = requestedURL {
-      cache[requestedURL.absoluteString] = (candidate, Date())
-      block(candidate)
-    } else {
-      block(nil)
-    }
+    finish(with: candidate)
   }
 
   private static let videoPattern = try! NSRegularExpression(
