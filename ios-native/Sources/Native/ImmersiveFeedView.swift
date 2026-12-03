@@ -38,6 +38,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var lastProgressSave: CFTimeInterval = 0
   private var token = 0
   private var loadFeedbackTimer: Timer?
+  private var feedFirstFrameAt: CFTimeInterval?
   private var active = false
   private var suspended = false
   private var moreRequested = false
@@ -382,15 +383,22 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       guard let self = self, self.active, !self.handoffTaken else { return }
       self.playerView.alpha = 1
       self.backdropHost.alpha = 1
-      self.page(at: self.currentIndex)?.hideLoading()
-      // A ready video that finished loading while the feed was suspended must
-      // update the page UI, but it must not start audio in the background.
-      guard !self.suspended else { return }
+      // Keep the detailed HUD through the first frame. AVPlayer can report
+      // ready a moment before the layer actually draws, and the cover image
+      // must not be left alone under a blank loading box.
+      if self.suspended {
+        self.page(at: self.currentIndex)?.hideLoading()
+        return
+      }
+      self.feedFirstFrameAt = nil
+      self.page(at: self.currentIndex)?.showLoading()
+      self.startLoadFeedbackTimer()
       self.engine.play()
       self.danmakuOverlay.setPlaybackActive(true, at: self.engine.currentTime)
     }
     engine.onError = { [weak self] _ in
       guard let self = self else { return }
+      self.feedFirstFrameAt = nil
       self.playerView.alpha = 0
       self.backdropHost.alpha = 0
       self.danmakuOverlay.setPlaybackActive(false, at: self.engine.currentTime)
@@ -404,6 +412,10 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       guard let self = self, self.active, !self.handoffTaken else { return }
       guard let page = self.page(at: self.currentIndex) else { return }
       if status.isActive {
+        page.showLoading()
+        self.startLoadFeedbackTimer()
+      } else if status.phase == .playing {
+        // Do not drop the HUD on .playing alone: wait for the first frame.
         page.showLoading()
         self.startLoadFeedbackTimer()
       } else {
@@ -522,6 +534,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
     let item = items[index]
     let page = pages[index]
+    feedFirstFrameAt = nil
     page.setPaused(false)
     page.showLoading()
     page.prepareActions()
@@ -577,6 +590,31 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       guard let self = self, self.active, !self.handoffTaken,
             let page = self.page(at: self.currentIndex) else { return }
       let feedback = self.engine.loadFeedback()
+      if self.engine.isPlaying, self.engine.playerLayer.isReadyForDisplay {
+        if self.feedFirstFrameAt == nil {
+          self.feedFirstFrameAt = CACurrentMediaTime()
+        }
+        let shown = CACurrentMediaTime() - (self.feedFirstFrameAt ?? 0)
+        if shown >= 0.5 {
+          self.stopLoadFeedbackTimer()
+          page.hideLoading()
+          return
+        }
+        page.showLoadFeedback(VideoLoadFeedback(
+          active: true, stage: "正在起播…", detail: feedback.detail))
+        return
+      }
+      if self.engine.isPlaying,
+         !self.engine.playerLayer.isReadyForDisplay {
+        page.showLoadFeedback(VideoLoadFeedback(
+          active: true, stage: "正在显示第一帧…", detail: feedback.detail))
+        return
+      }
+      if !self.engine.isPlaying, !feedback.active {
+        self.stopLoadFeedbackTimer()
+        page.hideLoading()
+        return
+      }
       guard feedback.active else { return }
       page.showLoadFeedback(feedback)
     }
