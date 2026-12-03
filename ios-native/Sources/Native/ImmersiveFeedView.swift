@@ -33,6 +33,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     let source: PlaySource
   }
   private var preloadedVideos: [String: PreloadedVideo] = [:]
+  private var preloadQueue: [(item: VideoItem, source: PlaySource, key: String)] = []
+  private var preloadInFlight = false
+  private var preloadToken = 0
   private let mediaPreloadAhead = 5
   private var handoffTaken = false
   private var lastProgressSave: CFTimeInterval = 0
@@ -228,6 +231,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   /// rendering while its container morphs from full screen into the top half.
   func takeHandoff() -> PreviewHandoff? {
     stopLoadFeedbackTimer()
+    preloadQueue.removeAll()
+    preloadToken += 1
+    preloadInFlight = false
     guard active, !handoffTaken, pages.indices.contains(currentIndex),
           let source = lastSource, engine.player.currentItem != nil,
           playerView.superview != nil else { return nil }
@@ -707,7 +713,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
                 case .success(let source) = result,
                 !source.url.isEmpty,
                 self.preloadedVideos[key] == nil else { return }
-          self.preloadVideo(item: item, source: source, key: key)
+          self.enqueuePreload(item: item, source: source, key: key)
         }
       } else if offset >= mediaPreloadAhead {
         BiliAPI.shared.prefetchPlayQuality(
@@ -721,16 +727,71 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     return "\(item.bvid):\(item.cid):\(PlaybackSettings.previewQuality)"
   }
 
-  private func preloadVideo(item: VideoItem, source: PlaySource, key: String) {
+  private func enqueuePreload(
+    item: VideoItem, source: PlaySource, key: String
+  ) {
+    guard active, !suspended, !handoffTaken,
+          preloadedVideos[key] == nil,
+          !preloadQueue.contains(where: { $0.key == key }) else { return }
+    preloadQueue.append((item, source, key))
+    startNextPreload()
+  }
+
+  /// Warm the next five videos one at a time. Starting all five DASH engines
+  /// together made them fight the playing video for the same CDN connections.
+  private func startNextPreload() {
+    guard !preloadInFlight, !preloadQueue.isEmpty else { return }
+    let next = preloadQueue.removeFirst()
+    guard active, !suspended, !handoffTaken,
+          preloadedVideos[next.key] == nil,
+          let index = items.firstIndex(where: {
+            $0.bvid == next.item.bvid && $0.cid == next.item.cid
+          }),
+          index > currentIndex,
+          index <= currentIndex + mediaPreloadAhead else {
+      startNextPreload()
+      return
+    }
+    preloadInFlight = true
+    preloadToken += 1
+    let token = preloadToken
+    let finish: () -> Void = { [weak self] in
+      guard let self = self, token == self.preloadToken else { return }
+      self.preloadToken += 1
+      self.preloadInFlight = false
+      self.startNextPreload()
+    }
+    preloadVideo(
+      item: next.item, source: next.source, key: next.key,
+      completion: finish)
+    // DASH can spend a long time finding its index. Do not let a slow preload
+    // block the other four forever.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+      guard let self = self, token == self.preloadToken else { return }
+      self.preloadToken += 1
+      self.preloadInFlight = false
+      self.startNextPreload()
+    }
+  }
+
+  private func preloadVideo(
+    item: VideoItem, source: PlaySource, key: String,
+    completion: @escaping () -> Void
+  ) {
     guard active, !suspended, !handoffTaken,
           preloadedVideos[key] == nil,
           let index = items.firstIndex(where: {
             $0.bvid == item.bvid && $0.cid == item.cid
           }),
           index > currentIndex,
-          index <= currentIndex + mediaPreloadAhead else { return }
+          index <= currentIndex + mediaPreloadAhead else {
+      completion()
+      return
+    }
     let preload = VideoEngine(name: "immersive-preload")
     preload.playerLayer.videoGravity = .resizeAspect
+    preload.onReady = { completion() }
+    preload.onError = { _ in completion() }
     preload.load(
       url: source.url,
       backup: source.backup,
@@ -766,6 +827,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   }
 
   private func releasePreloads() {
+    preloadQueue.removeAll()
+    preloadToken += 1
+    preloadInFlight = false
     for value in preloadedVideos.values {
       value.engine.stop()
     }

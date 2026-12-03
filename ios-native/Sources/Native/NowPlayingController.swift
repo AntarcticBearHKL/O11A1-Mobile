@@ -15,6 +15,8 @@ final class NowPlayingController {
   private var artworkKey = ""
   private var artwork: MPMediaItemArtwork?
   private var lastUpdate: CFTimeInterval = 0
+  private var lastTrace: CFTimeInterval = 0
+  private var timer: Timer?
 
   private init() {}
 
@@ -25,6 +27,7 @@ final class NowPlayingController {
     UIApplication.shared.beginReceivingRemoteControlEvents()
     artworkKey = ""
     artwork = nil
+    startTimer()
     update(force: true)
     O11A1Trace.mark(
       "nowplaying", "activate bvid=\(player.item.bvid) title=\(player.item.title)")
@@ -33,8 +36,21 @@ final class NowPlayingController {
   func deactivate(_ player: PlayerViewController) {
     guard self.player === player else { return }
     self.player = nil
+    timer?.invalidate()
+    timer = nil
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     O11A1Trace.mark("nowplaying", "deactivate")
+  }
+
+  /// A CADisplayLink stops when the app is backgrounded, but the lock screen
+  /// clock must keep moving while the DASH audio player is still playing.
+  private func startTimer() {
+    timer?.invalidate()
+    let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+      self?.update(force: true)
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    self.timer = timer
   }
 
   /// Called from the player's progress tick. The lock screen only needs about
@@ -63,6 +79,14 @@ final class NowPlayingController {
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     MPNowPlayingInfoCenter.default().playbackState =
       player.nowPlayingIsPlaying ? .playing : .paused
+
+    if now - lastTrace >= 5 {
+      lastTrace = now
+      O11A1Trace.mark(
+        "nowplaying",
+        "tick t=\(String(format: "%.1f", player.nowPlayingTime)) " +
+        "playing=\(player.nowPlayingIsPlaying ? 1 : 0)")
+    }
 
     if artworkKey != item.pic {
       artworkKey = item.pic

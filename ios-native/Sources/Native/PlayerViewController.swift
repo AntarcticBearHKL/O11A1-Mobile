@@ -798,7 +798,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     bottomPanel.isUserInteractionEnabled = false
     [ownerLabel, ownerButton, qualityLabel, speedLabel, commentsButton,
      likeButton, coinButton, favButton].forEach { $0.removeFromSuperview() }
-    _ = ensurePlayerContent()
+    // PlayerContentViewController is intentionally not built here. It is a
+    // large view tree (comments, related, pages) and creating it in
+    // viewDidLoad made the feed-to-half-screen handoff hitch. start() builds
+    // it after the video is already laid out (or defers it for immersive).
     speedFeedback.prepare()
     beginDanmakuLog()
     if previewHandoff?.engine != nil {
