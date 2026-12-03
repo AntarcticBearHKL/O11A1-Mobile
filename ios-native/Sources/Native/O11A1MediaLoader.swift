@@ -90,6 +90,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     var cancelled = false
     var infoDone = true
     var dataDone = true
+    var respondedBytes = 0
 
     init(request: AVAssetResourceLoadingRequest, asset: AssetInfo) {
       self.request = request
@@ -222,6 +223,13 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     let request = context.request
     context.infoDone = request.contentInformationRequest == nil
     context.dataDone = request.dataRequest == nil
+    O11A1Trace.mark(
+      "loader",
+      "begin info=\(request.contentInformationRequest != nil) " +
+      "data=\(request.dataRequest != nil) " +
+      "off=\(request.dataRequest?.requestedOffset ?? -1) " +
+      "len=\(request.dataRequest?.requestedLength ?? -1) " +
+      "open=\(request.dataRequest?.requestsAllDataToEndOfResource ?? false)")
     if let infoRequest = request.contentInformationRequest {
       loadContentInfo(context, infoRequest)
     }
@@ -256,62 +264,38 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
       maybeFinish(context)
       return
     }
-    var request = makeRequest(info)
-    request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
-    context.range = "bytes=0-1 (info)"
-    schedulePart(priority: info.priority) { [weak self] in
+    // Fetch the first 1MB block instead of a 0-1 probe. Its Content-Range
+    // carries the real total, and the block is immediately useful to
+    // AVPlayer. This mirrors the content-information request that worked in
+    // build 340.
+    context.range = "block 0 (info)"
+    fetchBlock(info, index: 0) { [weak self] result in
       guard let self = self else { return }
-      let box = TaskBox()
-      box.task = self.session.dataTask(with: request) {
-        [weak self] _, response, error in
-        guard let self = self else { return }
-        if let task = box.task { self.unregister(task) }
-        self.partFinished()
-        self.stateQueue.async {
-          guard !context.cancelled, !context.finished else { return }
-          if let error = error {
-            if context.request.dataRequest == nil {
-              self.finish(context, error: error)
-            } else {
-              context.infoDone = true
-              self.maybeFinish(context)
-            }
-            return
-          }
-          guard let http = response as? HTTPURLResponse,
-                http.statusCode < 400 else {
-            if context.request.dataRequest == nil {
-              self.finish(context, error: NSError(
-                domain: "O11A1MediaLoader",
-                code: (response as? HTTPURLResponse)?.statusCode ?? 0,
-                userInfo: [NSLocalizedDescriptionKey: "media info failed"]))
-            } else {
-              context.infoDone = true
-              self.maybeFinish(context)
-            }
-            return
-          }
-          var total = http.expectedContentLength
-          if let range = http.value(forHTTPHeaderField: "Content-Range"),
-             let value = range.split(separator: "/").last,
-             let parsed = Int64(value) {
-            total = parsed
-          }
-          if total > 0 {
-            info.total = total
-            infoRequest.contentLength = total
-          }
-          infoRequest.contentType = info.uti
-          infoRequest.isByteRangeAccessSupported = true
+      guard !context.cancelled, !context.finished else { return }
+      switch result {
+      case .failure(let error):
+        if context.request.dataRequest == nil {
+          self.finish(context, error: error)
+        } else {
           context.infoDone = true
           self.maybeFinish(context)
         }
-      }
-      if let task = box.task {
-        self.register(
-          task: task, headers: info.headers,
-          range: request.value(forHTTPHeaderField: "Range"))
-        task.resume()
+      case .success(let data):
+        O11A1Trace.mark(
+          "loader",
+          "info block=\(data.count) total=\(info.total) " +
+          "hasData=\(context.request.dataRequest != nil)")
+        if info.total > 0 {
+          infoRequest.contentType = info.uti
+          infoRequest.contentLength = info.total
+          infoRequest.isByteRangeAccessSupported = true
+          context.infoDone = true
+          self.maybeFinish(context)
+        } else {
+          self.finish(context, error: NSError(
+            domain: "O11A1MediaLoader", code: -14,
+            userInfo: [NSLocalizedDescriptionKey: "media total unknown"]))
+        }
       }
     }
   }
@@ -366,6 +350,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
           }
           let slice = data.subdata(in: begin..<data.count)
           if !slice.isEmpty {
+            context.respondedBytes += slice.count
             dataRequest.respond(with: slice)
           }
           next = blockStart + Int64(data.count)
@@ -439,6 +424,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
         self.completeData(context)
         return
       }
+      context.respondedBytes += output.count
       dataRequest.respond(with: output)
       self.completeData(context)
     }
@@ -589,6 +575,20 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
             userInfo: [NSLocalizedDescriptionKey: "server ignored byte range"])))
           return
         }
+        if let range = http.value(forHTTPHeaderField: "Content-Range"),
+           let value = range.split(separator: "/").last,
+           let parsed = Int64(value), parsed > 0 {
+          self.stateQueue.async {
+            if info.total <= 0 { info.total = parsed }
+          }
+        }
+        if info.total <= 0, start == 0 {
+          O11A1Trace.mark(
+            "loader",
+            "part first status=\(http.statusCode) " +
+            "cr=\(http.value(forHTTPHeaderField: "Content-Range") ?? "-") " +
+            "expected=\(http.expectedContentLength)")
+        }
         var payload = data ?? Data()
         if http.statusCode == 200 {
           let expected = Int(end - start + 1)
@@ -688,7 +688,9 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     O11A1Trace.mark(
       "loader",
       "done range=\(context.range.isEmpty ? "-" : context.range) " +
-      "\(elapsed)ms err=\(error?.localizedDescription ?? "-")")
+      "\(elapsed)ms total=\(context.asset.total) " +
+      "sent=\(context.respondedBytes) " +
+      "err=\(error?.localizedDescription ?? "-")")
     if context.cancelled { return }
     if let error = error {
       NSLog(
