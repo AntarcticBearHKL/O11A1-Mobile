@@ -139,6 +139,7 @@ final class CommentImageStrip: UIView {
     guard let index = gesture.view?.tag, urls.indices.contains(index) else {
       return
     }
+    Haptics.tap()
     CommentImageViewer.present(urls, startIndex: index)
   }
 }
@@ -364,6 +365,7 @@ private final class ZoomPageView: UIView, UIScrollViewDelegate {
   }
 
   @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+    Haptics.tap()
     if scroll.zoomScale > 1.01 {
       scroll.setZoomScale(1, animated: true)
       return

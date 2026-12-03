@@ -202,3 +202,23 @@ enum O11A1Orientation {
     }
   }
 }
+
+/// Retained, pre-warmed taptic generators. Creating a generator at the moment
+/// of the tap often drops the first impact because the engine is still cold.
+enum Haptics {
+  private static let light = UIImpactFeedbackGenerator(style: .light)
+  private static let medium = UIImpactFeedbackGenerator(style: .medium)
+
+  static func tap() {
+    light.prepare()
+    light.impactOccurred()
+    light.prepare()
+  }
+
+  static func toggle() {
+    medium.prepare()
+    medium.impactOccurred()
+    medium.prepare()
+  }
+}
+

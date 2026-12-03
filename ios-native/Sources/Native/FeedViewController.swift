@@ -875,6 +875,7 @@ final class FeedViewController: UIViewController,
   private func open(_ item: VideoItem, source: UIView) {
     guard !isEdgeSwipeSuppressed,
           !suppressCardTapForTouch, !isFeedScrolling() else { return }
+    Haptics.tap()
     if item.seasonId > 0 || item.kind == "season" {
       onSeason?(item)
       return
