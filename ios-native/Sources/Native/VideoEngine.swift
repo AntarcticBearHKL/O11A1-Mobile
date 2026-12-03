@@ -470,28 +470,53 @@ final class VideoEngine: NSObject {
     }
     loadWatchdog = watchdog
     DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: watchdog)
-    // Temporary start-up diagnostics: show whether the item is still unknown
-    // (no moov yet) or already parsed but waiting for a buffer target.
-    for step in 1...9 {
-      DispatchQueue.main.asyncAfter(deadline: .now() + Double(step)) {
-        [weak self, weak item] in
-        guard let self = self, let item = item,
-              self.player.currentItem === item,
-              item.status != .readyToPlay else { return }
+    // Temporary start-up diagnostics. The poll runs off the main queue so a
+    // busy UI cannot delay the measurements, and never calls a blocking
+    // AVAsset property. The heartbeat reports how long the main queue was
+    // unavailable while the player was loading.
+    let pollQueue = DispatchQueue(label: "o11a1.media.startup.poll")
+    let poll = DispatchSource.makeTimerSource(queue: pollQueue)
+    var lastStatus = -1
+    var polls = 0
+    poll.schedule(deadline: .now() + 0.4, repeating: 0.4,
+                  leeway: .milliseconds(80))
+    poll.setEventHandler { [weak self, weak item] in
+      guard let self = self, let item = item,
+            self.player.currentItem === item else {
+        poll.cancel()
+        return
+      }
+      polls += 1
+      let status = item.status.rawValue
+      if status != lastStatus || status == 1 || polls >= 20 {
+        lastStatus = status
         let seconds = item.duration.seconds
-        let duration = seconds.isFinite ? "\(String(format: "%.1f", seconds))" : "nan"
+        let duration = seconds.isFinite
+          ? String(format: "%.1f", seconds) : "nan"
         let log = item.accessLog()?.events.last
-        let ranges = item.loadedTimeRanges.compactMap {
-          ($0 as? NSValue)?.timeRangeValue
-        }.map { "\(String(format: "%.1f", $0.start.seconds))+\(String(format: "%.1f", $0.duration.seconds))" }
         O11A1Trace.mark(
           "media",
-          "\(self.traceName) tick \(step)s status=\(item.status.rawValue) " +
-          "dur=\(duration) playable=\(item.asset.isPlayable) " +
-          "empty=\(item.isPlaybackBufferEmpty) keep=\(item.isPlaybackLikelyToKeepUp) " +
-          "ranges=\(ranges.joined(separator: ",")) bytes=\(log?.numberOfBytesTransferred ?? 0)")
+          "\(self.traceName) poll t=\(Int(O11A1Trace.since(self.installStartedAt) * 1000))ms " +
+          "status=\(status) dur=\(duration) bytes=\(log?.numberOfBytesTransferred ?? 0)")
+      }
+      if status == 1 || polls >= 20 { poll.cancel() }
+    }
+    poll.resume()
+    let heartbeatQueue = DispatchQueue(label: "o11a1.media.startup.heartbeat")
+    let heartbeat = DispatchSource.makeTimerSource(queue: heartbeatQueue)
+    heartbeat.schedule(deadline: .now() + 0.2, repeating: 0.2,
+                       leeway: .milliseconds(50))
+    heartbeat.setEventHandler {
+      let sent = CACurrentMediaTime()
+      DispatchQueue.main.async {
+        let lag = CACurrentMediaTime() - sent
+        if lag > 0.2 {
+          O11A1Trace.mark("media", "main stall \(Int(lag * 1000))ms")
+        }
       }
     }
+    heartbeat.resume()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 13) { heartbeat.cancel() }
     let diagnose = DispatchWorkItem { [weak self, weak item] in
       guard let self = self, let item = item,
             self.player.currentItem === item else { return }
