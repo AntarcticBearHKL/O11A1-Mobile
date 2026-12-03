@@ -36,7 +36,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var preloadQueue: [(item: VideoItem, source: PlaySource, key: String)] = []
   private var preloadInFlight = false
   private var preloadToken = 0
-  private let mediaPreloadAhead = 5
+  private let mediaPreloadAhead = 0
   private var handoffTaken = false
   private var lastProgressSave: CFTimeInterval = 0
   private var token = 0
@@ -552,12 +552,11 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       adoptPreloaded(preloaded, page: page, item: item)
       return
     }
-    // The feed must start from a fast-start progressive file. DASH's index is
-    // small but AVPlayer still waits on the proxy's range response in the feed,
-    // so the picture would not appear until far too much data arrived. The
-    // player upgrades to the configured DASH quality after handoff.
-    BiliAPI.shared.playProgressiveQuality(
-      item, qn: min(64, PlaybackSettings.previewQuality)
+    // DASH stays at the configured quality. The proxy answers the first
+    // range with a bounded 4MB window so AVPlayer can parse the moov/sidx at
+    // the front instead of reading the whole track before the first frame.
+    BiliAPI.shared.playQuality(
+      item, qn: PlaybackSettings.previewQuality
     ) { [weak self] result in
       guard let self = self, requestToken == self.token,
             self.active, !self.suspended else { return }
@@ -707,8 +706,8 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       }
       let key = feedKey(item)
       if offset < mediaPreloadAhead, preloadedVideos[key] == nil {
-        BiliAPI.shared.playProgressiveQuality(
-          item, qn: min(64, PlaybackSettings.previewQuality)
+        BiliAPI.shared.playQuality(
+          item, qn: PlaybackSettings.previewQuality
         ) {
           [weak self] result in
           guard let self = self, self.active, !self.suspended,
