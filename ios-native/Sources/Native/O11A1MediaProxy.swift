@@ -44,6 +44,7 @@ final class O11A1MediaProxy {
     var lastAccess = Date()
     var cancelled = false
     var didWarm = false
+    var prefetchAllStarted = false
     var preloadLimit: Int64?
     var phase: Phase
     var measuredSpeed: Double = 0
@@ -94,7 +95,7 @@ final class O11A1MediaProxy {
   // body before it reports ready. Chunked transfer keeps the range honest
   // while letting AVFoundation parse the moov/sidx as the bytes arrive.
   private let chunkedThreshold: Int64 = 2 * 1024 * 1024
-  private let maxChunks = 48
+  private let maxChunks = 512
   private let startSemaphore = DispatchSemaphore(value: 0)
 
   private var listener: NWListener?
@@ -109,14 +110,14 @@ final class O11A1MediaProxy {
 
   private init() {
     var list: [URLSession] = []
-    for _ in 0..<3 {
+    for _ in 0..<6 {
       let config = URLSessionConfiguration.ephemeral
       config.timeoutIntervalForRequest = 8
       config.timeoutIntervalForResource = 60
       config.requestCachePolicy = .reloadIgnoringLocalCacheData
       config.httpShouldSetCookies = false
       config.httpCookieStorage = nil
-      config.httpMaximumConnectionsPerHost = 2
+      config.httpMaximumConnectionsPerHost = 4
       list.append(URLSession(configuration: config))
     }
     sessions = list
@@ -192,6 +193,9 @@ final class O11A1MediaProxy {
       contentType: contentType, preload: preload)
     stateQueue.sync { assets[token] = asset }
     probe(asset)
+    if !preload {
+      prefetchAll(asset)
+    }
     var components = URLComponents()
     components.scheme = "http"
     components.host = "127.0.0.1"
@@ -610,6 +614,37 @@ final class O11A1MediaProxy {
       O11A1Trace.mark("media", "proxy chunk failed host=\(URL(string: url)?.host ?? "?") status=\(status)")
     }
     return nil
+  }
+
+  /// Pull the active asset through every available connection instead of
+  /// waiting for AVPlayer's single sequential range request. The chunks land
+  /// in the shared cache, so the player's range read is memory-speed once the
+  /// parallel fetch is ahead of it.
+  private func prefetchAll(_ asset: Asset) {
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      guard let self = self else { return }
+      asset.lock.lock()
+      if asset.prefetchAllStarted {
+        asset.lock.unlock()
+        return
+      }
+      asset.prefetchAllStarted = true
+      asset.lock.unlock()
+      let total = self.ensureTotal(asset)
+      guard total > 0 else { return }
+      let count = (total + self.chunkSize - 1) / self.chunkSize
+      let workers = 8
+      for lane in 0..<workers {
+        DispatchQueue.global(qos: .userInitiated).async {
+          var index = Int64(lane)
+          while index < count {
+            if self.assetIsCancelled(asset) { break }
+            _ = self.fetchChunk(asset, index: index, lane: lane)
+            index += Int64(workers)
+          }
+        }
+      }
+    }
   }
 
   private func ensureTotal(_ asset: Asset) -> Int64 {

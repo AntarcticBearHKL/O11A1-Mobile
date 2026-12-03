@@ -863,11 +863,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             adopted.play()
           }
         }
-        if handoff.quality > 0,
-           handoff.quality < ThemeManager.shared.quality,
-           !self.upgradePending, !self.upgradeAdopted {
-          self.loadQuality(ThemeManager.shared.quality, upgrade: true)
-        }
       }
       // A preview can be adopted while its own saved-position seek is still
       // pending. Wait for that seek before showing/playing it so the first
@@ -2764,63 +2759,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   /// A full DASH track can spend 10s+ reading its index before ready, which
   /// leaves the viewer on "connecting CDN" with no picture.
   private func loadInitialQuality(_ qn: Int) {
-    let qn = PlaybackSettings.clampQuality(qn)
-    guard item.roomId == 0, item.epId == 0, !item.bvid.isEmpty else {
-      loadQuality(qn)
-      return
-    }
-    currentQuality = qn
-    loadToken += 1
-    let token = loadToken
-    firstFrameAt = nil
-    engine.loadStageNote = "正在请求播放地址…"
-    applyLoadStatus(VideoLoadStatus(phase: .connecting, bytesPerSecond: 0))
-    loadingView.show("正在请求播放地址…", detail: "快速起播 720P · 升级 \(qn)P")
-    BiliAPI.shared.playProgressiveQuality(item, qn: min(64, qn)) {
-      [weak self] result in
-      guard let self = self, token == self.loadToken else { return }
-      switch result {
-      case .success(let source):
-        self.pendingFastUpgradeQn = qn
-        self.qualityLabel.text = source.qualityLabel.isEmpty
-          ? "\(min(64, qn))P" : source.qualityLabel
-        if source.quality > 0 {
-          self.currentQuality = source.quality
-          PlaybackSettings.effectiveQuality = source.quality
-        }
-        if !source.availableQn.isEmpty {
-          self.availableQualities = source.availableQn
-          self.refreshQualityToolbar()
-        }
-        let startAt = self.resumePosition()
-        O11A1Trace.mark(
-          "player",
-          "fast progressive start qn=\(qn) host=\(URL(string: source.url)?.host ?? "?") " +
-          "startAt=\(String(format: "%.1f", startAt))")
-        self.engine.load(
-          url: source.url,
-          backup: source.backup,
-          backups: source.backups,
-          audio: source.audio,
-          audioBackup: source.audioBackup,
-          audioBackups: source.audioBackups,
-          headers: BiliAPI.shared.mediaHeaders,
-          autoplay: !self.userPaused,
-          muted: false,
-          loop: self.loopMode == .single,
-          startAt: startAt,
-          bitrate: source.bitrate,
-          qualityLabel: source.qualityLabel
-        )
-        if self.userPaused { self.engine.pause() }
-        self.adoptPlaybackCid(source.cid)
-      case .failure(let error):
-        O11A1Trace.mark(
-          "player",
-          "fast progressive failed \(error.localizedDescription); use DASH")
-        self.loadQuality(qn)
-      }
-    }
+    // One stream everywhere: the same DASH 1080P track as the feed. No 720P
+    // fast-start track and no automatic upgrade, so playback cannot switch
+    // resolution underneath the viewer.
+    loadQuality(min(80, PlaybackSettings.clampQuality(qn)))
   }
 
   @objc private func retryPlayback() {
