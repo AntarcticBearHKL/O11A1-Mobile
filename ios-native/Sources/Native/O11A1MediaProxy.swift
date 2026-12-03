@@ -60,7 +60,7 @@ final class O11A1MediaProxy {
       self.phase = contentType.hasPrefix("audio") ? .downloading : .probing
       self.best = urls.first ?? ""
       self.preloadLimit = preload
-        ? (contentType.hasPrefix("audio") ? 4 * 1024 * 1024 : 16 * 1024 * 1024)
+        ? (contentType.hasPrefix("audio") ? 4 * 1024 * 1024 : 24 * 1024 * 1024)
         : nil
       self.probeGroup.enter()
     }
@@ -89,11 +89,10 @@ final class O11A1MediaProxy {
   // Smaller windows start faster: the first chunk is on screen sooner and a
   // slow mirror can be dropped after 4s instead of stalling the whole 1MB.
   private let chunkSize: Int64 = 256 * 1024
-  // AVPlayer asks for bytes=0- (the whole file) after its 2-byte probe.
-  // Streaming all of it makes it read to the tail before the first frame.
-  // Return a bounded window instead; the file's moov/sidx is at the front,
-  // and AVPlayer will ask for the next range when it actually needs it.
-  private let maxResponseSize: Int64 = 4 * 1024 * 1024
+  // AVPlayer rejects a 206 whose Content-Range is a subset of an open-ended
+  // bytes=0- request (NSURLErrorDomain -1) and falls back to the sequential
+  // loader. Keep the range honest and use the smaller 1080P track instead.
+  private let maxResponseSize: Int64 = Int64.max
   private let maxChunks = 48
   private let startSemaphore = DispatchSemaphore(value: 0)
 

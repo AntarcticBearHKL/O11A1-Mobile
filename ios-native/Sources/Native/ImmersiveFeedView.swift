@@ -36,7 +36,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var preloadQueue: [(item: VideoItem, source: PlaySource, key: String)] = []
   private var preloadInFlight = false
   private var preloadToken = 0
-  private let mediaPreloadAhead = 0
+  private let mediaPreloadAhead = 5
   private var handoffTaken = false
   private var lastProgressSave: CFTimeInterval = 0
   private var token = 0
@@ -552,11 +552,11 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       adoptPreloaded(preloaded, page: page, item: item)
       return
     }
-    // DASH stays at the configured quality. The proxy answers the first
-    // range with a bounded 4MB window so AVPlayer can parse the moov/sidx at
-    // the front instead of reading the whole track before the first frame.
+    // DASH 1080P standard track. The 1080P+ HEVC/HDR track can be 250MB for
+    // a short clip and is what made the feed wait; 1080P is ~19MB and still
+    // full resolution. The player upgrades to 1080P+ after handoff.
     BiliAPI.shared.playQuality(
-      item, qn: PlaybackSettings.previewQuality
+      item, qn: min(80, PlaybackSettings.previewQuality)
     ) { [weak self] result in
       guard let self = self, requestToken == self.token,
             self.active, !self.suspended else { return }
@@ -707,7 +707,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       let key = feedKey(item)
       if offset < mediaPreloadAhead, preloadedVideos[key] == nil {
         BiliAPI.shared.playQuality(
-          item, qn: PlaybackSettings.previewQuality
+          item, qn: min(80, PlaybackSettings.previewQuality)
         ) {
           [weak self] result in
           guard let self = self, self.active, !self.suspended,
