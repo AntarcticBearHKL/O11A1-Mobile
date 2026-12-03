@@ -1244,6 +1244,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       cidResolveWork = nil
       missingCidReported = false
       danmakuOverlay.isHidden = false
+      view.bringSubviewToFront(danmakuOverlay)
       danmakuOverlay.load(cid: cid)
       return
     }
@@ -1257,7 +1258,20 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
   private func resolveDanmakuCid(attempt: Int) {
     guard item.roomId == 0, danmakuOverlay.enabled, !closing,
-          !isMiniWindow, view.window != nil else { return }
+          !isMiniWindow else { return }
+    if view.window == nil {
+      // loadDanmaku runs from viewDidLoad, before the view is in a window.
+      // Resolve as soon as the player actually appears instead of dropping the
+      // request and leaving the overlay empty for the whole session.
+      guard attempt < 25, !isMiniWindow else { return }
+      let work = DispatchWorkItem { [weak self] in
+        self?.resolveDanmakuCid(attempt: attempt + 1)
+      }
+      cidResolveWork?.cancel()
+      cidResolveWork = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
+      return
+    }
     if item.cid > 0 {
       loadDanmaku(cid: item.cid)
       return
@@ -1383,6 +1397,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     NowPlayingController.shared.activate(self)
     if item.roomId == 0, !isMiniWindow {
       restartDanmakuPlayback()
+      if item.cid <= 0, danmakuOverlay.enabled {
+        resolveDanmakuCid(attempt: 0)
+      }
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in
       guard let self = self, self.view.window != nil,

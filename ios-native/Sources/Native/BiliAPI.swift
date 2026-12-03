@@ -164,7 +164,8 @@ final class BiliAPI {
       return
     }
     run({ self.client.playLow(bvid: item.bvid, cid: item.cid) }) { result in
-      self.finishPlay(result, cacheKey: key, completion)
+      self.finishPlay(
+        result, cacheKey: key, fallbackCid: item.cid, completion)
     }
   }
 
@@ -195,7 +196,9 @@ final class BiliAPI {
       case .success(let json):
         O11A1Trace.mark("api", "playQuality OK \(key) \(O11A1Trace.since(started)) quality=\(o11a1String(json["qualityLabel"]))")
       }
-      self.finishPlay(result, cacheKey: key) { [weak self] finalResult in
+      self.finishPlay(
+        result, cacheKey: key, fallbackCid: item.cid
+      ) { [weak self] finalResult in
         guard let self = self else {
           completion(finalResult)
           return
@@ -246,6 +249,7 @@ final class BiliAPI {
   func finishPlay(
     _ result: Result<[String: Any], Error>,
     cacheKey: String? = nil,
+    fallbackCid: Int64 = 0,
     _ completion: @escaping (Result<PlaySource, Error>) -> Void
   ) {
     switch result {
@@ -262,7 +266,8 @@ final class BiliAPI {
       source.quality = o11a1Int(json["quality"])
       source.qualityLabel = o11a1String(json["qualityLabel"])
       source.bitrate = Double(o11a1Int(json["bitrate"]))
-      source.cid = o11a1Int64(json["cid"])
+      let resolvedCid = o11a1Int64(json["cid"])
+      source.cid = resolvedCid > 0 ? resolvedCid : fallbackCid
       source.availableQn = (json["availableQn"] as? [Any])?
         .map { o11a1Int($0) }
         .filter { $0 > 0 } ?? []
@@ -374,7 +379,7 @@ final class BiliAPI {
       self.client.playProgressiveQuality(
         bvid: item.bvid, cid: item.cid, qn: qn)
     }) { result in
-      self.finishPlay(result, completion)
+      self.finishPlay(result, fallbackCid: item.cid, completion)
     }
   }
 
@@ -390,7 +395,7 @@ final class BiliAPI {
       self.client.playPgcProgressive(
         epId: epId, bvid: bvid, cid: cid, qn: qn)
     }) { result in
-      self.finishPlay(result, completion)
+      self.finishPlay(result, fallbackCid: cid, completion)
     }
   }
 

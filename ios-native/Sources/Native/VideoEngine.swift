@@ -73,6 +73,8 @@ final class VideoEngine: NSObject {
   private var loggedPlaying = false
   private var loggedBufferStart = false
   private var loggedAudioStart = false
+  private var pendingPlayForAudio = false
+  private var audioGateTimeout: DispatchWorkItem?
 
   var onTime: ((Double, Double) -> Void)?
   var onPlaying: ((Bool) -> Void)?
@@ -259,6 +261,9 @@ final class VideoEngine: NSObject {
     self.videoQualityLabel = qualityLabel
     self.videoReady = false
     self.audioSuspended = false
+    self.pendingPlayForAudio = false
+    audioGateTimeout?.cancel()
+    audioGateTimeout = nil
     O11A1MediaProxy.shared.release(token: proxyVideoToken)
     O11A1MediaProxy.shared.release(token: proxyAudioToken)
     proxyVideoToken = nil
@@ -410,8 +415,9 @@ final class VideoEngine: NSObject {
             )
           }
           if self.videoReady, !self.audioSuspended,
-             self.player.timeControlStatus == .playing {
-            self.resumeAudio()
+             (self.pendingPlayForAudio ||
+              self.player.timeControlStatus == .playing) {
+            self.startPlaybackNow()
           }
         }
       } else if observed.status == .failed {
@@ -468,6 +474,38 @@ final class VideoEngine: NSObject {
         "media",
         "\(traceName) audio start at=\(String(format: "%.2f", player.currentTime().seconds)) \(O11A1Trace.since(installStartedAt))")
     }
+  }
+
+  private var isAudioReady: Bool {
+    return audioPlayer?.currentItem?.status == .readyToPlay
+  }
+
+  /// True while a separate audio track exists but has not finished preparing.
+  /// The picture must not start before it, otherwise the feed shows a moving
+  /// video with no sound for several seconds.
+  private var needsAudioGate: Bool {
+    return wantsSeparateAudio && audioPlayer?.currentItem != nil && !isAudioReady
+  }
+
+  private func armAudioGateTimeout() {
+    audioGateTimeout?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, self.pendingPlayForAudio else { return }
+      O11A1Trace.mark(
+        "media", "\(self.traceName) audio gate timeout; start video")
+      self.startPlaybackNow()
+    }
+    audioGateTimeout = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
+  }
+
+  private func startPlaybackNow() {
+    guard shouldAutoplay, !userPaused else { return }
+    pendingPlayForAudio = false
+    audioGateTimeout?.cancel()
+    audioGateTimeout = nil
+    player.play()
+    resumeAudio()
   }
 
   private func syncAudio(videoTime: Double) {
@@ -627,8 +665,13 @@ final class VideoEngine: NSObject {
               self.player.pause()
               self.publish(.idle)
             } else if self.shouldAutoplay {
-              self.player.play()
-              self.resumeAudio()
+              if self.needsAudioGate {
+                self.player.pause()
+                self.pendingPlayForAudio = true
+                self.armAudioGateTimeout()
+              } else {
+                self.startPlaybackNow()
+              }
             }
           }
           if start > 0 {
@@ -738,11 +781,17 @@ final class VideoEngine: NSObject {
       }
     }
     player.replaceCurrentItem(with: item)
-    if shouldAutoplay, startAt <= 0.01 {
+    if shouldAutoplay, startAt <= 0.01, !needsAudioGate {
       player.playImmediately(atRate: 1)
     } else {
       // Never let AVPlayer run from zero while a resume seek is pending.
       player.pause()
+    }
+    if shouldAutoplay, needsAudioGate {
+      // The audio track is installed but still preparing. Hold the picture
+      // here so the first visible frame and the first sound arrive together.
+      pendingPlayForAudio = true
+      armAudioGateTimeout()
     }
     player.isMuted = wantsSeparateAudio ? true : wantsMuted
     if !shouldAutoplay {
@@ -1027,11 +1076,12 @@ final class VideoEngine: NSObject {
   func play() {
     userPaused = false
     shouldAutoplay = true
-    player.play()
-    if !audioSuspended, videoReady,
-       audioPlayer?.currentItem?.status == .readyToPlay {
-      audioPlayer?.play()
+    if needsAudioGate {
+      pendingPlayForAudio = true
+      armAudioGateTimeout()
+      return
     }
+    startPlaybackNow()
   }
 
   /// Runs immediately when no resume seek is pending, otherwise after the
@@ -1048,6 +1098,9 @@ final class VideoEngine: NSObject {
   func pause() {
     userPaused = true
     shouldAutoplay = false
+    pendingPlayForAudio = false
+    audioGateTimeout?.cancel()
+    audioGateTimeout = nil
     player.pause()
     audioPlayer?.pause()
   }
@@ -1155,6 +1208,9 @@ final class VideoEngine: NSObject {
   }
 
   func stop() {
+    pendingPlayForAudio = false
+    audioGateTimeout?.cancel()
+    audioGateTimeout = nil
     player.pause()
     player.replaceCurrentItem(with: nil)
     teardownAudio()

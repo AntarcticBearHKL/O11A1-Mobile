@@ -287,7 +287,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       qualityLabel: source.qualityLabel,
       bitrate: source.bitrate,
       engine: engineReady ? engine : nil,
-      cid: source.cid,
+      cid: source.cid > 0 ? source.cid : (currentItem?.cid ?? 0),
       fromImmersive: true,
       availableQn: source.availableQn)
   }
@@ -568,6 +568,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       let pageCid = pages.first.map { o11a1Int64($0["cid"]) } ?? 0
       let resolved = direct > 0 ? direct : pageCid
       if resolved > 0 {
+        if self.items.indices.contains(self.currentIndex) {
+          self.items[self.currentIndex].cid = resolved
+        }
         self.danmakuOverlay.load(cid: resolved)
       }
     }
@@ -633,6 +636,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         return
       }
       self.lastSource = source
+      if source.cid > 0, self.items.indices.contains(index) {
+        self.items[index].cid = source.cid
+      }
       PlaybackSettings.effectiveQuality = source.quality
       self.playerView.removeFromSuperview()
       self.playerView.frame = page.mediaHost.bounds
@@ -727,6 +733,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
     let source = preloaded.source
     lastSource = source
+    if source.cid > 0, items.indices.contains(currentIndex) {
+      items[currentIndex].cid = source.cid
+    }
     PlaybackSettings.effectiveQuality = source.quality
     attachBackdrop(to: page, visible: false)
     playerView.frame = page.mediaHost.bounds
