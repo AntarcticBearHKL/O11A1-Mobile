@@ -934,6 +934,12 @@ final class O11A1MediaProxy {
         asset.lock.unlock()
         O11A1Trace.mark(
           "media", "proxy probe best host=\(URL(string: winner.0)?.host ?? "?")")
+        // Build the HLS playlist from the already-downloaded probe bytes
+        // before AVPlayer asks for it. Otherwise the playlist request pays
+        // another CDN round trip before the first segment can start.
+        if asset.hls {
+          _ = self.buildHLSManifest(asset)
+        }
       }
       asset.probeGroup.leave()
     }
