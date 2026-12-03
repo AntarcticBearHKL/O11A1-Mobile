@@ -266,7 +266,9 @@ final class VideoEngine: NSObject {
        mediaURL.scheme == "http" || mediaURL.scheme == "https" {
       O11A1Trace.mark(
         "media", "\(traceName) loader asset host=\(mediaURL.host ?? "?")")
-      return O11A1MediaLoader.shared.asset(
+      let loader = isPreload
+        ? O11A1MediaLoader.shared : O11A1MediaLoader.priority
+      return loader.asset(
         for: mediaURL, headers: headers, contentType: contentType,
         priority: isPreload ? 1 : 0)
     }
@@ -740,13 +742,19 @@ final class VideoEngine: NSObject {
   private func loaderSpeed() -> Double {
     let url = currentVideoURL
     guard !url.isEmpty else { return 0 }
-    return O11A1MediaLoader.shared.speed(for: url) ?? 0
+    let loader = (traceName == "preview" || traceName == "upgrade"
+      || traceName == "immersive-preload")
+      ? O11A1MediaLoader.shared : O11A1MediaLoader.priority
+    return loader.speed(for: url) ?? 0
   }
 
   private func loaderBytes() -> Double {
     let url = currentVideoURL
     guard !url.isEmpty else { return 0 }
-    return O11A1MediaLoader.shared.bytes(for: url)
+    let loader = (traceName == "preview" || traceName == "upgrade"
+      || traceName == "immersive-preload")
+      ? O11A1MediaLoader.shared : O11A1MediaLoader.priority
+    return loader.bytes(for: url)
   }
 
   private func bufferedSeconds() -> Double {

@@ -845,13 +845,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       }
       // A preview can be adopted while its own saved-position seek is still
       // pending. Wait for that seek before showing/playing it so the first
-      // visible frame is the history point, never 0:00. If the handed-off
-      // engine is already dead, do not wait for a callback that will never
-      // come: reload it in place immediately.
+      // visible frame is the history point, never 0:00. But never wait for a
+      // preview item that is still loading or already dead: start the fast
+      // progressive stream on this same engine instead.
       if adopted.player.currentItem == nil ||
-           adopted.player.currentItem?.status == .failed {
-        O11A1Trace.mark("player", "handoff engine unusable; reload")
-        loadQuality(handoff.quality > 0
+           adopted.player.currentItem?.status != .readyToPlay {
+        O11A1Trace.mark("player", "handoff not ready; fast start")
+        loadInitialQuality(handoff.quality > 0
           ? handoff.quality : ThemeManager.shared.quality)
       } else {
         adopted.whenPrepared(presentHandoff)
