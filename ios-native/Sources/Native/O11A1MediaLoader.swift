@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import QuartzCore
 
 /// Streams Bilibili DASH media through AVAssetResourceLoader so every request
 /// carries the account's Referer/User-Agent/Cookie headers. AVURLAsset's
@@ -34,6 +35,8 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     var range: String?
     var logged = false
     var finished = false
+    var startedAt = CACurrentMediaTime()
+    var firstDataLogged = false
 
     init(request: AVAssetResourceLoadingRequest, asset: AssetInfo) {
       self.request = request
@@ -117,6 +120,8 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     context.task = task
     context.range = range
     contexts[task.taskIdentifier] = context
+    O11A1Trace.mark(
+      "loader", "req host=\(assetInfo.url.host ?? "?") range=\(range)")
     task.resume()
     return true
   }
@@ -142,6 +147,11 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     }
     let http = response as? HTTPURLResponse
     let status = http?.statusCode ?? 0
+    let elapsed = Int((CACurrentMediaTime() - context.startedAt) * 1000)
+    O11A1Trace.mark(
+      "loader",
+      "resp host=\(context.asset.url.host ?? "?") range=\(context.range ?? "-") " +
+      "status=\(status) total=\(response.expectedContentLength) \(elapsed)ms")
     if !context.asset.loggedStatus {
       context.asset.loggedStatus = true
       NSLog("[O11A1] media %@ status=%d range=%@ total=%lld",
@@ -193,6 +203,13 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
   ) {
     guard let context = contexts[dataTask.taskIdentifier],
           let dataRequest = context.request.dataRequest else { return }
+    if !context.firstDataLogged {
+      context.firstDataLogged = true
+      O11A1Trace.mark(
+        "loader",
+        "first data range=\(context.range ?? "-") bytes=\(data.count) " +
+        "\(Int((CACurrentMediaTime() - context.startedAt) * 1000))ms")
+    }
     dataRequest.respond(with: data)
   }
 
@@ -232,6 +249,11 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     if let task = context.task {
       contexts.removeValue(forKey: task.taskIdentifier)
     }
+    O11A1Trace.mark(
+      "loader",
+      "done range=\(context.range ?? "-") " +
+      "\(Int((CACurrentMediaTime() - context.startedAt) * 1000))ms " +
+      "err=\(error?.localizedDescription ?? "-")")
     if let error = error {
       NSLog("[O11A1] media failed %@ %@", context.asset.url.host ?? "?", error.localizedDescription)
       context.request.finishLoading(with: error)
