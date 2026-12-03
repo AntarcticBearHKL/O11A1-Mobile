@@ -89,6 +89,11 @@ final class O11A1MediaProxy {
   // Smaller windows start faster: the first chunk is on screen sooner and a
   // slow mirror can be dropped after 4s instead of stalling the whole 1MB.
   private let chunkSize: Int64 = 256 * 1024
+  // AVPlayer asks for bytes=0- (the whole file) after its 2-byte probe.
+  // Streaming all of it makes it read to the tail before the first frame.
+  // Return a bounded window instead; the file's moov/sidx is at the front,
+  // and AVPlayer will ask for the next range when it actually needs it.
+  private let maxResponseSize: Int64 = 4 * 1024 * 1024
   private let maxChunks = 48
   private let startSemaphore = DispatchSemaphore(value: 0)
 
@@ -330,9 +335,15 @@ final class O11A1MediaProxy {
       }
       clampedEnd = min(clampedEnd, limit - 1)
     }
+    // Keep the response bounded even when AVPlayer asks for the whole file.
+    // The init/index is in the first few KB; the rest is requested on demand.
+    if clampedEnd - start + 1 > maxResponseSize {
+      clampedEnd = start + maxResponseSize - 1
+    }
+    let ranged = parsed != nil || clampedEnd < end
     if isHead {
       sendHeaders(connection, asset: asset, start: start, end: clampedEnd,
-                  total: total, ranged: parsed != nil,
+                  total: total, ranged: ranged,
                   bodyLength: Int(clampedEnd - start + 1), headOnly: true)
       return
     }
@@ -360,7 +371,7 @@ final class O11A1MediaProxy {
         if (status == 206 || (status == 200 && start == 0)),
            let data = data, !data.isEmpty {
           sendHeaders(connection, asset: asset, start: start, end: clampedEnd,
-                      total: total, ranged: parsed != nil,
+                      total: total, ranged: ranged,
                       bodyLength: data.count, headOnly: false)
           connection.send(content: data, completion: .contentProcessed { _ in
             connection.cancel()
@@ -377,7 +388,7 @@ final class O11A1MediaProxy {
     // which tripped the 10s load watchdog. Send the headers, then stream each
     // chunk as it arrives.
     sendHeaders(connection, asset: asset, start: start, end: clampedEnd,
-                total: total, ranged: parsed != nil,
+                total: total, ranged: ranged,
                 bodyLength: Int(clampedEnd - start + 1), headOnly: false)
     let began = CACurrentMediaTime()
     let ok = streamData(connection, asset: asset, start: start, end: clampedEnd)
