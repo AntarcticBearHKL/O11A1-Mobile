@@ -26,6 +26,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     var cache = Data()
     var bytesPerSecond: Double = 0
     var lastBytesAt: CFTimeInterval = 0
+    var receivedBytes: Double = 0
 
     init(url: URL, headers: [String: String], contentType: String) {
       self.url = url
@@ -50,6 +51,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
         }
       }
       lastBytesAt = now
+      receivedBytes += Double(bytes)
       lock.unlock()
     }
   }
@@ -149,6 +151,20 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
       info.lock.unlock()
     }
     return best > 0 ? best : nil
+  }
+
+  func bytes(for url: String) -> Double {
+    guard !url.isEmpty else { return 0 }
+    lock.lock()
+    let infos = assets.values.filter { $0.url.absoluteString == url }
+    lock.unlock()
+    var total: Double = 0
+    for info in infos {
+      info.lock.lock()
+      total += info.receivedBytes
+      info.lock.unlock()
+    }
+    return total
   }
 
   func resourceLoader(

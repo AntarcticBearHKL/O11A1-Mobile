@@ -43,6 +43,7 @@ final class O11A1MediaProxy {
     var lastPrefetchAt: CFTimeInterval = 0
     var lastAccess = Date()
     var cancelled = false
+    var didWarm = false
     var preloadLimit: Int64?
     var phase: Phase
     var measuredSpeed: Double = 0
@@ -309,6 +310,7 @@ final class O11A1MediaProxy {
     guard total > 0 else {
       send(connection, status: 502, body: Data()); return
     }
+    warm(asset)
     let parsed = parseRange(range, total: total)
     let start = parsed?.0 ?? 0
     let end = parsed?.1 ?? (total - 1)
@@ -595,6 +597,35 @@ final class O11A1MediaProxy {
         O11A1Trace.mark("media", "proxy probe best host=\(URL(string: best)?.host ?? "?")")
       }
       asset.probeGroup.leave()
+      self.warm(asset)
+    }
+  }
+
+  /// Fetch the two things AVPlayer needs first: the tail that carries the
+  /// MP4 index and the first chunk that carries the track header. The spare
+  /// bandwidth is spent here, before the player asks, instead of reading the
+  /// file from byte zero.
+  private func warm(_ asset: Asset) {
+    asset.lock.lock()
+    let already = asset.didWarm
+    let total = asset.total
+    let cancelled = asset.cancelled
+    if total > 0, !already, !cancelled { asset.didWarm = true }
+    asset.lock.unlock()
+    guard total > 0, !already, !cancelled else { return }
+    let last = (total - 1) / chunkSize
+    let lastEnd = min(total - 1, (last + 1) * chunkSize - 1)
+    O11A1Trace.mark(
+      "media",
+      "proxy warm total=\(total) tail=\(last * chunkSize)-\(lastEnd)")
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      _ = self?.fetchChunk(asset, index: last, lane: 0)
+      if last > 0 {
+        _ = self?.fetchChunk(asset, index: last - 1, lane: 0)
+      }
+    }
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      _ = self?.fetchChunk(asset, index: 0, lane: 1)
     }
   }
 
