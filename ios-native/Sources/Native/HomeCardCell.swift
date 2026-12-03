@@ -382,7 +382,7 @@ final class HomeCardCell: UITableViewCell {
       self.previewLoadingWork = nil
       self.previewLoading.isHidden = false
       self.previewSpinner.startAnimating()
-      self.media.bringSubviewToFront(self.previewLoading)
+      self.previewLoading.superview?.bringSubviewToFront(self.previewLoading)
     }
     previewLoadingWork = work
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
