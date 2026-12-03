@@ -236,8 +236,10 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     preloadToken += 1
     preloadInFlight = false
     guard active, !handoffTaken, pages.indices.contains(currentIndex),
-          let source = lastSource, engine.player.currentItem != nil,
-          playerView.superview != nil else { return nil }
+          let source = lastSource, playerView.superview != nil else {
+      return nil
+    }
+    let engineReady = engine.player.currentItem != nil
     saveCurrentProgress()
     handoffTaken = true
     token += 1
@@ -259,6 +261,12 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     if pages.indices.contains(currentIndex) {
       pages[currentIndex].setPaused(false)
     }
+    if !engineReady {
+      // The feed has the signed HLS source but is still preparing it. Do not
+      // make the player resolve playQuality again (the earlier API call could
+      // take 15s); hand over the source URL and let the same engine build it.
+      engine.stop()
+    }
     return PreviewHandoff(
       url: source.url,
       backup: source.backup,
@@ -271,7 +279,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       quality: source.quality,
       qualityLabel: source.qualityLabel,
       bitrate: source.bitrate,
-      engine: engine,
+      engine: engineReady ? engine : nil,
       cid: source.cid,
       fromImmersive: true,
       availableQn: source.availableQn)
@@ -411,7 +419,13 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       // video's CDN bandwidth and turning a 19MB start into 11 seconds.
       if !self.didPrefetchCurrent {
         self.didPrefetchCurrent = true
-        self.prefetch(after: self.currentIndex, count: self.mediaPreloadAhead)
+        // Leave the Bili API and CDN alone for a moment after the first
+        // frame. If the viewer taps through immediately, the player must not
+        // queue behind five speculative playQuality/preload requests.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+          guard let self = self, self.active, !self.handoffTaken else { return }
+          self.prefetch(after: self.currentIndex, count: self.mediaPreloadAhead)
+        }
       }
     }
     engine.onError = { [weak self] _ in
