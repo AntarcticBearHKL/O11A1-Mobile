@@ -147,13 +147,9 @@ final class VideoEngine: NSObject {
     // conservative stall heuristic hold a ready item at rate 0.
     player.automaticallyWaitsToMinimizeStalling = false
     addPeriodicObserver()
-    backgroundObserver = NotificationCenter.default.addObserver(
-      forName: UIApplication.didEnterBackgroundNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] _ in
-      self?.startPipIfPossible()
-    }
+    // Do not auto-enter PiP when the screen locks: the lock-screen Now
+    // Playing card owns playback there, and PiP would replace it. The manual
+    // PiP button still calls startPipNow().
   }
 
   deinit {
@@ -185,6 +181,25 @@ final class VideoEngine: NSObject {
   var currentTime: Double {
     let value = player.currentTime().seconds
     return value.isFinite ? value : 0
+  }
+
+  /// DASH uses a separate audio player. When the screen locks the video
+  /// player can be paused by the system while audio keeps going, so the lock
+  /// screen clock follows the track that is actually audible.
+  var playbackTime: Double {
+    if wantsSeparateAudio, let audio = audioPlayer {
+      let value = audio.currentTime().seconds
+      if value.isFinite { return value }
+    }
+    return currentTime
+  }
+
+  var isAudiblePlaying: Bool {
+    if wantsSeparateAudio, let audio = audioPlayer,
+       audio.timeControlStatus == .playing {
+      return true
+    }
+    return isPlaying
   }
 
   var duration: Double {
@@ -1073,7 +1088,7 @@ final class VideoEngine: NSObject {
     guard let controller = AVPictureInPictureController(playerLayer: playerLayer) else { return }
     let delegate = PictureInPictureDelegate(engine: self)
     controller.delegate = delegate
-    controller.canStartPictureInPictureAutomaticallyFromInline = true
+    controller.canStartPictureInPictureAutomaticallyFromInline = false
     pipController = controller
     pipDelegate = delegate
   }

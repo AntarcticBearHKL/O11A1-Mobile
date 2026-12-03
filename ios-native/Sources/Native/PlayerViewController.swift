@@ -766,9 +766,16 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       if self.engine.isPipActive {
         self.engine.stopPipForRestore()
       }
+      // The video layer can be paused when the screen locks while the DASH
+      // audio player keeps going. Re-sync the picture when the app returns.
+      if !self.userPaused, self.engine.isAudiblePlaying {
+        self.engine.play()
+        self.applyPlaying(true)
+      }
       if self.item.roomId == 0, !self.isMiniWindow {
         self.restartDanmakuPlayback()
       }
+      NowPlayingController.shared.update(force: true)
     }
     backgroundWatchObserver = NotificationCenter.default.addObserver(
       forName: UIApplication.didEnterBackgroundNotification,
@@ -1375,6 +1382,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     start()
+    NowPlayingController.shared.activate(self)
     if item.roomId == 0, !isMiniWindow {
       restartDanmakuPlayback()
     }
@@ -1426,6 +1434,48 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     } else if !isLandscapePlayer {
       applyPortraitTransition(portraitTransition)
     }
+  }
+
+  // MARK: - Lock screen / remote commands
+
+  var nowPlayingTime: Double { engine.playbackTime }
+
+  var nowPlayingDuration: Double {
+    let duration = engine.duration
+    return duration > 0 ? duration : Double(item.durationSec)
+  }
+
+  var nowPlayingIsPlaying: Bool { engine.isAudiblePlaying }
+
+  func remotePlay() {
+    userPaused = false
+    engine.play()
+    applyPlaying(true)
+    NowPlayingController.shared.update(force: true)
+  }
+
+  func remotePause() {
+    userPaused = true
+    engine.pause()
+    applyPlaying(false)
+    NowPlayingController.shared.update(force: true)
+  }
+
+  func remoteToggle() {
+    if engine.isPlaying {
+      remotePause()
+    } else {
+      remotePlay()
+    }
+  }
+
+  func remoteSeek(to seconds: Double) {
+    let duration = nowPlayingDuration
+    let target = duration > 0
+      ? min(max(0, seconds), max(0, duration - 0.25))
+      : max(0, seconds)
+    engine.seek(to: target)
+    NowPlayingController.shared.update(force: true)
   }
 
   /// Build the comments/related panel one runloop after the video handoff so
@@ -1631,6 +1681,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       }
     }
     updatePauseButton()
+    NowPlayingController.shared.update(force: true)
     if becamePaused {
       saveWatchProgress()
     }
@@ -1800,6 +1851,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       }
       danmakuOverlay.setTime(seconds)
     }
+    NowPlayingController.shared.update()
   }
 
   private func findVolumeSlider(in view: UIView) -> UISlider? {
@@ -2988,6 +3040,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   deinit {
+    NowPlayingController.shared.deactivate(self)
     progressLink?.invalidate()
     openingTimer?.invalidate()
     cidResolveWork?.cancel()
@@ -3598,6 +3651,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private func closePlayer(animated: Bool, feedback: Bool = true) {
     guard !closing else { return }
     closing = true
+    NowPlayingController.shared.deactivate(self)
     stopLoadFeedbackTimer()
     if feedback {
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -3635,6 +3689,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
   private func closeFromPip() {
     closing = true
+    NowPlayingController.shared.deactivate(self)
     isSystemPip = false
     stopLiveChat()
     stopProgressLink()
