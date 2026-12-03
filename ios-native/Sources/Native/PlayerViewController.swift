@@ -108,6 +108,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   private var lastAppliedPlaying = false
   private var loadToken = 0
   private var loadFeedbackTimer: Timer?
+  private var firstFrameAt: CFTimeInterval?
   private var resolutionRetryUsed = false
   private var mediaRefreshCount = 0
   private var started = false
@@ -1655,6 +1656,25 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         return
       }
       let feedback = self.engine.loadFeedback()
+      if self.engine.isPlaying, self.engine.playerLayer.isReadyForDisplay {
+        if self.firstFrameAt == nil {
+          self.firstFrameAt = CACurrentMediaTime()
+        }
+        let shown = CACurrentMediaTime() - (self.firstFrameAt ?? 0)
+        if shown >= 0.5 {
+          self.stopLoadFeedbackTimer()
+          self.mediaLoadActive = false
+          self.loadingView.hide()
+          return
+        }
+        self.loadingView.show("正在起播…", detail: feedback.detail)
+        return
+      }
+      if self.engine.isPlaying,
+         !self.engine.playerLayer.isReadyForDisplay {
+        self.loadingView.show("正在显示第一帧…", detail: feedback.detail)
+        return
+      }
       guard feedback.active else { return }
       self.loadingView.show(feedback.stage, detail: feedback.detail)
     }
@@ -1668,6 +1688,26 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
   }
 
   private func applyLoadStatus(_ status: VideoLoadStatus) {
+    if status.phase == .connecting || status.phase == .buffering {
+      firstFrameAt = nil
+    }
+    // timeControlStatus can become .playing before AVPlayerLayer has a visible
+    // frame. Keep the HUD through that gap instead of revealing a blank
+    // player and starting the video a moment later.
+    if status.phase == .playing, !closing {
+      if firstFrameAt == nil {
+        firstFrameAt = CACurrentMediaTime()
+      }
+      mediaLoadActive = true
+      playButton.isHidden = true
+      playButton.alpha = 0
+      startLoadFeedbackTimer()
+      loadingView.show(
+        engine.playerLayer.isReadyForDisplay
+          ? "正在起播…" : "正在显示第一帧…",
+        detail: engine.loadFeedback().detail)
+      return
+    }
     mediaLoadActive = status.isActive && !closing
     if mediaLoadActive {
       playButton.isHidden = true
@@ -2494,6 +2534,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       upgradeEngine?.stop()
     }
     if !upgrade {
+      firstFrameAt = nil
       engine.loadStageNote = "正在请求播放地址…"
       applyLoadStatus(VideoLoadStatus(phase: .connecting, bytesPerSecond: 0))
       loadingView.show("正在请求播放地址…", detail: "\(qn)P · \(item.bvid)")
@@ -2627,6 +2668,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     currentQuality = qn
     loadToken += 1
     let token = loadToken
+    firstFrameAt = nil
     engine.loadStageNote = "正在请求播放地址…"
     applyLoadStatus(VideoLoadStatus(phase: .connecting, bytesPerSecond: 0))
     loadingView.show("正在请求播放地址…", detail: "progressive 1080P · 升级 \(qn)P")
