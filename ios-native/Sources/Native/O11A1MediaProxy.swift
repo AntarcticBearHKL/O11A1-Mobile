@@ -369,9 +369,9 @@ final class O11A1MediaProxy {
   private func sendBody(
     _ connection: NWConnection, data: Data, contentType: String
   ) {
-    var payload = Data(
-      "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\n" +
-      "Content-Length: \(data.count)\r\nConnection: close\r\n\r\n".utf8)
+    let header = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\n" +
+      "Content-Length: \(data.count)\r\nConnection: close\r\n\r\n"
+    var payload = Data(header.utf8)
     payload.append(data)
     connection.send(content: payload, completion: .contentProcessed { _ in
       connection.cancel()
