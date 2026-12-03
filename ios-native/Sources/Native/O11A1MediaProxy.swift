@@ -10,6 +10,18 @@ import QuartzCore
 /// The fastest CDN is chosen once per asset; a stalled CDN is dropped quickly.
 final class O11A1MediaProxy {
 
+  enum Phase {
+    case probing
+    case downloading
+    case idle
+  }
+
+  struct Metrics {
+    let phase: Phase
+    let bytesPerSecond: Double
+    let host: String?
+  }
+
   static let shared = O11A1MediaProxy()
 
   private final class Asset {
@@ -32,6 +44,9 @@ final class O11A1MediaProxy {
     var lastAccess = Date()
     var cancelled = false
     var preloadLimit: Int64?
+    var phase: Phase
+    var measuredSpeed: Double = 0
+    var lastBytesAt: CFTimeInterval = 0
 
     init(token: String, urls: [String], headers: [String: String],
          contentType: String, preload: Bool) {
@@ -41,11 +56,29 @@ final class O11A1MediaProxy {
       self.contentType = contentType
       self.preload = preload
       self.isAudio = contentType.hasPrefix("audio")
+      self.phase = contentType.hasPrefix("audio") ? .downloading : .probing
       self.best = urls.first ?? ""
       self.preloadLimit = preload
         ? (contentType.hasPrefix("audio") ? 4 * 1024 * 1024 : 16 * 1024 * 1024)
         : nil
       self.probeGroup.enter()
+    }
+
+    func record(bytes: Int) {
+      guard bytes > 0 else { return }
+      lock.lock()
+      let now = CACurrentMediaTime()
+      if lastBytesAt > 0 {
+        let elapsed = now - lastBytesAt
+        if elapsed > 0.03 {
+          let instant = Double(bytes) / elapsed
+          measuredSpeed = measuredSpeed > 0
+            ? measuredSpeed * 0.55 + instant * 0.45 : instant
+        }
+      }
+      lastBytesAt = now
+      phase = .downloading
+      lock.unlock()
     }
   }
 
@@ -187,6 +220,19 @@ final class O11A1MediaProxy {
     bufferingLock.lock()
     currentBuffering = value
     bufferingLock.unlock()
+  }
+
+  func metrics(token: String?) -> Metrics? {
+    guard let token = token else { return nil }
+    return stateQueue.sync {
+      guard let asset = assets[token] else { return nil }
+      asset.lock.lock()
+      let phase = asset.phase
+      let speed = asset.measuredSpeed
+      let host = URL(string: asset.best)?.host
+      asset.lock.unlock()
+      return Metrics(phase: phase, bytesPerSecond: speed, host: host)
+    }
   }
 
   // MARK: - HTTP
@@ -410,6 +456,7 @@ final class O11A1MediaProxy {
         asset.lastAccess = Date()
         evictLocked(asset)
         asset.lock.unlock()
+        asset.record(bytes: data.count)
         return data
       }
       asset.lock.lock()
@@ -507,6 +554,7 @@ final class O11A1MediaProxy {
       if let best = best {
         asset.lock.lock()
         asset.best = best
+        asset.phase = .downloading
         asset.lock.unlock()
         O11A1Trace.mark("media", "proxy probe best host=\(URL(string: best)?.host ?? "?")")
       }

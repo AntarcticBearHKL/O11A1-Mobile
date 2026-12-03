@@ -1,4 +1,4 @@
-import UIKit
+﻿import UIKit
 
 final class VideoLoadingView: UIView {
   var onRetry: (() -> Void)?
@@ -8,6 +8,7 @@ final class VideoLoadingView: UIView {
   private let spinner = UIActivityIndicatorView(style: .medium)
   private let errorIcon = UIImageView()
   private let label = UILabel()
+  private let detailLabel = UILabel()
   private var pendingShow: DispatchWorkItem?
   private var errorMode = false
 
@@ -28,6 +29,11 @@ final class VideoLoadingView: UIView {
     label.numberOfLines = 1
     label.preferredMaxLayoutWidth = 240
 
+    detailLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+    detailLabel.numberOfLines = 0
+    detailLabel.preferredMaxLayoutWidth = 300
+    detailLabel.isHidden = true
+
     errorIcon.contentMode = .scaleAspectFit
     errorIcon.isHidden = true
     errorIcon.image = UIImage(
@@ -38,9 +44,14 @@ final class VideoLoadingView: UIView {
     row.axis = .horizontal
     row.alignment = .center
     row.spacing = 7
-    addSubview(row)
 
-    [blur, row, errorIcon, label].forEach {
+    let stack = UIStackView(arrangedSubviews: [row, detailLabel])
+    stack.axis = .vertical
+    stack.alignment = .fill
+    stack.spacing = 2
+    addSubview(stack)
+
+    [blur, stack, errorIcon, label, detailLabel].forEach {
       $0.translatesAutoresizingMaskIntoConstraints = false
     }
     NSLayoutConstraint.activate([
@@ -48,19 +59,21 @@ final class VideoLoadingView: UIView {
       blur.trailingAnchor.constraint(equalTo: trailingAnchor),
       blur.topAnchor.constraint(equalTo: topAnchor),
       blur.bottomAnchor.constraint(equalTo: bottomAnchor),
-      row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-      row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-      row.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-      row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+      stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+      stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+      stack.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+      stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
       heightAnchor.constraint(greaterThanOrEqualToConstant: 46),
       errorIcon.widthAnchor.constraint(equalToConstant: 15),
       errorIcon.heightAnchor.constraint(equalToConstant: 15),
       label.widthAnchor.constraint(lessThanOrEqualToConstant: 240),
+      detailLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 300),
     ])
 
     spinner.color = NativeTheme.navBlue
     spinner.hidesWhenStopped = true
     label.textColor = NativeTheme.foreground
+    detailLabel.textColor = NativeTheme.secondary
     let tap = UITapGestureRecognizer(target: self, action: #selector(retryTapped))
     tap.cancelsTouchesInView = true
     addGestureRecognizer(tap)
@@ -83,6 +96,7 @@ final class VideoLoadingView: UIView {
     spinner.color = NativeTheme.navBlue
     errorIcon.tintColor = NativeTheme.pipRose
     label.textColor = NativeTheme.foreground
+    detailLabel.textColor = NativeTheme.secondary
   }
 
   func apply(_ status: VideoLoadStatus) {
@@ -114,6 +128,23 @@ final class VideoLoadingView: UIView {
     }
   }
 
+  func apply(_ info: VideoLoadInfo) {
+    guard !errorMode else { return }
+    pendingShow?.cancel()
+    pendingShow = nil
+    spinner.isHidden = false
+    spinner.startAnimating()
+    errorIcon.isHidden = true
+    label.numberOfLines = 1
+    label.textAlignment = .left
+    label.text = info.headline
+    let detail = info.detail
+    detailLabel.text = detail
+    detailLabel.isHidden = detail.isEmpty
+    isUserInteractionEnabled = false
+    isHidden = false
+  }
+
   static func speedText(_ bytesPerSecond: Double) -> String {
     guard bytesPerSecond >= 1024 else { return "正在加载" }
     let megabytes = bytesPerSecond / 1_048_576
@@ -133,6 +164,8 @@ final class VideoLoadingView: UIView {
     label.numberOfLines = 1
     label.textAlignment = .left
     label.text = text
+    detailLabel.text = nil
+    detailLabel.isHidden = true
     isUserInteractionEnabled = false
     isHidden = false
   }
@@ -147,6 +180,8 @@ final class VideoLoadingView: UIView {
     label.numberOfLines = 0
     label.textAlignment = .center
     label.text = text
+    detailLabel.text = nil
+    detailLabel.isHidden = true
     isUserInteractionEnabled = true
     isHidden = false
     accessibilityLabel = text
@@ -174,6 +209,8 @@ final class VideoLoadingView: UIView {
     errorIcon.isHidden = true
     label.numberOfLines = 1
     label.textAlignment = .left
+    detailLabel.text = nil
+    detailLabel.isHidden = true
     isUserInteractionEnabled = false
     accessibilityTraits = .staticText
   }

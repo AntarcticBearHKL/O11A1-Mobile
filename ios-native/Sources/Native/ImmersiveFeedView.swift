@@ -234,6 +234,8 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.onError = nil
     engine.onTime = nil
     engine.onPlaying = nil
+    engine.onLoadStatus = nil
+    engine.onLoadInfo = nil
     danmakuOverlay.setPlaybackActive(false, at: engine.currentTime)
     danmakuOverlay.removeFromSuperview()
     playerView.removeFromSuperview()
@@ -253,6 +255,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       duration: engine.duration,
       quality: source.quality,
       qualityLabel: source.qualityLabel,
+      bitrate: source.bitrate,
       engine: engine,
       cid: source.cid,
       fromImmersive: true,
@@ -281,6 +284,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.setLoop(true)
     engine.onEnd = nil
     engine.onLoadStatus = nil
+    engine.onLoadInfo = nil
     engine.onPipStart = nil
     engine.onPipClose = nil
     engine.onPipRestore = nil
@@ -392,6 +396,19 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.onPlaying = { [weak self] playing in
       guard let self = self, self.active, !self.handoffTaken else { return }
       self.danmakuOverlay.setPlaybackActive(playing, at: self.engine.currentTime)
+    }
+    engine.onLoadStatus = { [weak self] status in
+      guard let self = self, self.active, !self.handoffTaken else { return }
+      guard let page = self.page(at: self.currentIndex) else { return }
+      if status.isActive {
+        page.showLoading()
+      } else {
+        page.hideLoading()
+      }
+    }
+    engine.onLoadInfo = { [weak self] info in
+      guard let self = self, self.active, !self.handoffTaken else { return }
+      self.page(at: self.currentIndex)?.showLoadInfo(info)
     }
     engine.onTime = { [weak self] seconds, duration in
       guard let self = self, self.active, !self.handoffTaken,
@@ -537,7 +554,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         audioBackups: source.audioBackups,
         headers: BiliAPI.shared.mediaHeaders,
         autoplay: true, muted: false, loop: true,
-        startAt: self.resumeSeconds(for: item))
+        startAt: self.resumeSeconds(for: item),
+        bitrate: source.bitrate,
+        qualityLabel: source.qualityLabel)
       self.prefetch(after: index, count: 3)
     }
   }
@@ -554,6 +573,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     old.onPlaying = nil
     old.onEnd = nil
     old.onLoadStatus = nil
+    old.onLoadInfo = nil
     old.onPipStart = nil
     old.onPipClose = nil
     old.onPipRestore = nil
@@ -653,7 +673,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       muted: true,
       loop: true,
       startAt: resumeSeconds(for: item),
-      isPreload: true)
+      isPreload: true,
+      bitrate: source.bitrate,
+      qualityLabel: source.qualityLabel)
     preloadedVideos[key] = PreloadedVideo(engine: preload, source: source)
     trimPreloads()
   }
@@ -736,6 +758,9 @@ private final class ImmersivePageView: UIView {
   let mediaHost = UIView()
   private let cover = UIImageView()
   private let loading = UIActivityIndicatorView(style: .medium)
+  private let loadInfoHost = UIView()
+  private let loadTitle = UILabel()
+  private let loadDetail = UILabel()
   private let title = UILabel()
   private let playLabel = UILabel()
   private let pauseGlyph = FrostedGlyphView()
@@ -798,6 +823,34 @@ private final class ImmersivePageView: UIView {
     loading.startAnimating()
     addSubview(loading)
     loading.translatesAutoresizingMaskIntoConstraints = false
+
+    loadInfoHost.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+    loadInfoHost.layer.cornerRadius = 12
+    loadInfoHost.layer.cornerCurve = .continuous
+    loadInfoHost.isHidden = true
+    addSubview(loadInfoHost)
+    loadInfoHost.translatesAutoresizingMaskIntoConstraints = false
+    loadTitle.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
+    loadTitle.textColor = .white
+    loadTitle.textAlignment = .center
+    loadTitle.numberOfLines = 1
+    loadDetail.font = UIFont.monospacedDigitSystemFont(
+      ofSize: 10.5, weight: .regular)
+    loadDetail.textColor = UIColor.white.withAlphaComponent(0.82)
+    loadDetail.textAlignment = .center
+    loadDetail.numberOfLines = 0
+    let loadStack = UIStackView(arrangedSubviews: [loadTitle, loadDetail])
+    loadStack.axis = .vertical
+    loadStack.spacing = 2
+    loadStack.alignment = .fill
+    loadInfoHost.addSubview(loadStack)
+    loadStack.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      loadStack.leadingAnchor.constraint(equalTo: loadInfoHost.leadingAnchor, constant: 12),
+      loadStack.trailingAnchor.constraint(equalTo: loadInfoHost.trailingAnchor, constant: -12),
+      loadStack.topAnchor.constraint(equalTo: loadInfoHost.topAnchor, constant: 8),
+      loadStack.bottomAnchor.constraint(equalTo: loadInfoHost.bottomAnchor, constant: -8),
+    ])
 
     title.font = UIFont.systemFont(ofSize: 18, weight: .bold)
     title.textColor = .white
@@ -894,6 +947,10 @@ private final class ImmersivePageView: UIView {
 
       loading.centerXAnchor.constraint(equalTo: centerXAnchor),
       loading.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+      loadInfoHost.centerXAnchor.constraint(equalTo: centerXAnchor),
+      loadInfoHost.topAnchor.constraint(equalTo: loading.bottomAnchor, constant: 10),
+      loadInfoHost.widthAnchor.constraint(lessThanOrEqualToConstant: 310),
 
       title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
       title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
@@ -1025,6 +1082,20 @@ private final class ImmersivePageView: UIView {
   func hideLoading() {
     loading.stopAnimating()
     loading.isHidden = true
+    hideLoadInfo()
+  }
+
+  func showLoadInfo(_ info: VideoLoadInfo) {
+    loadTitle.text = info.headline
+    let detail = info.detail
+    loadDetail.text = detail
+    loadDetail.isHidden = detail.isEmpty
+    loadInfoHost.isHidden = false
+    bringSubviewToFront(loadInfoHost)
+  }
+
+  func hideLoadInfo() {
+    loadInfoHost.isHidden = true
   }
 
   private func makeStat(icon: UIView, label: UILabel,

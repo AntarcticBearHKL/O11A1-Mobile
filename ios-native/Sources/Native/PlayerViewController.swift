@@ -726,6 +726,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     engine.onLoadStatus = { [weak self] status in
       self?.applyLoadStatus(status)
     }
+    engine.onLoadInfo = { [weak self] info in
+      guard let self = self, !self.closing, self.mediaLoadActive else { return }
+      self.loadingView.apply(info)
+    }
     engine.refreshLoadStatus()
     applyLoopMode()
     engine.onPipStart = { [weak self] in
@@ -854,7 +858,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         autoplay: false,
         muted: false,
         loop: loopMode == .single,
-        startAt: 0
+        startAt: 0,
+        bitrate: handoff.bitrate,
+        qualityLabel: handoff.qualityLabel
       )
       if userPaused { engine.pause() }
       pendingHandoffStart = start
@@ -2507,7 +2513,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             autoplay: !self.userPaused,
             muted: false,
             loop: self.loopMode == .single,
-            startAt: startAt
+            startAt: startAt,
+            bitrate: source.bitrate,
+            qualityLabel: source.qualityLabel
           )
           if self.userPaused { self.engine.pause() }
         }
@@ -2590,7 +2598,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           autoplay: !self.userPaused,
           muted: false,
           loop: self.loopMode == .single,
-          startAt: at
+          startAt: at,
+          bitrate: source.bitrate,
+          qualityLabel: source.qualityLabel
         )
         if self.userPaused { self.engine.pause() }
       case .failure(let error):
@@ -2633,7 +2643,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       autoplay: false,
       muted: true,
       loop: false,
-      startAt: 0
+      startAt: 0,
+      bitrate: source.bitrate,
+      qualityLabel: source.qualityLabel
     )
   }
 

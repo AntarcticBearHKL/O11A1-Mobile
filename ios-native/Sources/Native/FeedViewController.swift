@@ -911,6 +911,7 @@ final class FeedViewController: UIViewController,
       duration: previewEngine.duration,
       quality: source.quality,
       qualityLabel: source.qualityLabel,
+      bitrate: source.bitrate,
       engine: previewEngine,
       availableQn: source.availableQn
     )
@@ -1479,7 +1480,9 @@ final class FeedViewController: UIViewController,
         muted: false,
         loop: true,
         startAt: resume,
-        isPreload: true
+        isPreload: true,
+        bitrate: source.bitrate,
+        qualityLabel: source.qualityLabel
       )
     }
   }

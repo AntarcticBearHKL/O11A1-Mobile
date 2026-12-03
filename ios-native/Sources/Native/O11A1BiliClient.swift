@@ -626,6 +626,7 @@ final class O11A1BiliClient {
       "remote": primary,
       "quality": quality,
       "qualityLabel": o11a1QualityLabel(quality),
+      "bitrate": o11a1Int(selected["bandwidth"]),
       "format": "dash"
     ]
     if pgc { output["pgc"] = true }

@@ -261,6 +261,7 @@ final class BiliAPI {
       source.audioBackups = (json["audioBackups"] as? [String]) ?? []
       source.quality = o11a1Int(json["quality"])
       source.qualityLabel = o11a1String(json["qualityLabel"])
+      source.bitrate = Double(o11a1Int(json["bitrate"]))
       source.cid = o11a1Int64(json["cid"])
       source.availableQn = (json["availableQn"] as? [Any])?
         .map { o11a1Int($0) }

@@ -19,6 +19,36 @@ struct VideoLoadStatus {
   }
 }
 
+struct VideoLoadInfo {
+  var title: String
+  var speed: Double
+  var bitrate: Double
+  var host: String?
+  var quality: String
+
+  var headline: String {
+    return quality.isEmpty ? title : "\(title) · \(quality)"
+  }
+
+  var detail: String {
+    var parts: [String] = []
+    if speed > 1000 {
+      parts.append(String(format: "下载 %.1f Mbps", speed * 8 / 1_000_000))
+    }
+    if bitrate > 0 {
+      parts.append(String(format: "码率 %.1f Mbps", bitrate / 1_000_000))
+      parts.append(String(format: "建议 ≥ %.1f Mbps", bitrate * 2 / 1_000_000))
+    }
+    var lines: [String] = []
+    let first = parts.joined(separator: " · ")
+    if !first.isEmpty { lines.append(first) }
+    if let host = host, !host.isEmpty {
+      lines.append("CDN \(host)")
+    }
+    return lines.joined(separator: "\n")
+  }
+}
+
 final class VideoEngine: NSObject {
   let player = AVPlayer()
   let playerLayer: AVPlayerLayer
@@ -31,6 +61,7 @@ final class VideoEngine: NSObject {
   var onReady: (() -> Void)?
   var onError: ((String) -> Void)?
   var onLoadStatus: ((VideoLoadStatus) -> Void)?
+  var onLoadInfo: ((VideoLoadInfo) -> Void)?
   var onEnd: (() -> Void)?
   var onPipStart: (() -> Void)?
   var onPipClose: (() -> Void)?
@@ -81,6 +112,9 @@ final class VideoEngine: NSObject {
   private var hasBytesSample = false
   private var lastSpeedSample: CFTimeInterval = 0
   private var smoothedSpeed: Double = 0
+  private var videoBitrate: Double = 0
+  private var videoQualityLabel = ""
+  private var currentVideoURL = ""
 
   init(name: String = "engine") {
     traceName = name
@@ -155,7 +189,9 @@ final class VideoEngine: NSObject {
     muted: Bool,
     loop: Bool,
     startAt: Double = 0,
-    isPreload: Bool = false
+    isPreload: Bool = false,
+    bitrate: Double = 0,
+    qualityLabel: String = ""
   ) {
     self.headers = headers
     self.loop = loop
@@ -165,6 +201,8 @@ final class VideoEngine: NSObject {
     self.startAt = max(0, startAt)
     self.isPreload = isPreload
     self.useLocalProxy = true
+    self.videoBitrate = max(0, bitrate)
+    self.videoQualityLabel = qualityLabel
     self.videoReady = false
     self.audioSuspended = false
     O11A1MediaProxy.shared.release(token: proxyVideoToken)
@@ -396,6 +434,7 @@ final class VideoEngine: NSObject {
     lastBufferEmpty = nil
     lastKeepUp = nil
     O11A1Trace.mark("media", "\(traceName) install host=\(mediaURL.host ?? "?") startAt=\(String(format: "%.1f", startAt))")
+    currentVideoURL = url
     O11A1MediaProxy.shared.release(token: proxyVideoToken)
     proxyVideoToken = nil
     let asset = mediaAsset(
@@ -637,17 +676,44 @@ final class VideoEngine: NSObject {
 
   private func publish(_ phase: VideoLoadStatus.Phase) {
     loadPhase = phase
-    if phase == .buffering {
+    if phase == .buffering || phase == .connecting {
       startSpeedTimer()
     } else {
       stopSpeedTimer()
     }
     let speed = phase == .buffering ? smoothedSpeed : 0
     onLoadStatus?(VideoLoadStatus(phase: phase, bytesPerSecond: speed))
+    publishInfo()
     if !isPreload {
       O11A1MediaProxy.shared.setCurrentBuffering(
         phase == .buffering || phase == .connecting)
     }
+  }
+
+  private func publishInfo() {
+    guard loadPhase == .connecting || loadPhase == .buffering else { return }
+    let metrics = O11A1MediaProxy.shared.metrics(token: proxyVideoToken)
+    let speed = metrics?.bytesPerSecond ?? smoothedSpeed
+    let host = metrics?.host ?? URL(string: currentVideoURL)?.host
+    let title: String
+    if loadPhase == .connecting {
+      let elapsed = O11A1Trace.now - installStartedAt
+      if proxyVideoToken != nil, elapsed < 1.0 {
+        title = "正在测试 CDN 线路"
+      } else if metrics?.phase == .probing {
+        title = "正在测试 CDN 线路"
+      } else {
+        title = "正在连接 CDN"
+      }
+    } else {
+      title = speed > 1000 ? "正在下载视频" : "缓冲中"
+    }
+    onLoadInfo?(VideoLoadInfo(
+      title: title,
+      speed: speed,
+      bitrate: videoBitrate,
+      host: host,
+      quality: videoQualityLabel))
   }
 
   private func resetSpeed() {
@@ -674,7 +740,8 @@ final class VideoEngine: NSObject {
   }
 
   private func sampleSpeed() {
-    guard loadPhase == .buffering, let item = player.currentItem else { return }
+    guard loadPhase == .buffering || loadPhase == .connecting,
+          let item = player.currentItem else { return }
     let now = CACurrentMediaTime()
     var instant: Double = 0
     if let event = item.accessLog()?.events.last {
@@ -697,6 +764,7 @@ final class VideoEngine: NSObject {
         : instant
     }
     onLoadStatus?(VideoLoadStatus(phase: loadPhase, bytesPerSecond: smoothedSpeed))
+    publishInfo()
   }
 
   func play() {

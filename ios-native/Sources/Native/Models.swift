@@ -247,6 +247,7 @@ struct PlaySource {
   var audioBackups: [String] = []
   var quality = 0
   var qualityLabel = ""
+  var bitrate: Double = 0
   var cid: Int64 = 0
   var availableQn: [Int] = []
 }
@@ -272,6 +273,7 @@ struct PreviewHandoff {
   var duration: Double = 0
   var quality = 0
   var qualityLabel = ""
+  var bitrate: Double = 0
   var engine: VideoEngine?
   var cid: Int64 = 0
   var fromImmersive = false
