@@ -49,6 +49,8 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var active = false
   private var suspended = false
   private var moreRequested = false
+  private var autoAdvance = false
+  private var autoAdvanceToken = 0
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -332,7 +334,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.promoteToCurrent()
     engine.playerLayer.videoGravity = .resizeAspect
     engine.playerLayer.isHidden = false
-    engine.setLoop(true)
+    engine.setLoop(false)
     engine.onEnd = nil
     engine.onLoadStatus = nil
     engine.onLoadInfo = nil
@@ -436,6 +438,8 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   }
 
   private func configureEngine() {
+    engine.setLoop(false)
+    engine.onEnd = { [weak self] in self?.handleVideoEnded() }
     engine.onReady = { [weak self] in
       guard let self = self, self.active, !self.handoffTaken else { return }
       self.activeReady = true
@@ -585,6 +589,11 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private func activate(_ index: Int) {
     guard active, !suspended, !handoffTaken,
           pages.indices.contains(index) else { return }
+    if autoAdvance {
+      autoAdvance = false
+      autoAdvanceToken += 1
+      scroll.isUserInteractionEnabled = true
+    }
     if index == currentIndex, let current = engine.player.currentItem,
        current.status != .failed {
       // A tiny scroll settle or the player handback must not tear down a
@@ -660,7 +669,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         audio: source.audio, audioBackup: source.audioBackup,
         audioBackups: source.audioBackups,
         headers: BiliAPI.shared.mediaHeaders,
-        autoplay: true, muted: false, loop: true,
+        autoplay: true, muted: false, loop: false,
         startAt: self.resumeSeconds(for: item),
         bitrate: source.bitrate,
         qualityLabel: source.qualityLabel)
@@ -930,7 +939,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       headers: BiliAPI.shared.mediaHeaders,
       autoplay: false,
       muted: true,
-      loop: true,
+      loop: false,
       startAt: resumeSeconds(for: item),
       isPreload: true,
       bitrate: source.bitrate,
@@ -988,6 +997,42 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     }
   }
 
+  /// Douyin behaviour: when a clip finishes, slide the feed up to the next
+  /// video instead of silently looping the same one.
+  private func handleVideoEnded() {
+    guard active, !suspended, !handoffTaken, !isScrolling,
+          !autoAdvance else { return }
+    let next = currentIndex + 1
+    guard items.indices.contains(next) else {
+      // No next page yet: replay this one and ask for more in the background.
+      engine.seek(to: 0, resume: true)
+      engine.play()
+      updateMoreIfNeeded()
+      return
+    }
+    autoAdvance = true
+    autoAdvanceToken += 1
+    let token = autoAdvanceToken
+    scroll.isUserInteractionEnabled = false
+    O11A1Trace.mark("feed", "auto advance \(currentIndex) -> \(next)")
+    let target = CGPoint(x: 0, y: CGFloat(next) * scroll.bounds.height)
+    scroll.setContentOffset(target, animated: true)
+    // The scroll delegate normally finishes this. The fallback covers an
+    // interrupted animation so touches are always restored.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+      guard let self = self, self.autoAdvance,
+            token == self.autoAdvanceToken else { return }
+      self.finishAutoAdvance(next)
+    }
+  }
+
+  private func finishAutoAdvance(_ index: Int) {
+    guard autoAdvance else { return }
+    autoAdvance = false
+    scroll.isUserInteractionEnabled = true
+    activate(items.indices.contains(index) ? index : indexForOffset())
+  }
+
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     guard scrollView === scroll, active, !suspended, !handoffTaken else { return }
     suspendPreloads()
@@ -997,7 +1042,8 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     guard scrollView === scroll else { return }
     let index = indexForOffset()
-    if index != currentIndex, !scrollView.isDragging, !scrollView.isDecelerating {
+    if !autoAdvance, index != currentIndex,
+       !scrollView.isDragging, !scrollView.isDecelerating {
       activate(index)
     }
     updateMoreIfNeeded()
@@ -1008,7 +1054,11 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   }
 
   func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
-    activate(indexForOffset())
+    if autoAdvance {
+      finishAutoAdvance(indexForOffset())
+    } else {
+      activate(indexForOffset())
+    }
   }
 
   func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
