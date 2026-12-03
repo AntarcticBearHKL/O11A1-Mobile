@@ -2,45 +2,70 @@ import Foundation
 import AVFoundation
 import QuartzCore
 
-/// Streams Bilibili DASH media through AVAssetResourceLoader so every request
-/// carries the account's Referer/User-Agent/Cookie headers. AVURLAsset's
-/// private header option is not applied to all DASH segment requests on newer
-/// iOS builds, which makes the CDN answer 403; the resource loader path always
-/// adds them. Bytes are forwarded as they arrive, not buffered in full.
-final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDelegate {
+/// Serves Bilibili media to AVPlayer through AVAssetResourceLoader.
+///
+/// AVPlayer asks for arbitrary byte ranges: often the tail first to find the
+/// index, then the head, then the area around the playhead. This loader keeps
+/// a 1MB block cache per asset and answers every request with exactly the
+/// bytes AVPlayer asked for. Missing blocks are downloaded with parallel HTTP
+/// range requests. Open-ended requests stream block by block until EOF or
+/// cancellation; `finishLoading()` is only called when the whole request is
+/// complete. That is the difference from the old windowed version, which
+/// finished an open-ended request after one window and made AVPlayer read the
+/// file sequentially.
+final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionTaskDelegate {
 
   static let shared = O11A1MediaLoader()
-  /// The player gets its own loader instance, session and serial callback
-  /// queue. Sharing them with the feed previews let a storm of small preview
-  /// callbacks delay the first player range by several seconds.
-  static let priority = O11A1MediaLoader()
+  /// Kept for old call sites. Preview, preload, player and upgrade now share
+  /// one block cache and one global connection budget.
+  static let priority = shared
+
+  private let blockSize: Int64 = 1024 * 1024
+  private let maxConnections = 6
+  private let stateQueue = DispatchQueue(label: "o11a1.media.loader.state")
+  private let scheduleQueue = DispatchQueue(label: "o11a1.media.loader.schedule")
+  private let lock = NSLock()
 
   private final class AssetInfo {
     let url: URL
     let headers: [String: String]
     let uti: String
-    var loggedStatus = false
-    let lock = NSLock()
+    private var priorityValue: Int
     var total: Int64 = 0
-    var cacheStart: Int64 = -1
-    var cache = Data()
+    var blocks: [Int64: Data] = [:]
+    var inflight: [Int64: [(Result<Data, Error>) -> Void]] = [:]
     var bytesPerSecond: Double = 0
     var lastBytesAt: CFTimeInterval = 0
     var receivedBytes: Double = 0
+    let statLock = NSLock()
 
-    init(url: URL, headers: [String: String], contentType: String) {
+    init(url: URL, headers: [String: String], contentType: String, priority: Int) {
       self.url = url
       self.headers = headers
+      self.priorityValue = priority
       // AVAssetResourceLoadingContentInformationRequest.contentType is a UTI,
-      // not a MIME type. Supplying "video/mp4" here makes AVPlayer reject the
-      // whole asset on device.
+      // not a MIME type.
       self.uti = contentType.hasPrefix("audio")
         ? "public.mpeg-4-audio" : "public.mpeg-4"
     }
 
+    var priority: Int {
+      statLock.lock()
+      defer { statLock.unlock() }
+      return priorityValue
+    }
+
+    /// 0 is the current/player asset, 1 is preload. An asset that becomes
+    /// current is promoted and never demoted again.
+    func promote(to value: Int) {
+      statLock.lock()
+      priorityValue = min(priorityValue, value)
+      statLock.unlock()
+    }
+
     func record(bytes: Int) {
       guard bytes > 0 else { return }
-      lock.lock()
+      statLock.lock()
       let now = CACurrentMediaTime()
       if lastBytesAt > 0 {
         let elapsed = now - lastBytesAt
@@ -52,30 +77,19 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
       }
       lastBytesAt = now
       receivedBytes += Double(bytes)
-      lock.unlock()
+      statLock.unlock()
     }
   }
 
   private final class RequestContext {
     let request: AVAssetResourceLoadingRequest
     let asset: AssetInfo
-    var task: URLSessionDataTask?
-    var range: String?
-    var logged = false
-    var finished = false
+    var range = ""
     var startedAt = CACurrentMediaTime()
-    var firstDataLogged = false
-    var windowStart: Int64 = -1
-    var windowRequestedOffset: Int64 = 0
-    var windowRequestedLength: Int64 = 0
-    var buffer = Data()
-    var parts: [URLSessionDataTask] = []
-    var partIDs: [Int] = []
-    var partData: [Int: Data] = [:]
-    var partResponses: [Int: HTTPURLResponse] = [:]
-    var partsExpected = 0
-    var partsDone = 0
-    var isParallel = false
+    var finished = false
+    var cancelled = false
+    var infoDone = true
+    var dataDone = true
 
     init(request: AVAssetResourceLoadingRequest, asset: AssetInfo) {
       self.request = request
@@ -83,49 +97,52 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     }
   }
 
-  private let callbackQueue = DispatchQueue(label: "o11a1.media.loader")
-  private let lock = NSLock()
-  private var assets: [String: AssetInfo] = [:]
-  private var contexts: [Int: RequestContext] = [:]
+  /// Lets a task's completion handler read the task without capturing the
+  /// variable that is being initialized by that handler.
+  private final class TaskBox {
+    var task: URLSessionDataTask?
+  }
 
-  private lazy var delegateQueue: OperationQueue = {
-    let queue = OperationQueue()
-    queue.name = "o11a1.media.loader.session"
-    queue.maxConcurrentOperationCount = 1
-    queue.underlyingQueue = callbackQueue
-    return queue
-  }()
+  private var assets: [String: AssetInfo] = [:]
+  private var assetByURL: [String: String] = [:]
+  private var requests: [ObjectIdentifier: RequestContext] = [:]
+  private var taskMeta: [Int: (headers: [String: String], range: String?)] = [:]
+
+  private var activeParts = 0
+  private var pendingHigh: [() -> Void] = []
+  private var pendingLow: [() -> Void] = []
 
   private lazy var session: URLSession = {
     let config = URLSessionConfiguration.default
-    config.timeoutIntervalForRequest = 30
+    // A silent socket fails this request after 25s; there is no total-time
+    // watchdog that kills a healthy, progressing transfer.
+    config.timeoutIntervalForRequest = 25
     config.timeoutIntervalForResource = 3600
     config.requestCachePolicy = .reloadIgnoringLocalCacheData
     config.httpMaximumConnectionsPerHost = 6
-    return URLSession(configuration: config, delegate: self, delegateQueue: delegateQueue)
+    return URLSession(configuration: config, delegate: self, delegateQueue: nil)
   }()
 
-  /// Two range requests run at once for every 1MB window. This is the
-  /// multi-connection download the old local proxy promised, now inside the
-  /// resource loader so it works without a local HTTP server.
-  private lazy var parallelSession: URLSession = {
-    let config = URLSessionConfiguration.default
-    config.timeoutIntervalForRequest = 30
-    config.timeoutIntervalForResource = 3600
-    config.requestCachePolicy = .reloadIgnoringLocalCacheData
-    config.httpMaximumConnectionsPerHost = 4
-    return URLSession(configuration: config)
-  }()
-
-  /// The player must never queue behind feed-preview and preload media
-  /// requests. A separate loader instance gives the active video its own
-  /// connections and callback queue.
-
-  func asset(for url: URL, headers: [String: String], contentType: String) -> AVURLAsset {
-    let token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+  func asset(
+    for url: URL,
+    headers: [String: String],
+    contentType: String,
+    priority: Int = 0
+  ) -> AVURLAsset {
+    // One cache entry per original URL. Recreating a player for a video that
+    // was just on screen reuses every block that has already been downloaded.
+    let key = url.absoluteString
     lock.lock()
-    assets[token] = AssetInfo(url: url, headers: headers,
-                              contentType: contentType)
+    let token: String
+    if let existing = assetByURL[key], let info = assets[existing] {
+      token = existing
+      info.promote(to: priority)
+    } else {
+      token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+      assets[token] = AssetInfo(
+        url: url, headers: headers, contentType: contentType, priority: priority)
+      assetByURL[key] = token
+    }
     lock.unlock()
     var components = URLComponents()
     components.scheme = "o11a1media"
@@ -138,7 +155,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     let asset = AVURLAsset(url: customURL, options: [
       "AVURLAssetOutOfBandMIMETypeKey": contentType,
     ])
-    asset.resourceLoader.setDelegate(self, queue: callbackQueue)
+    asset.resourceLoader.setDelegate(self, queue: stateQueue)
     return asset
   }
 
@@ -151,8 +168,6 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     return assets[token]
   }
 
-  /// Live download rate for the original media URL, used by the loading HUD
-  /// while AVPlayer has not produced an access log entry yet.
   func speed(for url: String) -> Double? {
     guard !url.isEmpty else { return nil }
     lock.lock()
@@ -160,9 +175,9 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     lock.unlock()
     var best: Double = 0
     for info in infos {
-      info.lock.lock()
+      info.statLock.lock()
       best = max(best, info.bytesPerSecond)
-      info.lock.unlock()
+      info.statLock.unlock()
     }
     return best > 0 ? best : nil
   }
@@ -174,338 +189,469 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     lock.unlock()
     var total: Double = 0
     for info in infos {
-      info.lock.lock()
+      info.statLock.lock()
       total += info.receivedBytes
-      info.lock.unlock()
+      info.statLock.unlock()
     }
     return total
   }
+
+  // MARK: - AVAssetResourceLoaderDelegate
 
   func resourceLoader(
     _ resourceLoader: AVAssetResourceLoader,
     shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
   ) -> Bool {
-    guard let assetInfo = assetInfo(for: loadingRequest.request.url) else { return false }
-    var request = URLRequest(url: assetInfo.url)
-    for (key, value) in assetInfo.headers {
-      request.setValue(value, forHTTPHeaderField: key)
-    }
-    let windowSize: Int64 = 1024 * 1024
-    var range = "bytes=0-\(windowSize - 1)"
-    var windowStart: Int64 = 0
-    var windowRequestedOffset: Int64 = 0
-    var windowRequestedLength: Int64 = 0
-    if let dataRequest = loadingRequest.dataRequest {
-      let offset = max(0, dataRequest.requestedOffset)
-      let length = Int64(max(0, dataRequest.requestedLength))
-      windowRequestedOffset = offset
-      windowRequestedLength = length
-      if !dataRequest.requestsAllDataToEndOfResource, length > 0 {
-        if assetInfo.cacheStart >= 0, offset >= assetInfo.cacheStart,
-           offset + length <= assetInfo.cacheStart + Int64(assetInfo.cache.count) {
-          let start = Int(offset - assetInfo.cacheStart)
-          let slice = assetInfo.cache.subdata(in: start..<start + Int(length))
-          dataRequest.respond(with: slice)
-          loadingRequest.finishLoading()
-          O11A1Trace.mark(
-            "loader",
-            "cache hit range=bytes=\(offset)-\(offset + length - 1)")
-          return true
-        }
-        if length <= windowSize {
-          windowStart = offset
-          var end = offset + max(length, windowSize) - 1
-          if assetInfo.total > 0 {
-            end = min(end, assetInfo.total - 1)
-          }
-          range = "bytes=\(windowStart)-\(end)"
-        } else {
-          windowStart = -1
-          range = "bytes=\(offset)-\(offset + length - 1)"
-        }
-      } else {
-        // AVFoundation often asks for "everything from 0". Feeding it the
-        // 1MB window already cached by the content-information request lets
-        // it parse the moov at once instead of streaming the whole file.
-        if assetInfo.cacheStart >= 0, offset >= assetInfo.cacheStart,
-           offset < assetInfo.cacheStart + Int64(assetInfo.cache.count) {
-          let start = Int(offset - assetInfo.cacheStart)
-          let slice = assetInfo.cache.subdata(in: start..<assetInfo.cache.count)
-          dataRequest.respond(with: slice)
-          loadingRequest.finishLoading()
-          O11A1Trace.mark(
-            "loader",
-            "cache stream range=bytes=\(offset)-\(assetInfo.cacheStart + Int64(assetInfo.cache.count) - 1)")
-          return true
-        }
-        // Serve open-ended reads as bounded 1MB windows too. The old code
-        // streamed the whole file through one connection, which is what made
-        // AVFoundation read 10-25MB before readyToPlay.
-        windowStart = offset
-        var end = offset + windowSize - 1
-        if assetInfo.total > 0 {
-          end = min(end, assetInfo.total - 1)
-        }
-        range = "bytes=\(windowStart)-\(end)"
-      }
-    } else {
-      windowStart = 0
-      var end = windowSize - 1
-      if assetInfo.total > 0 {
-        end = min(end, assetInfo.total - 1)
-      }
-      range = "bytes=0-\(end)"
-    }
-    request.setValue(range, forHTTPHeaderField: "Range")
-    if windowStart >= 0, let bounds = fetchBounds(range) {
-      let context = RequestContext(request: loadingRequest, asset: assetInfo)
-      context.range = range
-      context.windowStart = windowStart
-      context.windowRequestedOffset = windowRequestedOffset
-      context.windowRequestedLength = windowRequestedLength
-      startParallelFetch(context, url: assetInfo.url, headers: assetInfo.headers,
-                         start: bounds.0, end: bounds.1)
-      return true
-    }
-    let task = session.dataTask(with: request)
-    let context = RequestContext(request: loadingRequest, asset: assetInfo)
-    context.task = task
-    context.range = range
-    context.windowStart = windowStart
-    context.windowRequestedOffset = windowRequestedOffset
-    context.windowRequestedLength = windowRequestedLength
-    contexts[task.taskIdentifier] = context
-    O11A1Trace.mark(
-      "loader", "req host=\(assetInfo.url.host ?? "?") range=\(range)")
-    task.resume()
+    guard let info = assetInfo(for: loadingRequest.request.url) else { return false }
+    let context = RequestContext(request: loadingRequest, asset: info)
+    requests[ObjectIdentifier(loadingRequest)] = context
+    begin(context)
     return true
-  }
-
-  private func fetchBounds(_ range: String) -> (Int64, Int64)? {
-    guard range.hasPrefix("bytes=") else { return nil }
-    let spec = range.dropFirst(6)
-      .split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
-    guard spec.count == 2,
-          let start = Int64(spec[0]),
-          let end = Int64(spec[1]),
-          end >= start else { return nil }
-    return (start, end)
-  }
-
-  private func startParallelFetch(
-    _ context: RequestContext, url: URL, headers: [String: String],
-    start: Int64, end: Int64
-  ) {
-    let total = end - start + 1
-    let parts = total > 1 ? 2 : 1
-    let partSize = max(1, total / Int64(parts))
-    context.partsExpected = parts
-    context.partsDone = 0
-    context.isParallel = true
-    for index in 0..<parts {
-      let partStart = start + Int64(index) * partSize
-      let partEnd = index == parts - 1
-        ? end : min(end, partStart + partSize - 1)
-      var request = URLRequest(url: url)
-      for (key, value) in headers {
-        request.setValue(value, forHTTPHeaderField: key)
-      }
-      request.setValue("bytes=\(partStart)-\(partEnd)", forHTTPHeaderField: "Range")
-      let task = parallelSession.dataTask(with: request) {
-        [weak self] data, response, error in
-        guard let self = self else { return }
-        self.callbackQueue.async {
-          self.handlePart(context, index: index, data: data,
-                          response: response as? HTTPURLResponse, error: error)
-        }
-      }
-      context.parts.append(task)
-      context.partIDs.append(task.taskIdentifier)
-      contexts[task.taskIdentifier] = context
-      task.resume()
-    }
-    O11A1Trace.mark(
-      "loader",
-      "parallel req host=\(url.host ?? "?") range=\(context.range) parts=\(parts)")
-  }
-
-  private func handlePart(
-    _ context: RequestContext, index: Int, data: Data?,
-    response: HTTPURLResponse?, error: Error?
-  ) {
-    guard !context.finished else { return }
-    if let error = error {
-      finish(context, error: error)
-      return
-    }
-    guard let http = response,
-          http.statusCode == 206 ||
-            (http.statusCode == 200 && context.windowStart == 0) else {
-      finish(context, error: NSError(
-        domain: "O11A1MediaLoader",
-        code: response?.statusCode ?? 0,
-        userInfo: [NSLocalizedDescriptionKey: "parallel range failed"]))
-      return
-    }
-    if let data = data { context.partData[index] = data }
-    context.partResponses[index] = http
-    context.partsDone += 1
-    if context.partsDone >= context.partsExpected {
-      finishParallel(context)
-    }
-  }
-
-  private func finishParallel(_ context: RequestContext) {
-    var combined = Data()
-    for index in 0..<context.partsExpected {
-      guard let data = context.partData[index] else {
-        finish(context, error: NSError(
-          domain: "O11A1MediaLoader", code: -1,
-          userInfo: [NSLocalizedDescriptionKey: "parallel part missing"]))
-        return
-      }
-      combined.append(data)
-    }
-    context.buffer = combined
-    if let info = context.request.contentInformationRequest,
-       let http = context.partResponses[0] {
-      info.contentType = context.asset.uti
-      var total = http.expectedContentLength
-      if let value = http.value(forHTTPHeaderField: "Content-Range")?
-        .split(separator: "/").last, let parsed = Int64(value) {
-        total = parsed
-      }
-      if total > 0 {
-        info.contentLength = total
-        context.asset.total = total
-      }
-      info.isByteRangeAccessSupported = true
-    }
-    if context.windowStart >= 0, !combined.isEmpty {
-      context.asset.cacheStart = context.windowStart
-      context.asset.cache = combined
-    }
-    if let dataRequest = context.request.dataRequest {
-      let requestedStart = Int(max(0, context.windowRequestedOffset - context.windowStart))
-      let start = min(max(0, requestedStart), combined.count)
-      let end: Int
-      if context.windowRequestedLength > 0 {
-        end = min(combined.count, start + Int(context.windowRequestedLength))
-      } else {
-        // Open-ended request: answer with this bounded window. AVFoundation
-        // issues the next window instead of the loader reading the file.
-        end = combined.count
-      }
-      if end > start {
-        dataRequest.respond(with: combined.subdata(in: start..<end))
-      }
-    }
-    finish(context)
   }
 
   func resourceLoader(
     _ resourceLoader: AVAssetResourceLoader,
     didCancel loadingRequest: AVAssetResourceLoadingRequest
   ) {
-    guard let entry = contexts.first(where: { $0.value.request === loadingRequest }) else { return }
-    entry.value.task?.cancel()
-    entry.value.parts.forEach { $0.cancel() }
-    for id in entry.value.partIDs {
-      contexts.removeValue(forKey: id)
-    }
-    contexts.removeValue(forKey: entry.key)
+    guard let context = requests.removeValue(
+      forKey: ObjectIdentifier(loadingRequest)) else { return }
+    context.cancelled = true
   }
 
-  func urlSession(
-    _ session: URLSession,
-    dataTask: URLSessionDataTask,
-    didReceive response: URLResponse,
-    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+  private func begin(_ context: RequestContext) {
+    let request = context.request
+    context.infoDone = request.contentInformationRequest == nil
+    context.dataDone = request.dataRequest == nil
+    if let infoRequest = request.contentInformationRequest {
+      loadContentInfo(context, infoRequest)
+    }
+    if let dataRequest = request.dataRequest {
+      serveData(context, dataRequest)
+    }
+    if context.infoDone, context.dataDone { finish(context) }
+  }
+
+  private func maybeFinish(_ context: RequestContext) {
+    guard !context.finished, context.infoDone, context.dataDone else { return }
+    finish(context)
+  }
+
+  private func completeData(_ context: RequestContext) {
+    context.dataDone = true
+    maybeFinish(context)
+  }
+
+  // MARK: - Content information
+
+  private func loadContentInfo(
+    _ context: RequestContext,
+    _ infoRequest: AVAssetResourceLoadingContentInformationRequest
   ) {
-    guard let context = contexts[dataTask.taskIdentifier] else {
-      completionHandler(.cancel)
+    let info = context.asset
+    if info.total > 0 {
+      infoRequest.contentType = info.uti
+      infoRequest.contentLength = info.total
+      infoRequest.isByteRangeAccessSupported = true
+      context.infoDone = true
+      maybeFinish(context)
       return
     }
-    let http = response as? HTTPURLResponse
-    let status = http?.statusCode ?? 0
-    let elapsed = Int((CACurrentMediaTime() - context.startedAt) * 1000)
-    O11A1Trace.mark(
-      "loader",
-      "resp host=\(context.asset.url.host ?? "?") range=\(context.range ?? "-") " +
-      "status=\(status) total=\(response.expectedContentLength) \(elapsed)ms")
-    if !context.asset.loggedStatus {
-      context.asset.loggedStatus = true
-      NSLog("[O11A1] media %@ status=%d range=%@ total=%lld",
-            context.asset.url.host ?? "?", status, context.range ?? "-",
-            response.expectedContentLength)
-    }
-    if status >= 400 {
-      completionHandler(.cancel)
-      finish(context, error: NSError(
-        domain: "O11A1MediaLoader",
-        code: status,
-        userInfo: [NSLocalizedDescriptionKey: "media HTTP \(status)"]
-      ))
-      return
-    }
-    if status == 200, let dataRequest = context.request.dataRequest,
-       dataRequest.requestedOffset > 0, !dataRequest.requestsAllDataToEndOfResource {
-      completionHandler(.cancel)
-      finish(context, error: NSError(
-        domain: "O11A1MediaLoader",
-        code: 200,
-        userInfo: [NSLocalizedDescriptionKey: "server ignored byte range"]
-      ))
-      return
-    }
-    if let info = context.request.contentInformationRequest {
-      info.contentType = context.asset.uti
-      var total = response.expectedContentLength
-      if let http = http,
-         let value = http.value(forHTTPHeaderField: "Content-Range")?
-           .split(separator: "/").last,
-         let parsed = Int64(value) {
-        total = parsed
+    var request = makeRequest(info)
+    request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+    context.range = "bytes=0-1 (info)"
+    schedulePart(priority: info.priority) { [weak self] in
+      guard let self = self else { return }
+      let box = TaskBox()
+      box.task = self.session.dataTask(with: request) {
+        [weak self] _, response, error in
+        guard let self = self else { return }
+        if let task = box.task { self.unregister(task) }
+        self.partFinished()
+        self.stateQueue.async {
+          guard !context.cancelled, !context.finished else { return }
+          if let error = error {
+            if context.request.dataRequest == nil {
+              self.finish(context, error: error)
+            } else {
+              context.infoDone = true
+              self.maybeFinish(context)
+            }
+            return
+          }
+          guard let http = response as? HTTPURLResponse,
+                http.statusCode < 400 else {
+            if context.request.dataRequest == nil {
+              self.finish(context, error: NSError(
+                domain: "O11A1MediaLoader",
+                code: (response as? HTTPURLResponse)?.statusCode ?? 0,
+                userInfo: [NSLocalizedDescriptionKey: "media info failed"]))
+            } else {
+              context.infoDone = true
+              self.maybeFinish(context)
+            }
+            return
+          }
+          var total = http.expectedContentLength
+          if let range = http.value(forHTTPHeaderField: "Content-Range"),
+             let value = range.split(separator: "/").last,
+             let parsed = Int64(value) {
+            total = parsed
+          }
+          if total > 0 {
+            info.total = total
+            infoRequest.contentLength = total
+          }
+          infoRequest.contentType = info.uti
+          infoRequest.isByteRangeAccessSupported = true
+          context.infoDone = true
+          self.maybeFinish(context)
+        }
       }
-      if total > 0 {
-        context.asset.total = total
-        info.contentLength = total
+      if let task = box.task {
+        self.register(
+          task: task, headers: info.headers,
+          range: request.value(forHTTPHeaderField: "Range"))
+        task.resume()
       }
-      let acceptsRanges = (http?.value(forHTTPHeaderField: "Accept-Ranges")?
-        .lowercased().contains("bytes") ?? false) || status == 206
-      info.isByteRangeAccessSupported = acceptsRanges
     }
-    completionHandler(.allow)
   }
 
-  func urlSession(
-    _ session: URLSession,
-    dataTask: URLSessionDataTask,
-    didReceive data: Data
+  // MARK: - Data requests
+
+  private func serveData(
+    _ context: RequestContext,
+    _ dataRequest: AVAssetResourceLoadingDataRequest
   ) {
-    guard let context = contexts[dataTask.taskIdentifier] else { return }
-    context.asset.record(bytes: data.count)
-    if !context.firstDataLogged {
-      context.firstDataLogged = true
-      O11A1Trace.mark(
-        "loader",
-        "first data range=\(context.range ?? "-") bytes=\(data.count) " +
-        "\(Int((CACurrentMediaTime() - context.startedAt) * 1000))ms")
-    }
-    if context.windowStart >= 0 {
-      context.buffer.append(data)
-    } else if let dataRequest = context.request.dataRequest {
-      dataRequest.respond(with: data)
+    let offset = max(0, dataRequest.requestedOffset)
+    let length = Int64(max(0, dataRequest.requestedLength))
+    let openEnded = dataRequest.requestsAllDataToEndOfResource || length <= 0
+    if openEnded {
+      stream(context, dataRequest, from: offset)
+    } else {
+      fetchRange(
+        context, dataRequest, from: offset,
+        to: offset + length - 1)
     }
   }
 
-  func urlSession(
-    _ session: URLSession,
+  /// Serve `bytes=A-` as one continuous response. AVPlayer keeps this request
+  /// open and cancels it when it has what it needs.
+  private func stream(
+    _ context: RequestContext,
+    _ dataRequest: AVAssetResourceLoadingDataRequest,
+    from start: Int64
+  ) {
+    let info = context.asset
+    var next = start
+
+    func step() {
+      guard !context.cancelled, !context.finished else { return }
+      if info.total > 0, next >= info.total {
+        completeData(context)
+        return
+      }
+      let index = next / blockSize
+      fetchBlock(info, index: index) { result in
+        // fetchBlock calls back on stateQueue.
+        guard !context.cancelled, !context.finished else { return }
+        switch result {
+        case .failure(let error):
+          self.finish(context, error: error)
+        case .success(let data):
+          let blockStart = index * self.blockSize
+          let begin = Int(next - blockStart)
+          if data.isEmpty || begin < 0 || begin >= data.count {
+            self.completeData(context)
+            return
+          }
+          let slice = data.subdata(in: begin..<data.count)
+          if !slice.isEmpty {
+            dataRequest.respond(with: slice)
+          }
+          next = blockStart + Int64(data.count)
+          if data.count < Int(self.blockSize) {
+            self.completeData(context)
+          } else {
+            self.stateQueue.async { step() }
+          }
+        }
+      }
+    }
+    stateQueue.async { step() }
+  }
+
+  /// Serve a bounded `bytes=A-B` in one response after its blocks are ready.
+  private func fetchRange(
+    _ context: RequestContext,
+    _ dataRequest: AVAssetResourceLoadingDataRequest,
+    from: Int64,
+    to: Int64
+  ) {
+    let info = context.asset
+    var end = to
+    if info.total > 0 { end = min(end, info.total - 1) }
+    guard end >= from else {
+      completeData(context)
+      return
+    }
+    let first = from / blockSize
+    let last = end / blockSize
+    let group = DispatchGroup()
+    var blocks: [Int64: Data] = [:]
+    var failure: Error?
+
+    for index in first...last {
+      group.enter()
+      fetchBlock(info, index: index) { result in
+        switch result {
+        case .success(let data):
+          blocks[index] = data
+        case .failure(let error):
+          if failure == nil { failure = error }
+        }
+        group.leave()
+      }
+    }
+    group.notify(queue: stateQueue) {
+      guard !context.cancelled, !context.finished else { return }
+      if let error = failure {
+        self.finish(context, error: error)
+        return
+      }
+      var output = Data()
+      for index in first...last {
+        guard let data = blocks[index] else {
+          self.finish(context, error: NSError(
+            domain: "O11A1MediaLoader", code: -10,
+            userInfo: [NSLocalizedDescriptionKey: "block missing"]))
+          return
+        }
+        let blockStart = index * self.blockSize
+        let sliceStart = max(from, blockStart)
+        let sliceEnd = min(end, blockStart + Int64(data.count) - 1)
+        if sliceEnd >= sliceStart, !data.isEmpty {
+          let start = Int(sliceStart - blockStart)
+          let sliceFinish = Int(sliceEnd - blockStart) + 1
+          output.append(data.subdata(in: start..<sliceFinish))
+        }
+      }
+      if output.isEmpty {
+        self.completeData(context)
+        return
+      }
+      dataRequest.respond(with: output)
+      self.completeData(context)
+    }
+  }
+
+  // MARK: - Block cache
+
+  private func fetchBlock(
+    _ info: AssetInfo,
+    index: Int64,
+    completion: @escaping (Result<Data, Error>) -> Void
+  ) {
+    if let data = info.blocks[index] {
+      completion(.success(data))
+      return
+    }
+    if var waiters = info.inflight[index] {
+      waiters.append(completion)
+      info.inflight[index] = waiters
+      return
+    }
+    let start = index * blockSize
+    if info.total > 0, start >= info.total {
+      completion(.success(Data()))
+      return
+    }
+    info.inflight[index] = [completion]
+    var end = start + blockSize - 1
+    if info.total > 0 { end = min(end, info.total - 1) }
+    fetchBlockParts(info, index: index, start: start, end: end)
+  }
+
+  private func fetchBlockParts(
+    _ info: AssetInfo,
+    index: Int64,
+    start: Int64,
+    end: Int64
+  ) {
+    let total = end - start + 1
+    let parts = total > 1 ? 2 : 1
+    let partSize = max(1, total / Int64(parts))
+    let group = DispatchGroup()
+    let partLock = NSLock()
+    var data: [Int: Data] = [:]
+    var failure: Error?
+
+    for part in 0..<parts {
+      let partStart = start + Int64(part) * partSize
+      let partEnd = part == parts - 1
+        ? end : min(end, partStart + partSize - 1)
+      group.enter()
+      startPart(info, start: partStart, end: partEnd) { result in
+        partLock.lock()
+        switch result {
+        case .success(let value):
+          data[part] = value
+        case .failure(let error):
+          if failure == nil { failure = error }
+        }
+        partLock.unlock()
+        group.leave()
+      }
+    }
+    group.notify(queue: stateQueue) {
+      if let failure = failure {
+        self.completeBlock(info, index: index, result: .failure(failure))
+        return
+      }
+      var combined = Data()
+      for part in 0..<parts {
+        guard let value = data[part] else {
+          self.completeBlock(info, index: index, result: .failure(NSError(
+            domain: "O11A1MediaLoader", code: -11,
+            userInfo: [NSLocalizedDescriptionKey: "part missing"])))
+          return
+        }
+        combined.append(value)
+      }
+      self.completeBlock(info, index: index, result: .success(combined))
+    }
+  }
+
+  private func completeBlock(
+    _ info: AssetInfo,
+    index: Int64,
+    result: Result<Data, Error>
+  ) {
+    let waiters = info.inflight.removeValue(forKey: index) ?? []
+    if case .success(let data) = result {
+      info.blocks[index] = data
+    }
+    for waiter in waiters { waiter(result) }
+  }
+
+  // MARK: - HTTP
+
+  private func makeRequest(_ info: AssetInfo) -> URLRequest {
+    var request = URLRequest(url: info.url)
+    request.httpMethod = "GET"
+    for (key, value) in info.headers {
+      request.setValue(value, forHTTPHeaderField: key)
+    }
+    request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+    return request
+  }
+
+  private func startPart(
+    _ info: AssetInfo,
+    start: Int64,
+    end: Int64,
+    completion: @escaping (Result<Data, Error>) -> Void
+  ) {
+    schedulePart(priority: info.priority) { [weak self] in
+      guard let self = self else {
+        completion(.failure(NSError(
+          domain: "O11A1MediaLoader", code: -12,
+          userInfo: [NSLocalizedDescriptionKey: "loader gone"])))
+        return
+      }
+      var request = self.makeRequest(info)
+      request.setValue(
+        "bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
+      let box = TaskBox()
+      box.task = self.session.dataTask(with: request) {
+        [weak self] data, response, error in
+        guard let self = self else { return }
+        if let task = box.task { self.unregister(task) }
+        self.partFinished()
+        if let error = error {
+          completion(.failure(error))
+          return
+        }
+        guard let http = response as? HTTPURLResponse else {
+          completion(.failure(NSError(
+            domain: "O11A1MediaLoader", code: -13,
+            userInfo: [NSLocalizedDescriptionKey: "no HTTP response"])))
+          return
+        }
+        guard http.statusCode == 206 || http.statusCode == 200 else {
+          completion(.failure(NSError(
+            domain: "O11A1MediaLoader", code: http.statusCode,
+            userInfo: [NSLocalizedDescriptionKey: "media HTTP \(http.statusCode)"])))
+          return
+        }
+        guard http.statusCode != 200 || start == 0 else {
+          completion(.failure(NSError(
+            domain: "O11A1MediaLoader", code: 200,
+            userInfo: [NSLocalizedDescriptionKey: "server ignored byte range"])))
+          return
+        }
+        var payload = data ?? Data()
+        if http.statusCode == 200 {
+          let expected = Int(end - start + 1)
+          if payload.count > expected {
+            payload = Data(payload.prefix(expected))
+          }
+        }
+        info.record(bytes: payload.count)
+        completion(.success(payload))
+      }
+      if let task = box.task {
+        self.register(
+          task: task, headers: info.headers,
+          range: request.value(forHTTPHeaderField: "Range"))
+        task.resume()
+      }
+    }
+  }
+
+  private func schedulePart(
+    priority: Int,
+    _ start: @escaping () -> Void
+  ) {
+    scheduleQueue.async {
+      if self.activeParts < self.maxConnections {
+        self.activeParts += 1
+        start()
+      } else if priority > 0 {
+        self.pendingLow.append(start)
+      } else {
+        self.pendingHigh.append(start)
+      }
+    }
+  }
+
+  private func partFinished() {
+    scheduleQueue.async {
+      if let next = self.pendingHigh.first {
+        self.pendingHigh.removeFirst()
+        next()
+      } else if let next = self.pendingLow.first {
+        self.pendingLow.removeFirst()
+        next()
+      } else {
+        self.activeParts -= 1
+      }
+    }
+  }
+
+  private func register(
     task: URLSessionTask,
-    didCompleteWithError error: Error?
+    headers: [String: String],
+    range: String?
   ) {
-    guard let context = contexts[task.taskIdentifier] else { return }
-    finish(context, error: error)
+    lock.lock()
+    taskMeta[task.taskIdentifier] = (headers, range)
+    lock.unlock()
+  }
+
+  private func unregister(_ task: URLSessionTask) {
+    lock.lock()
+    taskMeta.removeValue(forKey: task.taskIdentifier)
+    lock.unlock()
   }
 
   func urlSession(
@@ -515,37 +661,39 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     newRequest request: URLRequest,
     completionHandler: @escaping (URLRequest?) -> Void
   ) {
-    guard let context = contexts[task.taskIdentifier] else {
+    lock.lock()
+    let meta = taskMeta[task.taskIdentifier]
+    lock.unlock()
+    guard let meta = meta else {
       completionHandler(request)
       return
     }
     var updated = request
-    for (key, value) in context.asset.headers {
+    for (key, value) in meta.headers {
       updated.setValue(value, forHTTPHeaderField: key)
     }
-    if let range = context.range {
+    if let range = meta.range {
       updated.setValue(range, forHTTPHeaderField: "Range")
     }
     completionHandler(updated)
   }
 
+  // MARK: - Finish
+
   private func finish(_ context: RequestContext, error: Error? = nil) {
     guard !context.finished else { return }
     context.finished = true
-    if let task = context.task {
-      contexts.removeValue(forKey: task.taskIdentifier)
-    }
-    for id in context.partIDs {
-      contexts.removeValue(forKey: id)
-    }
-    context.parts.forEach { $0.cancel() }
+    requests.removeValue(forKey: ObjectIdentifier(context.request))
+    let elapsed = Int((CACurrentMediaTime() - context.startedAt) * 1000)
     O11A1Trace.mark(
       "loader",
-      "done range=\(context.range ?? "-") " +
-      "\(Int((CACurrentMediaTime() - context.startedAt) * 1000))ms " +
-      "err=\(error?.localizedDescription ?? "-")")
+      "done range=\(context.range.isEmpty ? "-" : context.range) " +
+      "\(elapsed)ms err=\(error?.localizedDescription ?? "-")")
+    if context.cancelled { return }
     if let error = error {
-      NSLog("[O11A1] media failed %@ %@", context.asset.url.host ?? "?", error.localizedDescription)
+      NSLog(
+        "[O11A1] media failed %@ %@",
+        context.asset.url.host ?? "?", error.localizedDescription)
       context.request.finishLoading(with: error)
     } else {
       context.request.finishLoading()

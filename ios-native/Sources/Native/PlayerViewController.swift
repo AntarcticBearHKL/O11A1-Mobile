@@ -845,8 +845,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       }
       // A preview can be adopted while its own saved-position seek is still
       // pending. Wait for that seek before showing/playing it so the first
-      // visible frame is the history point, never 0:00.
-      adopted.whenPrepared(presentHandoff)
+      // visible frame is the history point, never 0:00. If the handed-off
+      // engine is already dead, do not wait for a callback that will never
+      // come: reload it in place immediately.
+      if adopted.player.currentItem == nil ||
+           adopted.player.currentItem?.status == .failed {
+        O11A1Trace.mark("player", "handoff engine unusable; reload")
+        loadQuality(handoff.quality > 0
+          ? handoff.quality : ThemeManager.shared.quality)
+      } else {
+        adopted.whenPrepared(presentHandoff)
+      }
     } else if let handoff = previewHandoff, !handoff.url.isEmpty, item.roomId == 0 {
       handoffLowReady = false
       let local = WatchProgressStore.shared.position(for: item.bvid)

@@ -76,7 +76,6 @@ final class VideoEngine: NSObject {
   private var bufferObservation: NSKeyValueObservation?
   private var keepUpObservation: NSKeyValueObservation?
   private var rateObservation: NSKeyValueObservation?
-  private var loadWatchdog: DispatchWorkItem?
   private var lastBufferEmpty: Bool?
   private var lastKeepUp: Bool?
   private var endObserver: NSObjectProtocol?
@@ -156,7 +155,6 @@ final class VideoEngine: NSObject {
     rateObservation?.invalidate()
     audioStatusObservation?.invalidate()
     speedTimer?.invalidate()
-    loadWatchdog?.cancel()
   }
 
   var isPlaying: Bool {
@@ -268,10 +266,9 @@ final class VideoEngine: NSObject {
        mediaURL.scheme == "http" || mediaURL.scheme == "https" {
       O11A1Trace.mark(
         "media", "\(traceName) loader asset host=\(mediaURL.host ?? "?")")
-      let loader = (traceName == "preview" || traceName == "upgrade")
-        ? O11A1MediaLoader.shared : O11A1MediaLoader.priority
-      return loader.asset(
-        for: mediaURL, headers: headers, contentType: contentType)
+      return O11A1MediaLoader.shared.asset(
+        for: mediaURL, headers: headers, contentType: contentType,
+        priority: isPreload ? 1 : 0)
     }
     return AVURLAsset(url: mediaURL, options: [
       "AVURLAssetHTTPHeaderFieldsKey": headers,
@@ -439,8 +436,6 @@ final class VideoEngine: NSObject {
     statusObservation?.invalidate()
     bufferObservation?.invalidate()
     keepUpObservation?.invalidate()
-    loadWatchdog?.cancel()
-    loadWatchdog = nil
     if let observer = endObserver {
       NotificationCenter.default.removeObserver(observer)
       endObserver = nil
@@ -465,35 +460,9 @@ final class VideoEngine: NSObject {
     let item = AVPlayerItem(asset: asset)
     usingLoader = asset.url.scheme == "o11a1media"
     item.preferredForwardBufferDuration = 2
-    let watchdog = DispatchWorkItem { [weak self] in
-      guard let self = self, self.player.currentItem === item,
-            item.status != .readyToPlay else { return }
-      O11A1Trace.mark("media", "\(self.traceName) load watchdog timeout")
-      if self.usingLoader {
-        self.useResourceLoader = false
-        O11A1Trace.mark(
-          "media", "\(self.traceName) loader timeout, retry direct")
-        self.install(url: url)
-        return
-      }
-      if self.canFallbackFromProxy(url) {
-        self.useLocalProxy = false
-        O11A1Trace.mark(
-          "media", "\(self.traceName) proxy timeout, retry direct")
-        self.install(url: url)
-        return
-      }
-      if !self.backupURLs.isEmpty {
-        let next = self.backupURLs.removeFirst()
-        self.install(url: next)
-      } else {
-        self.isPreparingStart = false
-        self.onPreparedForPlayback = nil
-        self.onError?("连接超时，请重试")
-      }
-    }
-    loadWatchdog = watchdog
-    DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: watchdog)
+    // No total-time watchdog: the loader reports real HTTP/session errors, and
+    // a healthy transfer must never be killed just because AVPlayer needs a
+    // few more seconds to parse a large file.
     // Temporary start-up diagnostics. The poll runs off the main queue so a
     // busy UI cannot delay the measurements, and never calls a blocking
     // AVAsset property. The heartbeat reports how long the main queue was
@@ -562,8 +531,6 @@ final class VideoEngine: NSObject {
         O11A1Trace.mark(
           "media",
           "\(self.traceName) ready duration=\(String(format: "%.1f", observed.duration.seconds)) \(O11A1Trace.since(self.installStartedAt))")
-        self.loadWatchdog?.cancel()
-        self.loadWatchdog = nil
         if let event = observed.accessLog()?.events.last {
           O11A1Trace.mark(
             "media",
@@ -618,8 +585,6 @@ final class VideoEngine: NSObject {
             "media",
             "\(self.traceName) errorLog \(event.errorStatusCode) \(event.errorDomain) \(event.errorComment ?? "-")")
         }
-        self.loadWatchdog?.cancel()
-        self.loadWatchdog = nil
         DispatchQueue.main.async {
           self.publish(.idle)
           self.videoReady = false
@@ -775,17 +740,13 @@ final class VideoEngine: NSObject {
   private func loaderSpeed() -> Double {
     let url = currentVideoURL
     guard !url.isEmpty else { return 0 }
-    let loader = (traceName == "preview" || traceName == "upgrade")
-      ? O11A1MediaLoader.shared : O11A1MediaLoader.priority
-    return loader.speed(for: url) ?? 0
+    return O11A1MediaLoader.shared.speed(for: url) ?? 0
   }
 
   private func loaderBytes() -> Double {
     let url = currentVideoURL
     guard !url.isEmpty else { return 0 }
-    let loader = (traceName == "preview" || traceName == "upgrade")
-      ? O11A1MediaLoader.shared : O11A1MediaLoader.priority
-    return loader.bytes(for: url)
+    return O11A1MediaLoader.shared.bytes(for: url)
   }
 
   private func bufferedSeconds() -> Double {
