@@ -524,7 +524,12 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       adoptPreloaded(preloaded, page: page, item: item)
       return
     }
-    BiliAPI.shared.playQuality(item, qn: PlaybackSettings.previewQuality) { [weak self] result in
+    // The immersive preview must start now, not after a long DASH file has
+    // been read to its index. Progressive 1080P is fast-start and is handed
+    // to the player, which can upgrade to 1080P+/60 in the background.
+    BiliAPI.shared.playProgressiveQuality(
+      item, qn: min(80, PlaybackSettings.previewQuality)
+    ) { [weak self] result in
       guard let self = self, requestToken == self.token,
             self.active, !self.suspended else { return }
       guard case .success(let source) = result, !source.url.isEmpty else {

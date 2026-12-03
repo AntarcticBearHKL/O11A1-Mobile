@@ -842,6 +842,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             adopted.play()
           }
         }
+        if handoff.quality > 0,
+           handoff.quality < ThemeManager.shared.quality,
+           !self.upgradePending, !self.upgradeAdopted {
+          self.loadQuality(ThemeManager.shared.quality, upgrade: true)
+        }
       }
       // A preview can be adopted while its own saved-position seek is still
       // pending. Wait for that seek before showing/playing it so the first
@@ -851,8 +856,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       if adopted.player.currentItem == nil ||
            adopted.player.currentItem?.status != .readyToPlay {
         O11A1Trace.mark("player", "handoff not ready; fast start")
-        loadInitialQuality(handoff.quality > 0
-          ? handoff.quality : ThemeManager.shared.quality)
+        loadInitialQuality(max(
+          handoff.quality, ThemeManager.shared.quality))
       } else {
         adopted.whenPrepared(presentHandoff)
       }
