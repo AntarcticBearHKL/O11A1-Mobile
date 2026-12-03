@@ -275,7 +275,7 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
 
   @objc private func showPlayback() {
     let defaults = UserDefaults.standard
-    let options = ["最高", "4K", "1080P60", "1080P+", "1080P", "720P60", "720P", "480P", "360P"]
+    let options = ["最高", "1080P60", "1080P+", "1080P", "720P60", "720P", "480P", "360P"]
     var rows: [SettingsSheetRow] = []
     rows.append(.gridChoices(label: "默认画质", options: options,
                              selected: defaultQualityName(), columns: 3) {
@@ -411,7 +411,7 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
 
   private func qualityName(_ qn: Int) -> String {
     switch qn {
-    case 120: return "4K"
+    case 120: return "1080P60"
     case 116: return "1080P60"
     case 112: return "1080P+"
     case 80: return "1080P"
@@ -425,7 +425,8 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
 
   private func qualityValue(_ name: String) -> Int {
     switch name {
-    case "4K": return 120
+    case "最高": return PlaybackSettings.maxQuality
+    case "4K": return PlaybackSettings.maxQuality
     case "1080P60": return 116
     case "1080P+": return 112
     case "1080P": return 80
@@ -439,7 +440,7 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
 
   private func defaultQualityName() -> String {
     if let saved = UserDefaults.standard.string(forKey: "o11a1.defaultQuality"),
-       !saved.isEmpty {
+       !saved.isEmpty, saved != "4K" {
       return saved
     }
     return qualityName(ThemeManager.shared.quality)

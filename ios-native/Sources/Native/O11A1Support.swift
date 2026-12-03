@@ -117,7 +117,7 @@ func o11a1QualityLabel(_ quality: Int) -> String {
   case 127: return "8K"
   case 126: return "杜比"
   case 125: return "HDR"
-  case 120: return "4K"
+  case 120: return "1080P60"
   case 116: return "1080P60"
   case 112: return "1080P+"
   case 80: return "1080P"

@@ -22,7 +22,8 @@ final class PlayerSettingsViewController: UIViewController, UIGestureRecognizerD
   private var closePan: UIPanGestureRecognizer?
 
   private let qualities: [(String, Int)] = [
-    ("4K", 120), ("1080P", 80), ("720P", 64), ("480P", 32),
+    ("1080P60", 116), ("1080P+", 112), ("1080P", 80),
+    ("720P", 64), ("480P", 32),
   ]
 
   init(quality: Int, danmaku: Bool, loop: Bool) {

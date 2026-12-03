@@ -815,7 +815,10 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     qualityChips.isLayoutMarginsRelativeArrangement = true
     qualityChips.layoutMargins = UIEdgeInsets(top: 0, left: 0, bottom: 10, right: 0)
     qualityChips.isHidden = true
-    let options: [(String, Int)] = [("4K", 120), ("1080P", 80), ("720P", 64), ("480P", 32)]
+    let options: [(String, Int)] = [
+      ("1080P60", 116), ("1080P+", 112), ("1080P", 80),
+      ("720P", 64), ("480P", 32),
+    ]
     for entry in options {
       let button = UIButton(type: .custom)
       button.setTitle(entry.0, for: .normal)
@@ -883,7 +886,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
   private func updateSettingsLabels() {
     let name: String
     switch qualityValue {
-    case 120: name = "4K"
+    case 120: name = "1080P60"
     case 116: name = "1080P60"
     case 112: name = "1080P+"
     case 80: name = "1080P"

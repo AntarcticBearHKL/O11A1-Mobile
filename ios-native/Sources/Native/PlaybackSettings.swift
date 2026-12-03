@@ -45,8 +45,9 @@ enum PlaybackSettings {
   static var effectiveQuality = 0
 
   static var previewQuality: Int {
-    return clampQuality(effectiveQuality > 0
-      ? effectiveQuality : ThemeManager.shared.quality)
+    // The viewer's setting is the ceiling. Do not silently preview at a
+    // lower quality just because an earlier video was downgraded.
+    return clampQuality(ThemeManager.shared.quality)
   }
 
   static func clampQuality(_ qn: Int) -> Int {
@@ -68,7 +69,7 @@ enum PlaybackSettings {
 
   static func qualityName(_ qn: Int) -> String {
     switch qn {
-    case 120: return "4K"
+    case 120: return "1080P60"
     case 116: return "1080P60"
     case 112: return "1080P+"
     case 80: return "1080P"

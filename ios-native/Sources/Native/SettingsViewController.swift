@@ -22,7 +22,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
   private var account = AccountInfo()
   private let themes = AppTheme.allCases
   private let qualities: [(String, Int)] = [
-    ("4K", 120), ("1080P60", 116), ("1080P+", 112), ("1080P", 80),
+    ("1080P60", 116), ("1080P+", 112), ("1080P", 80),
     ("720P60", 74), ("720P", 64), ("480P", 32), ("360P", 16),
   ]
   private let feedLayouts = HomeFeedLayout.displayTitles
