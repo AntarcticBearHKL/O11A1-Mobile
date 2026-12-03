@@ -146,6 +146,10 @@ final class VideoEngine: NSObject {
     // Start as soon as one second is buffered; do not let AVPlayer's
     // conservative stall heuristic hold a ready item at rate 0.
     player.automaticallyWaitsToMinimizeStalling = false
+    // Keep the audio track alive when the screen locks. Without this the
+    // video player is paused by the system and the lock-screen card turns
+    // into a play button even though the app has the audio background mode.
+    player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
     addPeriodicObserver()
     // Do not auto-enter PiP when the screen locks: the lock-screen Now
     // Playing card owns playback there, and PiP would replace it. The manual
@@ -361,6 +365,7 @@ final class VideoEngine: NSObject {
     audioItem = item
     let audio = audioPlayer ?? AVPlayer()
     audio.actionAtItemEnd = .none
+    audio.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
     audioPlayer = audio
     audio.isMuted = wantsMuted
     wantsSeparateAudio = true

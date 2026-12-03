@@ -765,9 +765,13 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       item: next.item, source: next.source, key: next.key,
       completion: finish)
     // DASH can spend a long time finding its index. Do not let a slow preload
-    // block the other four forever.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+    // block the other four forever, and do not let two preloads run together.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
+      [weak self, key = next.key] in
       guard let self = self, token == self.preloadToken else { return }
+      if let slow = self.preloadedVideos.removeValue(forKey: key) {
+        slow.engine.stop()
+      }
       self.preloadToken += 1
       self.preloadInFlight = false
       self.startNextPreload()
@@ -791,7 +795,16 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     let preload = VideoEngine(name: "immersive-preload")
     preload.playerLayer.videoGravity = .resizeAspect
     preload.onReady = { completion() }
-    preload.onError = { _ in completion() }
+    preload.onError = { [weak self, weak preload] _ in
+      guard let self = self, let preload = preload else {
+        completion()
+        return
+      }
+      if self.preloadedVideos[key]?.engine === preload {
+        self.preloadedVideos.removeValue(forKey: key)?.engine.stop()
+      }
+      completion()
+    }
     preload.load(
       url: source.url,
       backup: source.backup,
