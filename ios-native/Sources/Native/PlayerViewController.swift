@@ -2059,8 +2059,30 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
   }
 
-  private func startSystemPiPFromGesture() {
-    portraitDragActive = false
+  /// Leave full screen (including landscape) and land in the half-screen
+  /// portrait stage with the same animated feel as the upward gesture.
+  private func returnToHalfScreen() {
+    guard !closing else { return }
+    if !isLandscapePlayer {
+      settlePortrait(top: true, animated: true)
+      return
+    }
+    portraitDragActive = true
+    portraitStageIsTop = true
+    if #available(iOS 16.0, *) {
+      view.window?.windowScene?.requestGeometryUpdate(
+        .iOS(interfaceOrientations: .portrait))
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+      guard let self = self, !self.closing else { return }
+      self.portraitDragActive = false
+      self.portraitSettling = false
+      self.isLandscapePlayer = false
+      self.settlePortrait(top: true, animated: true)
+    }
+  }
+
+  private func startSystemPiPFromGesture() {    portraitDragActive = false
     if engine.startPipNow(requirePlaying: false) {
       return
     }
@@ -3297,8 +3319,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             if landscapeControl != .none {
               landscapeAdjusting = true
               hideControls()
+            } else {
+              // A vertical swipe in the middle of the landscape stage now
+              // returns to the half-screen player instead of minimizing.
+              landscapeDrag = true
             }
-            // Landscape middle has no vertical close gesture.
           }
         }
       }
@@ -3316,7 +3341,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                              base: landscapeStartValue)
         return
       }
+      if isLandscapePlayer && landscapeDrag {
+        // The return animation runs on release; do not shrink the stage
+        // continuously while the finger is down.
+        return
+      }
       if portraitDownClose {
+        // A downward swipe from portrait full screen returns to the
+        // half-screen stage, exactly like the upward gesture.
+        let rects = portraitVideoRects()
+        let distance = max(120, rects.center.minY - rects.top.minY)
+        let p = portraitDragBase + abs(translation.y) / distance
+        applyPortraitTransition(max(0, min(1, p)))
         return
       }
       guard !isLandscapePlayer || landscapeDrag else { return }
@@ -3376,15 +3412,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         portraitDownClose = false
         panDirectionDecided = false
         portraitDragActive = false
-        if translation.y > 80 || endVelocity.y > 500 {
-          if isImmersiveHandoff {
-            // Douyin mode has no mini window on a downward swipe: go straight
-            // back to the feed with the same expand/handoff animation.
-            closePlayer(animated: false, feedback: false)
-          } else {
-            startSystemPiPFromGesture()
-          }
-        }
+        settlePortrait(top: true, animated: true)
         return
       }
       if isLandscapePlayer && !landscapeDrag {
@@ -3421,19 +3449,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       }
       panDirectionDecided = false
       portraitDragActive = false
-      let velocity = endVelocity.y
-      if panProgress > 0.28 || velocity > 780 {
-        closePlayer(animated: true)
-      } else {
-        UIView.animate(withDuration: 0.30, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.4) {
-          self.videoContainer.frame = self.view.bounds
-          self.topBar.alpha = 1
-          self.bottomPanel.alpha = 1
-          self.playButton.alpha = self.engine.isPlaying ? 0 : 1
-          self.dim.alpha = 1
-          self.panProgress = 0
-        }
-      }
+      // Landscape vertical swipe: rotate back and settle into the
+      // half-screen stage instead of collapsing into the mini window.
+      returnToHalfScreen()
     default:
       break
     }

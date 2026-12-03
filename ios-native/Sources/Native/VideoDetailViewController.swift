@@ -191,7 +191,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor,
                                  constant: embedded ? 12 : view.safeAreaInsets.top + 16),
       stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -32),
-      stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32),
+      stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -20),
     ])
 
     cover.contentMode = .scaleAspectFill
