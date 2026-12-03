@@ -305,12 +305,12 @@ final class O11A1MediaProxy {
     range: String?,
     isHead: Bool
   ) {
-    _ = asset.probeGroup.wait(timeout: .now() + 2.0)
+    // Never hold AVPlayer's first request behind the three-CDN probe. Use
+    // whatever mirror is currently best and answer immediately.
     let total = ensureTotal(asset)
     guard total > 0 else {
       send(connection, status: 502, body: Data()); return
     }
-    warm(asset)
     let parsed = parseRange(range, total: total)
     let start = parsed?.0 ?? 0
     let end = parsed?.1 ?? (total - 1)
@@ -337,6 +337,38 @@ final class O11A1MediaProxy {
     O11A1Trace.mark(
       "media", "proxy GET range=\(range ?? "none") total=\(total) " +
       "start=\(start) end=\(clampedEnd) preload=\(preload)")
+
+    // AVPlayer's content-information probe asks for bytes=0-1. Fetching a
+    // whole 1MB chunk for those two bytes used to add ~1.7s before the real
+    // GET. Answer small ranges directly instead.
+    if clampedEnd - start <= 64 * 1024 {
+      asset.lock.lock()
+      let best = asset.best
+      let urls = asset.urls
+      let bad = asset.bad
+      asset.lock.unlock()
+      var candidates = [best]
+      for url in urls where url != best && !bad.contains(url) {
+        candidates.append(url)
+      }
+      for url in candidates {
+        let (status, data, _) = fetchRawSync(
+          url: url, headers: asset.headers, start: start, end: clampedEnd,
+          timeout: 4, lane: 0)
+        if (status == 206 || (status == 200 && start == 0)),
+           let data = data, !data.isEmpty {
+          sendHeaders(connection, asset: asset, start: start, end: clampedEnd,
+                      total: total, ranged: parsed != nil,
+                      bodyLength: data.count, headOnly: false)
+          connection.send(content: data, completion: .contentProcessed { _ in
+            connection.cancel()
+          })
+          O11A1Trace.mark(
+            "media", "proxy small range=\(start)-\(clampedEnd) \(data.count)B")
+          return
+        }
+      }
+    }
     // AVPlayer needs the init segment while the rest of the request is still
     // in flight. Buffering the whole range first meant a healthy 12 Mbps
     // download delivered zero bytes to the player until the range finished,
@@ -609,7 +641,6 @@ final class O11A1MediaProxy {
         O11A1Trace.mark("media", "proxy probe best host=\(URL(string: best)?.host ?? "?")")
       }
       asset.probeGroup.leave()
-      self.warm(asset)
     }
   }
 
