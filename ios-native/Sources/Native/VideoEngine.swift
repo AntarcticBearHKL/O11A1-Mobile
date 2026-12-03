@@ -496,7 +496,7 @@ final class VideoEngine: NSObject {
         let log = item.accessLog()?.events.last
         O11A1Trace.mark(
           "media",
-          "\(self.traceName) poll t=\(Int(O11A1Trace.since(self.installStartedAt) * 1000))ms " +
+          "\(self.traceName) poll t=\(O11A1Trace.since(self.installStartedAt)) " +
           "status=\(status) dur=\(duration) bytes=\(log?.numberOfBytesTransferred ?? 0)")
       }
       if status == 1 || polls >= 20 { poll.cancel() }
