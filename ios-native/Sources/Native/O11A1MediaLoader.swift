@@ -15,14 +15,17 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     let url: URL
     let headers: [String: String]
     let uti: String
+    let priority: Bool
     var loggedStatus = false
     var total: Int64 = 0
     var cacheStart: Int64 = -1
     var cache = Data()
 
-    init(url: URL, headers: [String: String], contentType: String) {
+    init(url: URL, headers: [String: String], contentType: String,
+         priority: Bool) {
       self.url = url
       self.headers = headers
+      self.priority = priority
       // AVAssetResourceLoadingContentInformationRequest.contentType is a UTI,
       // not a MIME type. Supplying "video/mp4" here makes AVPlayer reject the
       // whole asset on device.
@@ -73,10 +76,23 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     return URLSession(configuration: config, delegate: self, delegateQueue: delegateQueue)
   }()
 
-  func asset(for url: URL, headers: [String: String], contentType: String) -> AVURLAsset {
+  /// The player must never queue behind feed-preview and preload media
+  /// requests. A separate pool gives the active video its own connections.
+  private lazy var prioritySession: URLSession = {
+    let config = URLSessionConfiguration.default
+    config.timeoutIntervalForRequest = 30
+    config.timeoutIntervalForResource = 3600
+    config.requestCachePolicy = .reloadIgnoringLocalCacheData
+    config.httpMaximumConnectionsPerHost = 4
+    return URLSession(configuration: config, delegate: self, delegateQueue: delegateQueue)
+  }()
+
+  func asset(for url: URL, headers: [String: String], contentType: String,
+             priority: Bool = false) -> AVURLAsset {
     let token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
     lock.lock()
-    assets[token] = AssetInfo(url: url, headers: headers, contentType: contentType)
+    assets[token] = AssetInfo(url: url, headers: headers,
+                              contentType: contentType, priority: priority)
     lock.unlock()
     var components = URLComponents()
     components.scheme = "o11a1media"
@@ -157,6 +173,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
       range = "bytes=0-\(end)"
     }
     request.setValue(range, forHTTPHeaderField: "Range")
+    let session = assetInfo.priority ? prioritySession : self.session
     let task = session.dataTask(with: request)
     let context = RequestContext(request: loadingRequest, asset: assetInfo)
     context.task = task

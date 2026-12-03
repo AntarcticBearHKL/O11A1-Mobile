@@ -265,7 +265,8 @@ final class VideoEngine: NSObject {
       O11A1Trace.mark(
         "media", "\(traceName) loader asset host=\(mediaURL.host ?? "?")")
       return O11A1MediaLoader.shared.asset(
-        for: mediaURL, headers: headers, contentType: contentType)
+        for: mediaURL, headers: headers, contentType: contentType,
+        priority: traceName != "preview")
     }
     return AVURLAsset(url: mediaURL, options: [
       "AVURLAssetHTTPHeaderFieldsKey": headers,
