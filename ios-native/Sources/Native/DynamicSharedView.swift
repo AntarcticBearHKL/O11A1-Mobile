@@ -334,6 +334,7 @@ final class DynamicSharedView: UIView {
 
   @objc private func videoTapped() {
     guard let video = video else { return }
+    Haptics.tap()
     onVideo?(video)
   }
 

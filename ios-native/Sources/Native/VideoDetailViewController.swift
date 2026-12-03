@@ -1275,6 +1275,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
       let button = UIButton(type: .custom)
       button.backgroundColor = .clear
       button.addAction(UIAction { [weak self] _ in
+        Haptics.tap()
         self?.onOpenVideo?(video)
       }, for: .touchUpInside)
       row.addSubview(button)

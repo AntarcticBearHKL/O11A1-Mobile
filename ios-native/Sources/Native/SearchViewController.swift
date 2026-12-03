@@ -731,6 +731,7 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
 
   func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
     tableView.deselectRow(at: indexPath, animated: true)
+    Haptics.tap()
     if mode == .results {
       guard items.indices.contains(indexPath.row) else { return }
       view.endEditing(true)

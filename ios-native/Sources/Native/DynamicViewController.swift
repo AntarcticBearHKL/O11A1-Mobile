@@ -825,6 +825,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
   }
 
   @objc private func cellTapped() {
+    Haptics.tap()
     onOpen?()
   }
 
@@ -844,6 +845,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
 
   @objc private func videoTapped() {
     guard let video = video else { return }
+    Haptics.tap()
     onVideo?(video)
   }
 

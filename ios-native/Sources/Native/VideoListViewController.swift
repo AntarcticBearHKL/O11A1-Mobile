@@ -134,6 +134,7 @@ final class VideoListViewController: UIViewController, UITableViewDataSource, UI
     tableView.deselectRow(at: indexPath, animated: true)
     let cell = tableView.cellForRow(at: indexPath)
     let source = (cell as? VideoRowCell)?.cover ?? cell
+    Haptics.tap()
     onOpen?(items[indexPath.row], source)
   }
 
