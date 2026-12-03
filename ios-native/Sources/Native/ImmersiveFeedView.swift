@@ -552,11 +552,12 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       adoptPreloaded(preloaded, page: page, item: item)
       return
     }
-    // Douyin mode follows the configured top quality, not a 720P preview.
-    // 1080P/1080P+ only exist as DASH tracks; the local range proxy and the
-    // first-chunk race keep the index read from blocking the first frame.
-    BiliAPI.shared.playQuality(
-      item, qn: PlaybackSettings.previewQuality
+    // The feed must start from a fast-start progressive file. DASH's index is
+    // small but AVPlayer still waits on the proxy's range response in the feed,
+    // so the picture would not appear until far too much data arrived. The
+    // player upgrades to the configured DASH quality after handoff.
+    BiliAPI.shared.playProgressiveQuality(
+      item, qn: min(64, PlaybackSettings.previewQuality)
     ) { [weak self] result in
       guard let self = self, requestToken == self.token,
             self.active, !self.suspended else { return }
@@ -706,7 +707,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       }
       let key = feedKey(item)
       if offset < mediaPreloadAhead, preloadedVideos[key] == nil {
-        BiliAPI.shared.playQuality(item, qn: PlaybackSettings.previewQuality) {
+        BiliAPI.shared.playProgressiveQuality(
+          item, qn: min(64, PlaybackSettings.previewQuality)
+        ) {
           [weak self] result in
           guard let self = self, self.active, !self.suspended,
                 !self.handoffTaken,
@@ -1535,6 +1538,9 @@ private final class ImmersivePageView: UIView {
   }
 
   @objc private func tapped() {
+    // Fire on touch-down so the feedback is immediate, before the player
+    // view controller and its content panel are built.
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
     onOpen?()
   }
 

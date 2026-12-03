@@ -2676,6 +2676,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       guard let self = self, token == self.loadToken else { return }
       switch result {
       case .success(let source):
+        // Compare the resolved upgrade against what is actually playing.
+        // Setting currentQuality first made an upgrade from the 720P
+        // progressive handoff to 1080P+ compare 112 <= 112 and skip itself.
+        let playingQuality = self.currentQuality
         self.qualityLabel.text = source.qualityLabel.isEmpty ? "\(qn)P" : source.qualityLabel
         if source.quality > 0 {
           self.currentQuality = source.quality
@@ -2689,10 +2693,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
           "player",
           "source qn=\(qn) upgrade=\(upgrade) label=\(source.qualityLabel) host=\(URL(string: source.url)?.host ?? "?") \(O11A1Trace.since(requestStarted))")
         if upgrade {
-          if source.quality > 0, source.quality <= self.currentQuality {
+          if source.quality > 0, source.quality <= playingQuality {
             O11A1Trace.mark(
               "player",
-              "skip upgrade quality=\(source.quality) current=\(self.currentQuality)")
+              "skip upgrade quality=\(source.quality) current=\(playingQuality)")
           } else {
             self.prepareQualityUpgrade(source)
           }
