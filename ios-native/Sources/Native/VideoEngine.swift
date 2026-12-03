@@ -72,6 +72,7 @@ final class VideoEngine: NSObject {
   private var installStartedAt: TimeInterval = 0
   private var loggedPlaying = false
   private var loggedBufferStart = false
+  private var loggedAudioStart = false
 
   var onTime: ((Double, Double) -> Void)?
   var onPlaying: ((Bool) -> Void)?
@@ -286,7 +287,8 @@ final class VideoEngine: NSObject {
   private func mediaAsset(
     for mediaURL: URL,
     contentType: String,
-    backups: [String]
+    backups: [String],
+    prefetchAudio: Bool = false
   ) -> AVURLAsset {
     let path = mediaURL.path.lowercased()
     let isManifest = path.hasSuffix(".m3u8") || path.hasSuffix(".mpd")
@@ -298,7 +300,7 @@ final class VideoEngine: NSObject {
         for: [mediaURL.absoluteString] + backups,
         headers: headers,
         contentType: contentType,
-        preload: isPreload,
+        preload: prefetchAudio ? false : isPreload,
         hls: hls) {
         O11A1Trace.mark(
           "media",
@@ -361,11 +363,13 @@ final class VideoEngine: NSObject {
   /// a second player carries the audio; both are kept on one timeline.
   private func setupAudioItem(url: String) {
     guard let mediaURL = URL(string: url), !url.isEmpty else { return }
+    let audioStarted = O11A1Trace.now
     audioStatusObservation?.invalidate()
     O11A1MediaProxy.shared.release(token: proxyAudioToken)
     proxyAudioToken = nil
     let asset = mediaAsset(
-      for: mediaURL, contentType: "audio/mp4", backups: audioBackupURLs)
+      for: mediaURL, contentType: "audio/mp4", backups: audioBackupURLs,
+      prefetchAudio: true)
     if asset.url.host == "127.0.0.1" {
       proxyAudioToken = asset.url.deletingPathExtension().lastPathComponent
     }
@@ -375,6 +379,10 @@ final class VideoEngine: NSObject {
     let audio = audioPlayer ?? AVPlayer()
     audio.actionAtItemEnd = .none
     audio.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+    // The audio track is small and must not sit in "waiting to minimize
+    // stalling" while the HLS picture is already on screen. Start it the
+    // moment it is ready and let syncAudio keep it on the video clock.
+    audio.automaticallyWaitsToMinimizeStalling = false
     audioPlayer = audio
     audio.isMuted = wantsMuted
     wantsSeparateAudio = true
@@ -389,6 +397,9 @@ final class VideoEngine: NSObject {
       if observed.status == .readyToPlay {
         DispatchQueue.main.async {
           guard self.audioPlayer?.currentItem === observed else { return }
+          O11A1Trace.mark(
+            "media",
+            "\(self.traceName) audio ready \(O11A1Trace.since(audioStarted))")
           let target = self.player.currentTime()
           if target.seconds.isFinite, target.seconds > 0.05 {
             observed.seek(
@@ -451,6 +462,12 @@ final class VideoEngine: NSObject {
     if player.rate > 0.01 {
       audio.rate = player.rate
     }
+    if !loggedAudioStart {
+      loggedAudioStart = true
+      O11A1Trace.mark(
+        "media",
+        "\(traceName) audio start at=\(String(format: "%.2f", player.currentTime().seconds)) \(O11A1Trace.since(installStartedAt))")
+    }
   }
 
   private func syncAudio(videoTime: Double) {
@@ -499,6 +516,7 @@ final class VideoEngine: NSObject {
     installStartedAt = O11A1Trace.now
     loggedPlaying = false
     loggedBufferStart = false
+    loggedAudioStart = false
     lastBufferEmpty = nil
     lastKeepUp = nil
     O11A1Trace.mark("media", "\(traceName) install host=\(mediaURL.host ?? "?") startAt=\(String(format: "%.1f", startAt))")

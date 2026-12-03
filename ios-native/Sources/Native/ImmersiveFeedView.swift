@@ -308,9 +308,30 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     }
     handoffTaken = false
     suspended = false
+    // The player can close while its video item has failed or already been
+    // torn down; its audio player may still be running. Taking that engine
+    // over showed a black stage with sound only, so rebuild the current page
+    // instead of adopting a dead video track.
+    guard let videoItem = engine.player.currentItem,
+          videoItem.status != .failed else {
+      O11A1Trace.mark(
+        "media",
+        "immersive handback dead video; reload page \(currentIndex)")
+      engine.stop()
+      if self.engine !== engine {
+        self.engine.stop()
+      }
+      rebuildEngine()
+      activate(currentIndex)
+      return
+    }
+    O11A1Trace.mark(
+      "media",
+      "immersive handback status=\(videoItem.status.rawValue) tcs=\(engine.player.timeControlStatus.rawValue) layer=\(engine.playerLayer.player != nil)")
     self.engine = engine
     engine.promoteToCurrent()
     engine.playerLayer.videoGravity = .resizeAspect
+    engine.playerLayer.isHidden = false
     engine.setLoop(true)
     engine.onEnd = nil
     engine.onLoadStatus = nil
@@ -351,6 +372,16 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     page.setPaused(false)
     page.hideLoading()
     page.prepareActions()
+    activeReady = true
+    didPrefetchCurrent = true
+    schedulePrefetch(after: 2.0)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak engine] in
+      guard let self = self, let engine = engine,
+            self.engine === engine else { return }
+      O11A1Trace.mark(
+        "media",
+        "immersive handback +0.6s tcs=\(engine.player.timeControlStatus.rawValue) rate=\(String(format: "%.2f", engine.player.rate)) ready=\(engine.playerLayer.isReadyForDisplay)")
+    }
   }
 
   private func rebuildEngine() {
@@ -554,8 +585,16 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private func activate(_ index: Int) {
     guard active, !suspended, !handoffTaken,
           pages.indices.contains(index) else { return }
-    if index == currentIndex, engine.player.currentItem != nil,
-       engine.isPlaying {
+    if index == currentIndex, let current = engine.player.currentItem,
+       current.status != .failed {
+      // A tiny scroll settle or the player handback must not tear down a
+      // healthy stream. Rebuilding it used to remove the picture while the
+      // separate audio track kept playing.
+      page(at: index)?.hideLoading()
+      if !engine.isPlaying {
+        engine.play()
+        page(at: index)?.setPaused(false)
+      }
       return
     }
     saveCurrentProgress()

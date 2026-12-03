@@ -829,7 +829,12 @@ final class O11A1MediaProxy {
       asset.lock.unlock()
       let total = self.ensureTotal(asset)
       guard total > 0 else { return }
-      let count = (total + self.chunkSize - 1) / self.chunkSize
+      // Never pull a whole progressive file at startup. A 504MB fallback
+      // used to keep eight workers busy for minutes and starve the separate
+      // audio track of the next videos. Warm only the first window here;
+      // schedulePrefetch keeps the real playback window ahead afterwards.
+      let warmCap: Int64 = 32 * 1024 * 1024
+      let count = (min(total, warmCap) + self.chunkSize - 1) / self.chunkSize
       let workers = 8
       for lane in 0..<workers {
         DispatchQueue.global(qos: .userInitiated).async {

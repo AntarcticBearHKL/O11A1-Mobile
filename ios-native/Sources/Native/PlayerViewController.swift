@@ -2852,6 +2852,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
       muted: true,
       loop: false,
       startAt: 0,
+      isPreload: true,
       bitrate: source.bitrate,
       qualityLabel: source.qualityLabel
     )
@@ -2906,6 +2907,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     previous.stopPip()
     previous.stop()
     engine = upgrade
+    upgrade.promoteToCurrent()
     upgrade.setLoop(loopMode == .single)
     upgrade.onLoadStatus = { [weak self] status in
       self?.applyLoadStatus(status)
