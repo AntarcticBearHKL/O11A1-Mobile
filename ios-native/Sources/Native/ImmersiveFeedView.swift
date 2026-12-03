@@ -36,6 +36,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   private var preloadQueue: [(item: VideoItem, source: PlaySource, key: String)] = []
   private var preloadInFlight = false
   private var preloadToken = 0
+  private var didPrefetchCurrent = false
   private let mediaPreloadAhead = 5
   private var handoffTaken = false
   private var lastProgressSave: CFTimeInterval = 0
@@ -405,6 +406,13 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       self.startLoadFeedbackTimer()
       self.engine.play()
       self.danmakuOverlay.setPlaybackActive(true, at: self.engine.currentTime)
+      // Warm the next five only after the current picture is playing. Loading
+      // five DASH engines during the first frame was stealing the active
+      // video's CDN bandwidth and turning a 19MB start into 11 seconds.
+      if !self.didPrefetchCurrent {
+        self.didPrefetchCurrent = true
+        self.prefetch(after: self.currentIndex, count: self.mediaPreloadAhead)
+      }
     }
     engine.onError = { [weak self] _ in
       guard let self = self else { return }
@@ -545,6 +553,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     let item = items[index]
     let page = pages[index]
     feedFirstFrameAt = nil
+    didPrefetchCurrent = false
     page.setPaused(false)
     page.showLoading()
     page.prepareActions()
@@ -590,7 +599,6 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
         startAt: self.resumeSeconds(for: item),
         bitrate: source.bitrate,
         qualityLabel: source.qualityLabel)
-      self.prefetch(after: index, count: self.mediaPreloadAhead)
     }
   }
 
@@ -691,6 +699,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     engine.play()
     danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
     old.stop()
+    didPrefetchCurrent = true
     prefetch(after: currentIndex, count: mediaPreloadAhead)
   }
 
