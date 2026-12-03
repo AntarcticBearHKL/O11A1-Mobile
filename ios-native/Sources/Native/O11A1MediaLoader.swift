@@ -118,7 +118,7 @@ final class O11A1MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessio
     var windowRequestedLength: Int64 = 0
     if let dataRequest = loadingRequest.dataRequest {
       let offset = max(0, dataRequest.requestedOffset)
-      let length = max(0, dataRequest.requestedLength)
+      let length = Int64(max(0, dataRequest.requestedLength))
       windowRequestedOffset = offset
       windowRequestedLength = length
       if !dataRequest.requestsAllDataToEndOfResource, length > 0 {
