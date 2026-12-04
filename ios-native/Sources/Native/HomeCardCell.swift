@@ -50,9 +50,9 @@ final class HomeCardCell: UITableViewCell {
 
     let media = UIView()
     media.clipsToBounds = true
-    media.layer.cornerRadius = NativeTheme.videoCornerRadius
+    media.layer.cornerRadius = 0
     media.layer.cornerCurve = .continuous
-    media.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+    media.layer.maskedCorners = []
     media.backgroundColor = UIColor { trait in
       trait.userInterfaceStyle == .dark
         ? UIColor(red: 26.0 / 255.0, green: 32.0 / 255.0, blue: 42.0 / 255.0, alpha: 1)
