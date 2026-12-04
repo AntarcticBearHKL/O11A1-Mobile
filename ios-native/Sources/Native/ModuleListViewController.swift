@@ -397,6 +397,7 @@ final class ModuleListViewController: UIViewController, UITableViewDataSource, U
     tableView.deselectRow(at: indexPath, animated: true)
     let item = items[indexPath.row]
     if item.kind == "message" { return }
+    Haptics.tap()
     onSelect?(item)
   }
 
