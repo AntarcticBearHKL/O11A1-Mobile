@@ -10,6 +10,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     HomeModules.migrate()
+    NetworkPrewarm.start()
     let window = UIWindow(frame: UIScreen.main.bounds)
     window.backgroundColor = NativeTheme.background
     window.rootViewController = RootViewController()

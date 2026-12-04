@@ -109,22 +109,24 @@ final class O11A1MediaProxy {
   private var cleanupTimer: DispatchSourceTimer?
   private let bufferingLock = NSLock()
   private var currentBuffering = false
+  private var bestHosts: [String: (host: String, at: Date)] = [:]
+  private let hostCacheTTL: TimeInterval = 300
 
   private let sessions: [URLSession]
 
   private init() {
-    var list: [URLSession] = []
-    for _ in 0..<6 {
-      let config = URLSessionConfiguration.ephemeral
-      config.timeoutIntervalForRequest = 8
-      config.timeoutIntervalForResource = 60
-      config.requestCachePolicy = .reloadIgnoringLocalCacheData
-      config.httpShouldSetCookies = false
-      config.httpCookieStorage = nil
-      config.httpMaximumConnectionsPerHost = 4
-      list.append(URLSession(configuration: config))
-    }
-    sessions = list
+    // One shared pool keeps DNS answers, TCP connections and TLS sessions
+    // alive across every chunk, lane and video. Six independent sessions used
+    // to re-handshake the same CDN host for each stream.
+    let config = URLSessionConfiguration.ephemeral
+    config.timeoutIntervalForRequest = 8
+    config.timeoutIntervalForResource = 60
+    config.requestCachePolicy = .reloadIgnoringLocalCacheData
+    config.httpShouldSetCookies = false
+    config.httpCookieStorage = nil
+    config.httpMaximumConnectionsPerHost = 10
+    let shared = URLSession(configuration: config)
+    sessions = Array(repeating: shared, count: 6)
   }
 
   // MARK: - Public
@@ -175,6 +177,32 @@ final class O11A1MediaProxy {
     cleanupTimer = timer
   }
 
+  private func hostFamily(_ host: String?) -> String {
+    guard let host = host?.lowercased(), !host.isEmpty else { return "" }
+    let parts = host.split(separator: ".")
+    return parts.suffix(2).joined(separator: ".")
+  }
+
+  private func preferredURL(for asset: Asset) -> String? {
+    guard let first = asset.urls.first, let host = URL(string: first)?.host else {
+      return nil
+    }
+    let family = hostFamily(host)
+    let cached: String? = stateQueue.sync {
+      guard let entry = bestHosts[family],
+            Date().timeIntervalSince(entry.at) < hostCacheTTL else { return nil }
+      return entry.host
+    }
+    guard let cachedHost = cached else { return nil }
+    return asset.urls.first { URL(string: $0)?.host == cachedHost }
+  }
+
+  private func rememberHost(_ urlString: String) {
+    guard let host = URL(string: urlString)?.host else { return }
+    let family = hostFamily(host)
+    stateQueue.sync { bestHosts[family] = (host, Date()) }
+  }
+
   /// Returns a localhost URL for AVPlayer. Nil means "use the CDN directly".
   func localURL(
     for urls: [String],
@@ -196,6 +224,11 @@ final class O11A1MediaProxy {
     let asset = Asset(
       token: token, urls: clean, headers: headers,
       contentType: contentType, preload: preload, hls: hls)
+    if let preferred = preferredURL(for: asset) {
+      asset.best = preferred
+      O11A1Trace.mark(
+        "net", "host cache \(URL(string: preferred)?.host ?? "?")")
+    }
     stateQueue.sync { assets[token] = asset }
     probe(asset)
     if !preload {
@@ -917,11 +950,22 @@ final class O11A1MediaProxy {
     // Audio used to skip the mirror race entirely. Its first request then had
     // to wait on whichever CDN host happened to be listed first, which is why
     // the separate sound track lagged behind an already-playing picture.
-    let urls = Array(asset.urls.prefix(3))
+    // Put the last winning CDN host first. Its TCP/TLS connection is already
+    // alive in the shared session, so the probe usually wins immediately and
+    // the other mirrors are only a fallback.
+    var ordered = asset.urls
+    if let preferred = preferredURL(for: asset),
+       let index = ordered.firstIndex(of: preferred), index != 0 {
+      ordered.remove(at: index)
+      ordered.insert(preferred, at: 0)
+    }
+    let urls = Array(ordered.prefix(3))
     guard !urls.isEmpty else {
       asset.probeGroup.leave()
       return
     }
+    O11A1Trace.mark(
+      "media", "proxy probe start hosts=\(urls.count) cached=\(asset.best != asset.urls.first)")
     let group = DispatchGroup()
     let lock = NSLock()
     var results: [(String, Double, Data?, Int64)] = []
@@ -977,8 +1021,9 @@ final class O11A1MediaProxy {
         }
         asset.phase = .downloading
         asset.lock.unlock()
+        rememberHost(winner.0)
         O11A1Trace.mark(
-          "media", "proxy probe best host=\(URL(string: winner.0)?.host ?? "?")")
+          "media", "proxy probe best host=\(URL(string: winner.0)?.host ?? "?") \(Int(winner.1 * 1000))ms")
         // Build the HLS playlist from the already-downloaded probe bytes
         // before AVPlayer asks for it. Otherwise the playlist request pays
         // another CDN round trip before the first segment can start.

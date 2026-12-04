@@ -719,6 +719,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     page: ImmersivePageView,
     item: VideoItem
   ) {
+    O11A1Trace.mark("media", "immersive adopt preloaded \(item.bvid)")
     let old = engine
     old.onReady = nil
     old.onError = nil
@@ -984,6 +985,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     guard let preload = preloadedVideos.removeValue(forKey: key) else {
       return nil
     }
+    O11A1Trace.mark("media", "immersive preload hit \(item.bvid)")
     guard let current = preload.engine.player.currentItem,
           current.status != .failed else {
       preload.engine.stop()

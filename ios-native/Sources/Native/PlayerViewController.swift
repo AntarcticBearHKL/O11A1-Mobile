@@ -804,6 +804,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     // it after the video is already laid out (or defers it for immersive).
     speedFeedback.prepare()
     beginDanmakuLog()
+    O11A1Trace.mark(
+      "player",
+      "handoff engine=\(previewHandoff?.engine != nil) source=\(!(previewHandoff?.url.isEmpty ?? true)) cid=\(previewHandoff?.cid ?? 0)")
     if previewHandoff?.engine != nil {
       appendDanmakuLog("已接续信息流播放引擎")
       if let cid = previewHandoff?.cid, cid > 0 {
