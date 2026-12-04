@@ -833,7 +833,8 @@ final class O11A1MediaProxy {
       // used to keep eight workers busy for minutes and starve the separate
       // audio track of the next videos. Warm only the first window here;
       // schedulePrefetch keeps the real playback window ahead afterwards.
-      let warmCap: Int64 = 32 * 1024 * 1024
+      let warmCap: Int64 = asset.isAudio
+        ? 8 * 1024 * 1024 : 32 * 1024 * 1024
       let count = (min(total, warmCap) + self.chunkSize - 1) / self.chunkSize
       let workers = 8
       for lane in 0..<workers {
@@ -922,11 +923,16 @@ final class O11A1MediaProxy {
     let group = DispatchGroup()
     let lock = NSLock()
     var results: [(String, Double, Data?, Int64)] = []
+    // Audio only needs one byte to learn the total and the fastest host. A
+    // 256KB probe on a slow mirror was taking over a second before the audio
+    // player could even learn how large its track was.
+    let probeEnd: Int64 = asset.isAudio ? 0 : 256 * 1024 - 1
+    let probeTimeout: TimeInterval = asset.isAudio ? 1.0 : 2
     for (index, url) in urls.enumerated() {
       group.enter()
       let started = CACurrentMediaTime()
       fetchRaw(url: url, headers: asset.headers, start: 0,
-               end: 256 * 1024 - 1, timeout: 2, lane: index) { status, data, total in
+               end: probeEnd, timeout: probeTimeout, lane: index) { status, data, total in
         if status == 206 || status == 200 {
           lock.lock()
           results.append((url, CACurrentMediaTime() - started, data, total))
@@ -954,7 +960,8 @@ final class O11A1MediaProxy {
         asset.lock.lock()
         asset.best = winner.0
         if asset.total == 0, winner.3 > 0 { asset.total = winner.3 }
-        if let data = winner.2, !data.isEmpty, asset.chunks[0] == nil {
+        if !asset.isAudio,
+           let data = winner.2, !data.isEmpty, asset.chunks[0] == nil {
           asset.chunks[0] = data
         }
         asset.phase = .downloading

@@ -300,7 +300,10 @@ final class VideoEngine: NSObject {
       || contentType.lowercased().contains("mpegurl")
     if useLocalProxy, !isManifest,
        mediaURL.scheme == "http" || mediaURL.scheme == "https" {
-      let hls = useHLS && !contentType.hasPrefix("audio")
+      // Wrap the separate audio DASH track in the same local HLS playlist as
+      // the video: AVPlayer then starts from the first audio fragment instead
+      // of requesting and parsing the whole m4a before it reports ready.
+      let hls = useHLS
       if let local = O11A1MediaProxy.shared.localURL(
         for: [mediaURL.absoluteString] + backups,
         headers: headers,
