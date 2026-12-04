@@ -39,6 +39,12 @@ final class FeedViewController: UIViewController,
   private var previewSource: PlaySource?
   private var previewItemKey = ""
   private var previewPendingKey = ""
+  private var previewPreloadEngine: VideoEngine?
+  private var previewPreloadSource: PlaySource?
+  private var previewPreloadKey = ""
+  private var previewPreloadItem: VideoItem?
+  private var previewPreloadPendingKey = ""
+  private var previewPreloadToken = 0
   private let immersiveView = ImmersiveFeedView()
   private var nextPage = 1
   private var fresh = RecommendSeedStore.next
@@ -308,6 +314,7 @@ final class FeedViewController: UIViewController,
     immersiveView.pause()
     previewSuspended = true
     unloadPreviewMedia()
+    releasePreviewPreloads()
   }
 
   override func didReceiveMemoryWarning() {
@@ -330,6 +337,7 @@ final class FeedViewController: UIViewController,
     nextPage = 1
     fresh = 1
     unloadPreviewMedia()
+    releasePreviewPreloads()
     items = []
     previewSuspended = true
     statusLabel.isHidden = true
@@ -352,6 +360,7 @@ final class FeedViewController: UIViewController,
       filterFilling = false
       filterFillBase = 0
       unloadPreviewMedia()
+      releasePreviewPreloads()
       items = []
       statusLabel.text = "正在加载\(sourceTitle)…"
       statusLabel.isHidden = false
@@ -923,6 +932,7 @@ final class FeedViewController: UIViewController,
     // instead of carrying the old anchor and position across formats.
     stopFrictionlessScroll(restartPreview: false)
     previewSuspended = true
+    releasePreviewPreloads()
     unloadPreviewMedia()
     immersiveView.stop()
     immersiveView.setItems([])
@@ -1310,6 +1320,7 @@ final class FeedViewController: UIViewController,
       guard let self = self, !self.previewSuspended else { return }
       self.previewView.alpha = 1
       self.previewEngine.play()
+      self.schedulePreviewPreloads()
     }
     previewEngine.onError = { [weak self] _ in
       self?.previewCell?.hidePreviewLoading()
@@ -1376,6 +1387,7 @@ final class FeedViewController: UIViewController,
     if FeedPreviewSettings.enabled {
       startPreviewIfNeeded()
     } else {
+      releasePreviewPreloads()
       unloadPreviewMedia()
     }
   }
@@ -1425,6 +1437,15 @@ final class FeedViewController: UIViewController,
     previewIndex = bestRow
     previewCell = cell
     previewSuspended = false
+    // The next card was preloaded in the background: hand its engine to the
+    // visible preview instead of loading the same stream again.
+    let centeredKey = "\(items[bestRow].bvid)-\(items[bestRow].cid)"
+    if previewPreloadKey == centeredKey, let engine = previewPreloadEngine,
+       engine.player.currentItem?.status != .failed {
+      adoptPreviewPreload(
+        engine, cell: cell, item: items[bestRow], key: centeredKey)
+      return
+    }
     // YouTube mode: warm the play URLs for the next ten cards so scrolling
     // never waits on a cold playurl round trip.
     prewarmPreviewURLs(from: bestRow + 1, count: 10)
@@ -1505,6 +1526,101 @@ final class FeedViewController: UIViewController,
     previewView.frame = cell.mediaHost.bounds
     previewView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     cell.mediaHost.addSubview(previewView)
+  }
+
+  private func adoptPreviewPreload(
+    _ engine: VideoEngine, cell: HomeCardCell, item: VideoItem, key: String
+  ) {
+    previewEngine.stop()
+    previewView.removeFromSuperview()
+    previewEngine = engine
+    engine.promoteToCurrent()
+    engine.playerLayer.videoGravity = .resizeAspectFill
+    engine.setMuted(false)
+    engine.setLoop(true)
+    previewView = PlayerLayerView(playerLayer: engine.playerLayer)
+    previewView.alpha = 0
+    previewView.isUserInteractionEnabled = false
+    previewSource = previewPreloadSource
+    previewItemKey = key
+    previewPendingKey = ""
+    previewPreloadEngine = nil
+    previewPreloadSource = nil
+    previewPreloadKey = ""
+    previewPreloadItem = nil
+    previewPreloadPendingKey = ""
+    previewPreloadToken += 1
+    configurePreviewEngine()
+    attachPreview(cell)
+    cell.hidePreviewLoading()
+    cell.setPreviewProgress(0)
+    if engine.player.currentItem?.status == .readyToPlay {
+      previewView.alpha = 1
+      engine.play()
+      schedulePreviewPreloads()
+    } else {
+      cell.showPreviewLoading()
+    }
+  }
+
+  /// Preload the media for the card immediately after the visible preview.
+  /// The ten URL prewarms stay cheap; this one engine makes the next swipe
+  /// start from a real player instead of a cold HLS session.
+  private func schedulePreviewPreloads() {
+    guard FeedPreviewSettings.enabled, !HomeFeedLayout.isImmersive,
+          !HomeFeedLayout.isGrid, !previewSuspended,
+          previewIndex >= 0, previewIndex + 1 < items.count else { return }
+    let item = items[previewIndex + 1]
+    let key = "\(item.bvid)-\(item.cid)"
+    if previewPreloadKey == key || previewPreloadPendingKey == key { return }
+    previewPreloadToken += 1
+    let token = previewPreloadToken
+    previewPreloadEngine?.stop()
+    previewPreloadEngine = nil
+    previewPreloadSource = nil
+    previewPreloadKey = ""
+    previewPreloadItem = nil
+    previewPreloadPendingKey = key
+    BiliAPI.shared.playQuality(
+      item, qn: min(80, PlaybackSettings.previewQuality)
+    ) { [weak self] result in
+      guard let self = self, token == self.previewPreloadToken,
+            self.previewPreloadPendingKey == key,
+            FeedPreviewSettings.enabled, !self.previewSuspended,
+            !HomeFeedLayout.isImmersive, !HomeFeedLayout.isGrid else { return }
+      self.previewPreloadPendingKey = ""
+      guard case .success(let source) = result, !source.url.isEmpty else { return }
+      let engine = VideoEngine(name: "preview-preload")
+      engine.playerLayer.videoGravity = .resizeAspectFill
+      engine.load(
+        url: source.url, backup: source.backup, backups: source.backups,
+        audio: source.audio, audioBackup: source.audioBackup,
+        audioBackups: source.audioBackups,
+        headers: BiliAPI.shared.mediaHeaders,
+        autoplay: false, muted: true, loop: true, startAt: 0,
+        isPreload: true, bitrate: source.bitrate,
+        qualityLabel: source.qualityLabel)
+      self.previewPreloadEngine = engine
+      self.previewPreloadSource = source
+      self.previewPreloadKey = key
+      self.previewPreloadItem = item
+      // The viewer may already have scrolled onto this card while its source
+      // was resolving. Re-run the focus logic so it can adopt the engine.
+      if self.previewIndex >= 0, self.items.indices.contains(self.previewIndex) {
+        let centered = "\(self.items[self.previewIndex].bvid)-\(self.items[self.previewIndex].cid)"
+        if centered == key { self.startPreviewIfNeeded() }
+      }
+    }
+  }
+
+  private func releasePreviewPreloads() {
+    previewPreloadToken += 1
+    previewPreloadEngine?.stop()
+    previewPreloadEngine = nil
+    previewPreloadSource = nil
+    previewPreloadKey = ""
+    previewPreloadItem = nil
+    previewPreloadPendingKey = ""
   }
 
   /// Drop the visible preview's player item when the feed starts moving or
@@ -1606,6 +1722,7 @@ final class FeedViewController: UIViewController,
     immersiveView.pause()
     previewSuspended = true
     previewScrubbing = false
+    releasePreviewPreloads()
     previewToken += 1
     if previewHandedOff {
       previewHandedOff = false

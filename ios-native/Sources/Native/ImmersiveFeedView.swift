@@ -376,7 +376,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     page.prepareActions()
     activeReady = true
     didPrefetchCurrent = true
-    schedulePrefetch(after: 2.0)
+    schedulePrefetch(after: 0.3)
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak engine] in
       guard let self = self, let engine = engine,
             self.engine === engine else { return }
@@ -462,10 +462,10 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       // video's CDN bandwidth and turning a 19MB start into 11 seconds.
       if !self.didPrefetchCurrent {
         self.didPrefetchCurrent = true
-        // Leave the Bili API and CDN alone for a moment after the first
-        // frame. If the viewer taps through immediately, the player must not
-        // queue behind five speculative playQuality/preload requests.
-        self.schedulePrefetch(after: 2.0)
+        // Warm the next ten only after the current picture is playing. Start
+        // the immediate next almost at once so a quick swipe cannot outrun
+        // the queue; the rest follow one at a time.
+        self.schedulePrefetch(after: 0.3)
       }
     }
     engine.onError = { [weak self] _ in
@@ -778,7 +778,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     activeReady = engine.player.currentItem?.status == .readyToPlay
     didPrefetchCurrent = activeReady
     if activeReady {
-      schedulePrefetch(after: 2.0)
+      schedulePrefetch(after: 0.3)
     }
   }
 
@@ -864,7 +864,25 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     // Never let a speculative stream touch the network while the active video
     // is still starting or the viewer is between pages.
     guard activeReady, !isScrolling else { return }
-    let next = preloadQueue.removeFirst()
+    // Always warm the closest upcoming page first. API responses can arrive
+    // out of order; FIFO used to start the third video before the next one.
+    var chosenOffset: Int?
+    var chosenIndex = Int.max
+    for (offset, entry) in preloadQueue.enumerated() {
+      guard let index = items.firstIndex(where: {
+        $0.bvid == entry.item.bvid && $0.cid == entry.item.cid
+      }), index > currentIndex,
+            index <= currentIndex + mediaPreloadAhead else { continue }
+      if index < chosenIndex {
+        chosenIndex = index
+        chosenOffset = offset
+      }
+    }
+    guard let offset = chosenOffset else {
+      preloadQueue.removeAll()
+      return
+    }
+    let next = preloadQueue.remove(at: offset)
     guard active, !suspended, !handoffTaken,
           preloadedVideos[next.key] == nil,
           let index = items.firstIndex(where: {
