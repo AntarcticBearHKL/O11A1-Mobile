@@ -64,8 +64,11 @@ final class O11A1MediaProxy {
       self.isAudio = contentType.hasPrefix("audio")
       self.phase = contentType.hasPrefix("audio") ? .downloading : .probing
       self.best = urls.first ?? ""
+      // Audio should never fail a preload just because it is longer than a
+      // few minutes. Video stays bounded so a speculative stream cannot pull
+      // an entire huge file.
       self.preloadLimit = preload
-        ? (contentType.hasPrefix("audio") ? 4 * 1024 * 1024 : 24 * 1024 * 1024)
+        ? (contentType.hasPrefix("audio") ? nil : 48 * 1024 * 1024)
         : nil
       self.probeGroup.enter()
     }

@@ -645,9 +645,16 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     token += 1
     let requestToken = token
     activeReady = false
-    // The viewer moved on. Stop whatever speculative load is in flight so it
-    // cannot compete with the video that is now on screen.
-    suspendPreloads()
+    let item = items[index]
+    let page = pages[index]
+    // If the destination is the preload currently in flight, keep it. The old
+    // code canceled it here and then started the same video again from zero.
+    let targetBvid = item.bvid
+    let inFlightBvid = preloadInFlightKey?
+      .split(separator: ":").first.map(String.init) ?? ""
+    if inFlightBvid != targetBvid {
+      suspendPreloads()
+    }
     engine.pause()
     playerView.removeFromSuperview()
     detachBackdrop()
@@ -655,8 +662,6 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
     danmakuOverlay.setPlaybackActive(false, at: 0)
     danmakuOverlay.load(cid: 0)
 
-    let item = items[index]
-    let page = pages[index]
     feedFirstFrameAt = nil
     didPrefetchCurrent = false
     page.setPaused(false)
@@ -875,7 +880,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   }
 
   private func feedKey(_ item: VideoItem) -> String {
-    return "\(item.bvid):\(item.cid):\(PlaybackSettings.previewQuality)"
+    // CID can be filled in after the play URL resolves; keying by CID made a
+    // ready preload look like a miss. One preload per video is enough.
+    return "\(item.bvid):\(PlaybackSettings.previewQuality)"
   }
 
   private func enqueuePreload(
@@ -1089,7 +1096,9 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     guard scrollView === scroll, active, !suspended, !handoffTaken else { return }
-    suspendPreloads()
+    // Do not cancel the in-flight preload here: the next page is almost always
+    // the swipe destination, and canceling it forced a cold start on every
+    // swipe.
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
   }
 

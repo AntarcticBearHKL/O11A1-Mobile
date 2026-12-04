@@ -902,7 +902,7 @@ final class FeedViewController: UIViewController,
   private func previewHandoffFor(_ item: VideoItem) -> PreviewHandoff? {
     guard let source = previewSource, !source.url.isEmpty,
           previewEngine.player.currentItem != nil,
-          previewItemKey == "\(item.bvid)-\(item.cid)" else { return nil }
+          previewItemKey == item.bvid else { return nil }
     previewEngine.onTime = nil
     previewEngine.onPlaying = nil
     previewEngine.onReady = nil
@@ -1439,7 +1439,7 @@ final class FeedViewController: UIViewController,
     previewSuspended = false
     // The next card was preloaded in the background: hand its engine to the
     // visible preview instead of loading the same stream again.
-    let centeredKey = "\(items[bestRow].bvid)-\(items[bestRow].cid)"
+    let centeredKey = items[bestRow].bvid
     if previewPreloadKey == centeredKey, let engine = previewPreloadEngine,
        engine.player.currentItem?.status != .failed {
       adoptPreviewPreload(
@@ -1456,7 +1456,7 @@ final class FeedViewController: UIViewController,
       return
     }
     let item = items[bestRow]
-    let key = "\(item.bvid)-\(item.cid)"
+    let key = item.bvid
     if previewItemKey == key, previewEngine.player.currentItem != nil {
       attachPreview(cell)
       cell.hidePreviewLoading()
@@ -1495,7 +1495,7 @@ final class FeedViewController: UIViewController,
       }
       current.showPreviewLoading()
       self.previewSource = source
-      self.previewItemKey = "\(item.bvid)-\(item.cid)"
+      self.previewItemKey = item.bvid
       self.attachPreview(current)
       let localResume = WatchProgressStore.shared.position(for: item.bvid)
       var resume = localResume > 0 ? localResume : Double(max(0, item.progress))
@@ -1571,7 +1571,7 @@ final class FeedViewController: UIViewController,
           !HomeFeedLayout.isGrid, !previewSuspended,
           previewIndex >= 0, previewIndex + 1 < items.count else { return }
     let item = items[previewIndex + 1]
-    let key = "\(item.bvid)-\(item.cid)"
+    let key = item.bvid
     if previewPreloadKey == key || previewPreloadPendingKey == key { return }
     previewPreloadToken += 1
     let token = previewPreloadToken
