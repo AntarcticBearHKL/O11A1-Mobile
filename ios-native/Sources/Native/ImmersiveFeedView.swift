@@ -115,6 +115,11 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   func setItems(_ values: [VideoItem]) {
     let next = values
     let oldCount = items.count
+    // A refresh can replace the stream while the player is open. Remember the
+    // page the viewer was on so returning from the player never snaps back to
+    // the first video.
+    let preservedIndex = currentIndex
+    let preservedBvid = currentItem?.bvid ?? ""
     let reset = oldCount == 0 || next.count < oldCount ||
       (!next.isEmpty && !items.isEmpty && next[0].bvid != items[0].bvid)
     items = next
@@ -140,7 +145,24 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       for item in items {
         pages.append(makePage(item))
       }
+      let restored: Int
+      if !preservedBvid.isEmpty,
+         let index = items.firstIndex(where: { $0.bvid == preservedBvid }) {
+        restored = index
+      } else if preservedIndex >= 0, !items.isEmpty {
+        restored = min(preservedIndex, items.count - 1)
+      } else {
+        restored = 0
+      }
+      currentIndex = restored
       scroll.setContentOffset(.zero, animated: false)
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self, self.scroll.bounds.height > 1,
+              self.currentIndex == restored else { return }
+        self.scroll.setContentOffset(
+          CGPoint(x: 0, y: CGFloat(restored) * self.scroll.bounds.height),
+          animated: false)
+      }
     } else if items.count > oldCount {
       for item in items[oldCount...] {
         pages.append(makePage(item))
@@ -151,9 +173,17 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       }
     }
 
-    if reset && active && !items.isEmpty {
+    if reset {
+      O11A1Trace.mark(
+        "feed",
+        "immersive setItems reset from=\(preservedIndex) to=\(currentIndex) count=\(items.count) handoff=\(handoffTaken)")
+    } else if items.count > oldCount {
+      O11A1Trace.mark(
+        "feed", "immersive setItems append count=\(items.count)")
+    }
+    if reset && active && !items.isEmpty && !handoffTaken {
       DispatchQueue.main.async { [weak self] in
-        self?.activate(0)
+        self?.activate(self?.currentIndex ?? 0)
       }
     }
     updateMoreIfNeeded()
@@ -201,6 +231,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
   }
 
   func stop() {
+    O11A1Trace.mark("feed", "immersive stop")
     stopLoadFeedbackTimer()
     saveCurrentProgress()
     suspended = true
