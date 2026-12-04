@@ -1021,7 +1021,7 @@ final class O11A1MediaProxy {
         }
         asset.phase = .downloading
         asset.lock.unlock()
-        rememberHost(winner.0)
+        self.rememberHost(winner.0)
         O11A1Trace.mark(
           "media", "proxy probe best host=\(URL(string: winner.0)?.host ?? "?") \(Int(winner.1 * 1000))ms")
         // Build the HLS playlist from the already-downloaded probe bytes
