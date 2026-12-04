@@ -400,7 +400,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       loadFeedDanmaku(cid: resolvedCid, item: item, token: token)
     }
     danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
-    engine.play()
+    engine.play(forceStart: true)
     lastProgressSave = CACurrentMediaTime()
     page.setPaused(false)
     page.hideLoading()
@@ -805,7 +805,7 @@ final class ImmersiveFeedView: UIView, UIScrollViewDelegate {
       backdropHost.alpha = 1
       page.hideLoading()
     }
-    engine.play()
+    engine.play(forceStart: true)
     danmakuOverlay.setPlaybackActive(true, at: engine.currentTime)
     old.stop()
     // A preloaded video can be ready the moment it is adopted; still let the

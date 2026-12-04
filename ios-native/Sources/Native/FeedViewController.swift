@@ -1319,7 +1319,7 @@ final class FeedViewController: UIViewController,
     previewEngine.onReady = { [weak self] in
       guard let self = self, !self.previewSuspended else { return }
       self.previewView.alpha = 1
-      self.previewEngine.play()
+      self.previewEngine.play(forceStart: true)
       self.schedulePreviewPreloads()
     }
     previewEngine.onError = { [weak self] _ in
@@ -1556,7 +1556,7 @@ final class FeedViewController: UIViewController,
     cell.setPreviewProgress(0)
     if engine.player.currentItem?.status == .readyToPlay {
       previewView.alpha = 1
-      engine.play()
+      engine.play(forceStart: true)
       schedulePreviewPreloads()
     } else {
       cell.showPreviewLoading()

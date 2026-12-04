@@ -74,6 +74,7 @@ final class VideoEngine: NSObject {
   private var loggedBufferStart = false
   private var loggedAudioStart = false
   private var pendingPlayForAudio = false
+  private var startWithoutAudioGate = false
   private var audioGateTimeout: DispatchWorkItem?
 
   var onTime: ((Double, Double) -> Void)?
@@ -262,6 +263,7 @@ final class VideoEngine: NSObject {
     self.videoReady = false
     self.audioSuspended = false
     self.pendingPlayForAudio = false
+    self.startWithoutAudioGate = false
     audioGateTimeout?.cancel()
     audioGateTimeout = nil
     O11A1MediaProxy.shared.release(token: proxyVideoToken)
@@ -668,7 +670,7 @@ final class VideoEngine: NSObject {
               self.player.pause()
               self.publish(.idle)
             } else if self.shouldAutoplay {
-              if self.needsAudioGate {
+              if self.needsAudioGate, !self.startWithoutAudioGate {
                 self.player.pause()
                 self.pendingPlayForAudio = true
                 self.armAudioGateTimeout()
@@ -1076,10 +1078,13 @@ final class VideoEngine: NSObject {
     publishInfo()
   }
 
-  func play() {
+  func play(forceStart: Bool = false) {
     userPaused = false
     shouldAutoplay = true
-    if needsAudioGate {
+    if forceStart {
+      startWithoutAudioGate = true
+    }
+    if !startWithoutAudioGate, needsAudioGate {
       pendingPlayForAudio = true
       armAudioGateTimeout()
       return
