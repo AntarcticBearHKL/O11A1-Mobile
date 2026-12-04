@@ -377,7 +377,7 @@ final class VideoEngine: NSObject {
     proxyAudioToken = nil
     let asset = mediaAsset(
       for: mediaURL, contentType: "audio/mp4", backups: audioBackupURLs,
-      prefetchAudio: true)
+      prefetchAudio: !isPreload)
     if asset.url.host == "127.0.0.1" {
       proxyAudioToken = asset.url.deletingPathExtension().lastPathComponent
     }

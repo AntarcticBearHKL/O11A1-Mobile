@@ -834,9 +834,11 @@ final class O11A1MediaProxy {
       // audio track of the next videos. Warm only the first window here;
       // schedulePrefetch keeps the real playback window ahead afterwards.
       let warmCap: Int64 = asset.isAudio
-        ? 8 * 1024 * 1024 : 32 * 1024 * 1024
+        ? 4 * 1024 * 1024 : 32 * 1024 * 1024
       let count = (min(total, warmCap) + self.chunkSize - 1) / self.chunkSize
-      let workers = 8
+      // Audio needs only the first fragments to start; eight workers per
+      // preloaded video were saturating the proxy and starving the feed.
+      let workers = asset.isAudio ? 2 : 8
       for lane in 0..<workers {
         DispatchQueue.global(qos: .userInitiated).async {
           var index = Int64(lane)
