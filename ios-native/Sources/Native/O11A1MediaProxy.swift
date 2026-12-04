@@ -948,7 +948,16 @@ final class O11A1MediaProxy {
             if asset.best == asset.urls.first, url != asset.best {
               asset.best = url
             }
+            let buildManifest = asset.hls && asset.hlsManifest == nil
+            let hasTotal = asset.total > 0
             asset.lock.unlock()
+            // Build the audio playlist as soon as the first mirror answers,
+            // instead of making AVPlayer's m3u8 request wait for all three.
+            if buildManifest, hasTotal {
+              DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                _ = self?.buildHLSManifest(asset)
+              }
+            }
           }
         }
         group.leave()
