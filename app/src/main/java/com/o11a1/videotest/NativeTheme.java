@@ -403,7 +403,8 @@ final class NativeTheme {
     }
 
     static Typeface boldTypeface() {
-        return titleTypeface();
+        loadRoundFonts();
+        return roundBold != null ? roundBold : Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
     }
 
     static Typeface numberTypeface() {
