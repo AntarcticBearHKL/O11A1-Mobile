@@ -2901,7 +2901,7 @@ final class PlayerOverlay extends FrameLayout {
         this.danmaku.setPlaying(false, this.engine.player().getCurrentPosition());
         showControls();
         this.durationMs = Math.max(this.durationMs, this.engine.player().getDuration());
-        float fMax = this.durationMs > 0 ? Math.max(0.0f, Math.min(1.0f, this.engine.player().getCurrentPosition() / this.durationMs)) : 0.0f;
+        float fMax = this.durationMs > 0 ? Math.max(0.0f, Math.min(1.0f, ((float) this.engine.player().getCurrentPosition()) / this.durationMs)) : 0.0f;
         this.scrubStartRatio = fMax;
         this.scrubRatio = fMax;
         this.lastLiveSeekAt = 0L;

@@ -35,7 +35,7 @@ final class GridProgressView extends View {
     }
 
     void setProgress(long positionMs, long durationMs) {
-        this.progress = durationMs > 0 ? Math.max(0.0d, Math.min(1.0d, positionMs / durationMs)) : 0.0d;
+        this.progress = durationMs > 0 ? Math.max(0.0d, Math.min(1.0d, ((double) positionMs) / ((double) durationMs))) : 0.0d;
         invalidate();
     }
 
