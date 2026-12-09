@@ -1153,12 +1153,16 @@ final class PlayerOverlay extends FrameLayout {
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ WindowInsets lambda$new$15(View v, WindowInsets insets) {
         final PlayerOverlay f$0 = PlayerOverlay.this;
-        if ((this.landscapeStage || this.portraitFullscreen) && Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.statusBars())) {
+        if (Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.statusBars())) {
             v.post(new Runnable() {
         final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda46
                 @Override // java.lang.Runnable
                 public final void run() {
-                    this.f$0.hideSystemBars();
+                    if (this.f$0.landscapeStage || this.f$0.portraitFullscreen) {
+                        this.f$0.hideSystemBars();
+                    } else {
+                        this.f$0.applyHalfScreenBars();
+                    }
                 }
             });
         }
@@ -1171,6 +1175,8 @@ final class PlayerOverlay extends FrameLayout {
         if (hasWindowFocus) {
             if (this.landscapeStage || this.portraitFullscreen) {
                 hideSystemBars();
+            } else {
+                applyHalfScreenBars();
             }
         }
     }
@@ -1270,10 +1276,10 @@ final class PlayerOverlay extends FrameLayout {
                 this.wheel.setSpacingScale(landscape ? 1.0f : 1.5f);
             }
             this.videoBackdrop.setDim(landscape ? 1291845632 : 1795162112);
-            if (landscape) {
+            if (landscape || this.portraitFullscreen) {
                 hideSystemBars();
-            } else if (wasLandscape && !this.portraitFullscreen) {
-                showSystemBars();
+            } else {
+                applyHalfScreenBars();
             }
             FrameLayout.LayoutParams stageParams = (FrameLayout.LayoutParams) this.videoStage.getLayoutParams();
             FrameLayout.LayoutParams contentParams = (FrameLayout.LayoutParams) this.contentHost.getLayoutParams();
@@ -2009,7 +2015,7 @@ final class PlayerOverlay extends FrameLayout {
             this.engine.setFitMode();
             hideSystemBars();
         } else {
-            showSystemBars();
+            applyHalfScreenBars();
         }
         layoutStage();
         updateGestureExclusion();
@@ -2044,8 +2050,25 @@ final class PlayerOverlay extends FrameLayout {
         this.videoStage.setTranslationY(0.0f);
         resetPull();
         host.setRequestedOrientation(1);
-        showSystemBars();
+        applyHalfScreenBars();
         performHapticFeedback(4);
+    }
+
+    private void applyHalfScreenBars() {
+        Activity host = activity();
+        if (host == null) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = host.getWindow().getInsetsController();
+            if (controller != null) {
+                controller.show(WindowInsets.Type.navigationBars());
+                controller.hide(WindowInsets.Type.statusBars());
+                controller.setSystemBarsBehavior(2);
+            }
+            return;
+        }
+        host.getWindow().getDecorView().setSystemUiVisibility(1796);
     }
 
     /* JADX INFO: Access modifiers changed from: private */

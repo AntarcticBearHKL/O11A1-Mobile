@@ -6,9 +6,12 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -137,6 +140,14 @@ final class FavoriteFolderDrawer {
             window.setBackgroundDrawable(new ColorDrawable(0));
             window.setDimAmount(0.0f);
             window.setLayout(-1, -1);
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) {
+                    controller.hide(WindowInsets.Type.statusBars());
+                }
+            } else {
+                window.getDecorView().setSystemUiVisibility(1284);
+            }
         }
         sideLyingDialog.show();
         if (window != null) {
