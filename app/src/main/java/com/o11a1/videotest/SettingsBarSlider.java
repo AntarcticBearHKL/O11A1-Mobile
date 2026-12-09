@@ -18,8 +18,10 @@ final class SettingsBarSlider extends View {
     private final RectF rect;
     private String title;
     private final Paint titlePaint;
+    private int titleColor;
     private float value;
     private final Paint valuePaint;
+    private int valueColor;
     private String valueText;
 
     interface OnValueChanged {
@@ -40,13 +42,15 @@ final class SettingsBarSlider extends View {
         this.radius = NativeTheme.dp(context, 6.0f);
         this.accentColor = NativeTheme.navBlue(context);
         this.fillPaint.setColor(NativeTheme.navSoft(context));
+        this.titleColor = NativeTheme.navBlue(context);
+        this.valueColor = NativeTheme.secondary(context);
         this.titlePaint.setTextSize(NativeTheme.dp(context, 13.0f));
         this.titlePaint.setTypeface(NativeTheme.bodyTypeface());
-        this.titlePaint.setColor(NativeTheme.foreground(context));
+        this.titlePaint.setColor(this.titleColor);
         this.valuePaint.setTextSize(NativeTheme.dp(context, 11.0f));
         this.valuePaint.setTypeface(NativeTheme.bodyTypeface());
         this.valuePaint.setFontFeatureSettings("'tnum' 1");
-        this.valuePaint.setColor(NativeTheme.secondary(context));
+        this.valuePaint.setColor(this.valueColor);
         this.valuePaint.setTextAlign(Paint.Align.LEFT);
         setClickable(true);
         setFocusable(true);
@@ -65,6 +69,15 @@ final class SettingsBarSlider extends View {
 
     void setValueText(String text) {
         this.valueText = text == null ? "" : text;
+        invalidate();
+    }
+
+    void setPalette(int fillColor, int titleColor, int valueColor) {
+        this.fillPaint.setColor(fillColor);
+        this.titleColor = titleColor;
+        this.valueColor = valueColor;
+        this.titlePaint.setColor(titleColor);
+        this.valuePaint.setColor(valueColor);
         invalidate();
     }
 
@@ -91,8 +104,8 @@ final class SettingsBarSlider extends View {
         float titleBaseline = centerY - ((this.titlePaint.ascent() + this.titlePaint.descent()) / 2.0f);
         float valueBaseline = centerY - ((this.valuePaint.ascent() + this.valuePaint.descent()) / 2.0f);
         float valueX = Math.max(1.0f, (getWidth() - NativeTheme.dp(getContext(), 72.0f)) + NativeTheme.dp(getContext(), 1.0f));
-        this.titlePaint.setColor(this.accentColor);
-        this.valuePaint.setColor(NativeTheme.secondary(getContext()));
+        this.titlePaint.setColor(this.titleColor);
+        this.valuePaint.setColor(this.valueColor);
         canvas.drawText(this.title, NativeTheme.dp(getContext(), 1.0f), titleBaseline, this.titlePaint);
         canvas.drawText(this.valueText, valueX, valueBaseline, this.valuePaint);
     }

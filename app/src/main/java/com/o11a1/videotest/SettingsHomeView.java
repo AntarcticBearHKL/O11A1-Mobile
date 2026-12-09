@@ -27,6 +27,7 @@ import java.util.function.Function;
 /* JADX INFO: loaded from: classes3.dex */
 final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listener {
     private final Context context;
+    private TextView audioFxValue;
     private Dialog drawer;
     private final Host host;
     private final String[] layoutLabels;
@@ -140,6 +141,14 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             @Override // java.lang.Runnable
             public final void run() {
                 this.f$0.showQualityDrawer();
+            }
+        });
+        addSection("音效");
+        this.audioFxValue = addNavigation("均衡器 · 音量统一", AudioFxController.get(this.context).summary(), new Runnable() {
+        final SettingsHomeView f$0 = SettingsHomeView.this;
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.showAudioFx();
             }
         });
         addSection("播放列表");
@@ -303,6 +312,15 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$rebuild$13(int keepY) {
         this.scroll.scrollTo(0, keepY);
+    }
+
+    private void showAudioFx() {
+        AudioFxPanel.show(this.context, new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                SettingsHomeView.this.rebuild();
+            }
+        });
     }
 
     private void addSection(String title) {

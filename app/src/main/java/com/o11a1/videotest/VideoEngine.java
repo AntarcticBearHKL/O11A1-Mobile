@@ -118,6 +118,17 @@ final class VideoEngine {
         this.preview = preview;
         this.http = MediaProxy.get(this.context).client();
         this.player = new ExoPlayer.Builder(context).setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(preview ? PathInterpolatorCompat.MAX_NUM_POINTS : 4000, preview ? 15000 : 30000, preview ? 120 : 200, preview ? ItemTouchHelper.Callback.DEFAULT_SWIPE_ANIMATION_DURATION : 400).setPrioritizeTimeOverSizeThresholds(true).build()).build();
+        AudioFxController audioFx = AudioFxController.get(this.context);
+        int audioFxSession = audioFx.ensureSession(this.context);
+        if (audioFxSession > 0) {
+            try {
+                this.player.setAudioSessionId(audioFxSession);
+            } catch (Throwable th) {
+            }
+            if (!preview) {
+                audioFx.bind(audioFxSession);
+            }
+        }
         this.player.setHandleAudioBecomingNoisy(true);
         if (!preview) {
             requestAudioFocus(this.player);

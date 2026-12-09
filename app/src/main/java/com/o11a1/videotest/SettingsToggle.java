@@ -33,6 +33,12 @@ final class SettingsToggle extends View {
         this.listener = newListener;
     }
 
+    void setAccentColor(int color) {
+        this.accentColor = color;
+        updateAppearance();
+        invalidate();
+    }
+
     boolean isChecked() {
         return this.checked;
     }
