@@ -267,10 +267,21 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.root.bringChildToFront(view);
         this.tabBar.setHidden(true, false);
         view.start();
+        this.root.postDelayed(new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                if (!MainActivity.this.isFinishing() && !MainActivity.this.isDestroyed()) {
+                    MainActivity.this.onFeedReady();
+                }
+            }
+        }, 6000L);
     }
 
     @Override // com.o11a1.videotest.FeedView.Host
     public void onFeedReady() {
+        if (this.feedReady || isFinishing() || isDestroyed()) {
+            return;
+        }
         this.feedReady = true;
         this.root.postDelayed(new Runnable() {
         final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda30
