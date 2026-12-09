@@ -1324,6 +1324,11 @@ final class PlayerOverlay extends FrameLayout {
                     this.loadingPill.setLayoutParams(loadingParams);
                     return;
                 }
+                this.controlsVisible = false;
+                this.main.removeCallbacks(this.hideControlsRunnable);
+                this.bottomPanel.setVisibility(8);
+                this.panelBlur.setVisibility(8);
+                this.seekBubble.setVisibility(8);
                 this.contentHost.setVisibility(0);
                 int videoHeight = baseVideoHeight();
                 stageParams.topMargin = this.statusInset;
