@@ -504,9 +504,9 @@ final class BiliExtras {
                 while (emoteKeys.hasNext()) {
                     String key = emoteKeys.next();
                     JSONObject emote = emoteMap.optJSONObject(key);
-                    String url = emote == null ? "" : emote.optString("url", "");
+                    String url = emote == null ? "" : emote.optString("gif_url", "");
                     if (url.isEmpty() && emote != null) {
-                        url = emote.optString("gif_url", "");
+                        url = emote.optString("url", "");
                     }
                     if (url.isEmpty() && emote != null) {
                         url = emote.optString("webp_url", "");
