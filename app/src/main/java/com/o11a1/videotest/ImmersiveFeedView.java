@@ -1,6 +1,8 @@
 package com.o11a1.videotest;
 
 import android.animation.ObjectAnimator;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
@@ -72,6 +74,8 @@ final class ImmersiveFeedView extends FrameLayout {
     private final Handler main;
     private boolean moreRequested;
     private View playerView;
+    private boolean speedBoosted;
+    private ImmersivePageView speedBoostPage;
     private final ExecutorService pool;
     private Runnable prefetchWork;
     private final Map<String, JSONObject> prefetched;
@@ -258,6 +262,7 @@ final class ImmersiveFeedView extends FrameLayout {
     }
 
     void pause() {
+        stopSpeedBoost(null);
         this.suspended = true;
         saveCurrentProgress();
         if (this.engine != null) {
@@ -291,6 +296,7 @@ final class ImmersiveFeedView extends FrameLayout {
     }
 
     void stop() {
+        stopSpeedBoost(null);
         saveCurrentProgress();
         this.suspended = true;
         this.currentIndex = -1;
@@ -310,6 +316,7 @@ final class ImmersiveFeedView extends FrameLayout {
     }
 
     void destroy() {
+        stopSpeedBoost(null);
         saveCurrentProgress();
         this.token++;
         this.main.removeCallbacksAndMessages(null);
@@ -359,7 +366,39 @@ final class ImmersiveFeedView extends FrameLayout {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
+    public void startSpeedBoost(ImmersivePageView page) {
+        if (page == null || !this.active || this.suspended || this.speedBoosted || this.engine == null || !this.engine.isPlaying()) {
+            return;
+        }
+        View child = this.layoutManager.findViewByPosition(this.currentIndex);
+        if (child != page) {
+            return;
+        }
+        this.speedBoosted = true;
+        this.speedBoostPage = page;
+        this.engine.setSpeed(2.0f);
+        page.showSpeedHint(true);
+        Haptics.tap(this);
+    }
+
+    private void stopSpeedBoost(ImmersivePageView page) {
+        if (!this.speedBoosted) {
+            return;
+        }
+        this.speedBoosted = false;
+        if (this.engine != null) {
+            this.engine.setSpeed(1.0f);
+        }
+        ImmersivePageView target = page != null ? page : this.speedBoostPage;
+        if (target != null) {
+            target.showSpeedHint(false);
+        }
+        this.speedBoostPage = null;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
     public void togglePlayback() {
+        stopSpeedBoost(null);
         if (this.engine == null) {
             return;
         }
@@ -449,6 +488,7 @@ final class ImmersiveFeedView extends FrameLayout {
         if (this.engine == null || this.playerView == null || this.playerView.getParent() != page.mediaHost() || this.currentIndex < 0 || this.currentIndex >= this.items.size()) {
             return null;
         }
+        stopSpeedBoost(null);
         saveCurrentProgress();
         Handoff handoff = new Handoff();
         handoff.engine = this.engine;
@@ -776,6 +816,7 @@ final class ImmersiveFeedView extends FrameLayout {
     }
 
     private void removePlayer() {
+        stopSpeedBoost(null);
         this.activeReady = false;
         if (this.playerView != null && (this.playerView.getParent() instanceof ViewGroup)) {
             ViewGroup parent = (ViewGroup) this.playerView.getParent();
@@ -1189,6 +1230,17 @@ final class ImmersiveFeedView extends FrameLayout {
                     immersiveFeedView.togglePlayback();
                 }
             });
+            immersivePageView.setSpeedActions(new Runnable() {
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ImmersiveFeedView.this.startSpeedBoost(holder.page);
+                }
+            }, new Runnable() {
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ImmersiveFeedView.this.stopSpeedBoost(holder.page);
+                }
+            });
             holder.page.avatarView().setOnClickListener(new View.OnClickListener() {
         final Adapter f$0 = Adapter.this; // from class: com.o11a1.videotest.ImmersiveFeedView$Adapter$$ExternalSyntheticLambda2
                 @Override // android.view.View.OnClickListener
@@ -1265,6 +1317,11 @@ final class ImmersiveFeedView extends FrameLayout {
         private final FrameLayout mediaHost;
         private Runnable onPageDoubleTap;
         private Runnable onPageTap;
+        private Runnable onSpeedEnd;
+        private Runnable onSpeedStart;
+        private LinearLayout shareGroup;
+        private final TextView speedHint;
+        private boolean longPressConsumed;
         private final TextView owner;
         private final GestureDetector pageGestureDetector;
         private final FrostedGlyphView pauseGlyph;
@@ -1297,6 +1354,10 @@ final class ImmersiveFeedView extends FrameLayout {
         final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView.ImmersivePageView.1
                 @Override // android.view.GestureDetector.SimpleOnGestureListener, android.view.GestureDetector.OnDoubleTapListener
                 public boolean onSingleTapConfirmed(MotionEvent e) {
+                    if (ImmersivePageView.this.longPressConsumed) {
+                        ImmersivePageView.this.longPressConsumed = false;
+                        return true;
+                    }
                     if (ImmersivePageView.this.onPageTap != null) {
                         ImmersivePageView.this.onPageTap.run();
                         return true;
@@ -1311,6 +1372,14 @@ final class ImmersiveFeedView extends FrameLayout {
                         return true;
                     }
                     return true;
+                }
+
+                @Override // android.view.GestureDetector.SimpleOnGestureListener
+                public void onLongPress(MotionEvent e) {
+                    ImmersivePageView.this.longPressConsumed = true;
+                    if (ImmersivePageView.this.onSpeedStart != null) {
+                        ImmersivePageView.this.onSpeedStart.run();
+                    }
                 }
             });
             setOnTouchListener(new View.OnTouchListener() {
@@ -1394,7 +1463,7 @@ final class ImmersiveFeedView extends FrameLayout {
             this.rail.setGravity(1);
             FrameLayout.LayoutParams railParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 74.0f), -1);
             railParams.gravity = 8388661;
-            railParams.rightMargin = NativeTheme.dp(context, 10.0f);
+            railParams.rightMargin = NativeTheme.dp(context, 2.0f);
             addView(this.rail, railParams);
             this.avatarBox = new FrameLayout(context);
             this.rail.addView(this.avatarBox, new LinearLayout.LayoutParams(NativeTheme.dp(context, 50.0f), NativeTheme.dp(context, 50.0f)));
@@ -1447,18 +1516,50 @@ final class ImmersiveFeedView extends FrameLayout {
             this.rail.addView(likeGroup, statParams());
             this.rail.addView(coinGroup, statParams());
             this.rail.addView(favGroup, statParams());
+            ImageView shareIcon = actionIcon(R.drawable.ic_share, -1);
+            TextView shareText = actionValue();
+            shareText.setText("分享");
+            this.shareGroup = actionGroup(shareIcon, shareText, 26);
+            this.shareGroup.setOnClickListener(new View.OnClickListener() {
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    ImmersivePageView.this.shareCurrent();
+                }
+            });
+            this.rail.addView(this.shareGroup, statParams());
             this.pauseGlyph = new FrostedGlyphView(context);
             this.pauseGlyph.setFrameSource(this.liveBackdrop);
             this.pauseGlyph.setVisibility(8);
             FrameLayout.LayoutParams glyphParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 68.0f), NativeTheme.dp(context, 68.0f));
             glyphParams.gravity = 17;
             addView(this.pauseGlyph, glyphParams);
+            this.speedHint = new TextView(context);
+            this.speedHint.setText("2x");
+            this.speedHint.setTextColor(-1);
+            this.speedHint.setTextSize(2, 24.0f);
+            this.speedHint.setTypeface(NativeTheme.numberTypeface());
+            this.speedHint.setGravity(17);
+            this.speedHint.setPadding(NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 7.0f), NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 7.0f));
+            this.speedHint.setBackground(NativeTheme.rounded(-1157627904, NativeTheme.dp(context, 12.0f)));
+            this.speedHint.setAlpha(0.0f);
+            this.speedHint.setVisibility(8);
+            FrameLayout.LayoutParams speedParams = new FrameLayout.LayoutParams(-2, -2);
+            speedParams.gravity = 49;
+            speedParams.topMargin = statusBar(context) + NativeTheme.dp(context, 54.0f);
+            addView(this.speedHint, speedParams);
         }
 
         /* JADX INFO: Access modifiers changed from: private */
         public /* synthetic */ boolean lambda$new$0(View v, MotionEvent event) {
         final ImmersivePageView f$0 = ImmersivePageView.this;
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                this.longPressConsumed = false;
+            }
             this.pageGestureDetector.onTouchEvent(event);
+            if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && this.onSpeedEnd != null) {
+                this.onSpeedEnd.run();
+            }
             return true;
         }
 
@@ -1516,6 +1617,14 @@ final class ImmersiveFeedView extends FrameLayout {
             return 0;
         }
 
+        private static int statusBar(Context context) {
+            int id = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (id > 0) {
+                return context.getResources().getDimensionPixelSize(id);
+            }
+            return NativeTheme.dp(context, 24.0f);
+        }
+
         @Override // android.view.View
         protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
@@ -1537,12 +1646,16 @@ final class ImmersiveFeedView extends FrameLayout {
                 int titleHeight2 = Math.max(NativeTheme.dp(getContext(), 24.0f), this.title.getMeasuredHeight());
                 titleTop = ((height - navigationBar(getContext())) - NativeTheme.dp(getContext(), 146.0f)) - titleHeight2;
             }
-            int favoriteCenterY = ((titleTop - NativeTheme.dp(getContext(), 10.0f)) - (this.favoriteGroup.getHeight() / 2)) - lift;
+            int shareHeight = Math.max(NativeTheme.dp(getContext(), 42.0f), this.shareGroup.getHeight());
+            int favoriteHeight = this.favoriteGroup.getHeight();
+            int shareCenterY = ((titleTop - NativeTheme.dp(getContext(), 10.0f)) - (shareHeight / 2)) - lift;
+            int favoriteCenterY = shareCenterY - ((shareHeight + favoriteHeight) / 2) - NativeTheme.dp(getContext(), 12.0f);
             int gap = Math.max(0, (favoriteCenterY - avatarCenterY) / 3);
             placeCenter(this.avatarBox, avatarCenterY);
             placeCenter(this.likeGroup, avatarCenterY + gap);
             placeCenter(this.coinGroup, (gap * 2) + avatarCenterY);
             placeCenter(this.favoriteGroup, favoriteCenterY);
+            placeCenter(this.shareGroup, shareCenterY);
             FrameLayout.LayoutParams ownerParams = (FrameLayout.LayoutParams) this.owner.getLayoutParams();
             int ownerBottom = (height - titleTop) + NativeTheme.dp(getContext(), 4.0f);
             if (ownerParams.bottomMargin != ownerBottom) {
@@ -1567,6 +1680,53 @@ final class ImmersiveFeedView extends FrameLayout {
         void setPageTapActions(Runnable open, Runnable toggle) {
             this.onPageTap = open;
             this.onPageDoubleTap = toggle;
+        }
+
+        void setSpeedActions(Runnable start, Runnable end) {
+            this.onSpeedStart = start;
+            this.onSpeedEnd = end;
+        }
+
+        void showSpeedHint(boolean visible) {
+            this.speedHint.animate().cancel();
+            if (visible) {
+                this.speedHint.setVisibility(0);
+                this.speedHint.setAlpha(0.0f);
+                this.speedHint.bringToFront();
+                this.speedHint.animate().alpha(1.0f).setDuration(100L).start();
+            } else {
+                this.speedHint.animate().alpha(0.0f).setDuration(140L).withEndAction(new Runnable() {
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        ImmersivePageView.this.speedHint.setVisibility(8);
+                    }
+                }).start();
+            }
+        }
+
+        private void shareCurrent() {
+            VideoItem item = this.currentItem;
+            if (item == null) {
+                return;
+            }
+            String bvid = item.bvid == null ? "" : item.bvid;
+            long aid = item.aid;
+            String title = item.title == null ? "" : item.title;
+            String link = bvid.isEmpty()
+                    ? (aid > 0 ? "https://www.bilibili.com/video/av" + aid : "")
+                    : "https://www.bilibili.com/video/" + bvid;
+            String fallback = link.isEmpty() ? "【" + title + "】" : "【" + title + "】" + link;
+            String cached = this.api.cachedShareContent(aid, title);
+            String text = (cached == null || cached.trim().isEmpty()) ? fallback : cached.trim();
+            ClipboardManager manager = (ClipboardManager) getContext().getSystemService("clipboard");
+            if (manager != null) {
+                manager.setPrimaryClip(ClipData.newPlainText("video", text));
+            }
+            Toast.makeText(getContext(), "已复制分享链接", 0).show();
+            if (cached == null || cached.trim().isEmpty()) {
+                this.api.prefetchShareContent(aid, title);
+            }
+            performHapticFeedback(4);
         }
 
         void attachPlayer(View view) {
