@@ -1261,7 +1261,10 @@ final class PlayerOverlay extends FrameLayout {
         }
         if (width > 0 && height > 0 && !this.openingTransition) {
             if (this.portraitStageAnimating) {
-                return;
+                if (!landscape) {
+                    return;
+                }
+                cancelPortraitStageAnimation();
             }
             this.landscapeStage = landscape;
             if (this.videoBackdrop != null) {
@@ -1356,10 +1359,13 @@ final class PlayerOverlay extends FrameLayout {
             stageParams.topMargin = 0;
             stageParams.height = -1;
             this.videoStage.setLayoutParams(stageParams);
+            this.videoStage.setTranslationY(0.0f);
             contentParams.topMargin = 0;
             contentParams.height = 0;
             this.contentHost.setLayoutParams(contentParams);
             this.contentHost.setVisibility(8);
+            this.contentHost.setTranslationY(0.0f);
+            this.seekBubble.setVisibility(8);
             int panelHeight3 = NativeTheme.dp(getContext(), 100.0f);
             int panelWidth2 = Math.round(width * 0.5f);
             int panelBottom2 = NativeTheme.dp(getContext(), 18.0f);
@@ -1383,6 +1389,19 @@ final class PlayerOverlay extends FrameLayout {
             loadingParams.gravity = 17;
             this.loadingPill.setLayoutParams(loadingParams);
         }
+    }
+
+    void relayoutForConfiguration() {
+        post(new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                if (PlayerOverlay.this.destroyed || PlayerOverlay.this.closing) {
+                    return;
+                }
+                layoutStage();
+                updateGestureExclusion();
+            }
+        });
     }
 
     @Override // android.view.View
@@ -1833,6 +1852,9 @@ final class PlayerOverlay extends FrameLayout {
     }
 
     private boolean canStartScrub(float startX) {
+        if (!this.portraitFullscreen && !this.landscapeStage) {
+            return false;
+        }
         if (!this.portraitFullscreen) {
             return true;
         }
@@ -1920,7 +1942,7 @@ final class PlayerOverlay extends FrameLayout {
             this.loadingPill.setLayoutParams(loadingParams);
             this.videoBottomPx = stageTop + stageHeight;
             this.panelTopPx = panelTop;
-            if (!this.controlsVisible) {
+            if (!this.controlsVisible || f < 0.999f) {
                 this.bottomPanel.setVisibility(8);
                 this.panelBlur.setVisibility(8);
             } else {
@@ -2015,6 +2037,8 @@ final class PlayerOverlay extends FrameLayout {
             this.engine.setFitMode();
             hideSystemBars();
         } else {
+            this.controlsVisible = false;
+            this.seekBubble.setVisibility(8);
             applyHalfScreenBars();
         }
         layoutStage();
@@ -2556,6 +2580,15 @@ final class PlayerOverlay extends FrameLayout {
         if (this.closing || this.destroyed) {
             return;
         }
+        if (!this.portraitFullscreen && !this.landscapeStage) {
+            this.controlsVisible = false;
+            this.bottomPanel.animate().cancel();
+            this.bottomPanel.setVisibility(8);
+            this.panelBlur.setVisibility(8);
+            this.seekBubble.setVisibility(8);
+            this.main.removeCallbacks(this.hideControlsRunnable);
+            return;
+        }
         this.controlsVisible = true;
         this.bottomPanel.animate().cancel();
         this.bottomPanel.setVisibility(0);
@@ -2730,6 +2763,11 @@ final class PlayerOverlay extends FrameLayout {
                         this.main.removeCallbacks(this.singleTapRunnable);
                         this.singleTapPending = false;
                         togglePlay();
+                    } else if (!this.portraitFullscreen && !this.landscapeStage) {
+                        this.lastTapAt = now;
+                        this.singleTapPending = false;
+                        this.main.removeCallbacks(this.singleTapRunnable);
+                        enterPortraitFullscreen();
                     } else {
                         this.lastTapAt = now;
                         this.singleTapPending = true;

@@ -1407,6 +1407,14 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     @Override // android.app.Activity
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (this.overlay != null) {
+            this.overlay.relayoutForConfiguration();
+        }
+    }
+
+    @Override // android.app.Activity
     public void onPictureInPictureModeChanged(boolean inPip, Configuration config) {
         super.onPictureInPictureModeChanged(inPip, config);
         if (this.overlay != null) {
