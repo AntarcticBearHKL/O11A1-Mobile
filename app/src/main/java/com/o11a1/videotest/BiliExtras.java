@@ -9,6 +9,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
@@ -496,6 +497,26 @@ final class BiliExtras {
             row.put("user", member == null ? "用户" : member.optString("uname", "用户"));
             row.put("avatar", member == null ? "" : https(member.optString("avatar", "")));
             row.put("message", content == null ? "" : content.optString("message", ""));
+            JSONObject emotes = new JSONObject();
+            JSONObject emoteMap = content == null ? null : content.optJSONObject("emote");
+            if (emoteMap != null) {
+                Iterator<String> emoteKeys = emoteMap.keys();
+                while (emoteKeys.hasNext()) {
+                    String key = emoteKeys.next();
+                    JSONObject emote = emoteMap.optJSONObject(key);
+                    String url = emote == null ? "" : emote.optString("url", "");
+                    if (url.isEmpty() && emote != null) {
+                        url = emote.optString("gif_url", "");
+                    }
+                    if (url.isEmpty() && emote != null) {
+                        url = emote.optString("webp_url", "");
+                    }
+                    if (!key.isEmpty() && !url.isEmpty()) {
+                        emotes.put(key, https(url));
+                    }
+                }
+            }
+            row.put("emotes", emotes);
             row.put("like", reply.optInt("like", 0));
             row.put("time", reply.optLong("ctime", 0));
             row.put("location", location);

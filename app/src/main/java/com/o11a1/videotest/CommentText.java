@@ -1,7 +1,6 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -27,11 +26,11 @@ import java.util.Map;
 
 /* JADX INFO: loaded from: classes3.dex */
 final class CommentText {
-    private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(8388608) {
+    private static final LruCache<String, Drawable> CACHE = new LruCache<String, Drawable>(64) {
         /* JADX INFO: Access modifiers changed from: protected */
         @Override // android.util.LruCache
-        public int sizeOf(String key, Bitmap value) {
-            return value.getByteCount();
+        public int sizeOf(String key, Drawable value) {
+            return 1;
         }
     };
 
@@ -77,7 +76,7 @@ final class CommentText {
             } else {
                 String url = emotes.get(matched);
                 if (url != null && !url.isEmpty()) {
-                    EmoteDrawable drawable = new EmoteDrawable(context, size);
+                    EmoteDrawable drawable = new EmoteDrawable(context, host, size);
                     int start2 = out.length();
                     out.append((char) 65532);
                     out.setSpan(new ImageSpan(drawable, 1), start2, start2 + 1, 33);
@@ -101,14 +100,15 @@ final class CommentText {
     }
 
     private static void load(Context context, final String url, final EmoteDrawable drawable, int size) {
-        Bitmap cached = CACHE.get(url);
-        if (cached != null && !cached.isRecycled()) {
-            drawable.setBitmap(cached);
+        Drawable cached = CACHE.get(url);
+        if (cached != null) {
+            drawable.setImage(cached);
         } else {
-            Glide.with(context).asBitmap().load(url).override(size, size).into(new CustomTarget<Bitmap>(size, size) {
-                public void onResourceReady(Bitmap resource, Transition<? super Bitmap> transition) {
+            Glide.with(context).load(url).override(size, size).into(new CustomTarget<Drawable>(size, size) {
+                @Override // com.bumptech.glide.request.target.Target
+                public void onResourceReady(Drawable resource, Transition<? super Drawable> transition) {
                     CommentText.CACHE.put(url, resource);
-                    drawable.setBitmap(resource);
+                    drawable.setImage(resource);
                 }
 
                 @Override // com.bumptech.glide.request.target.Target
@@ -119,19 +119,30 @@ final class CommentText {
     }
 
     private static final class EmoteDrawable extends Drawable {
-        private Bitmap bitmap;
+        private Drawable image;
+        private final TextView host;
         private final int placeholderColor;
         private final int size;
         private final Paint paint = new Paint(3);
         private final RectF rect = new RectF();
 
-        EmoteDrawable(Context context, int size) {
+        EmoteDrawable(Context context, TextView host, int size) {
+            this.host = host;
             this.size = size;
             this.placeholderColor = NativeTheme.isDark(context) ? DefaultTimeBar.DEFAULT_UNPLAYED_COLOR : 436207616;
         }
 
-        void setBitmap(Bitmap value) {
-            this.bitmap = value;
+        void setImage(Drawable value) {
+            this.image = value;
+            if (this.image != null) {
+                this.image.setCallback(this.host);
+                if (this.image instanceof android.graphics.drawable.Animatable) {
+                    try {
+                        ((android.graphics.drawable.Animatable) this.image).start();
+                    } catch (Throwable th) {
+                    }
+                }
+            }
             invalidateSelf();
         }
 
@@ -142,11 +153,11 @@ final class CommentText {
             float r = this.size * 0.22f;
             this.rect.set(bounds);
             canvas.drawRoundRect(this.rect, r, r, this.paint);
-            if (this.bitmap == null || this.bitmap.isRecycled()) {
+            if (this.image == null) {
                 return;
             }
-            this.paint.setColor(-1);
-            canvas.drawBitmap(this.bitmap, new Rect(0, 0, this.bitmap.getWidth(), this.bitmap.getHeight()), bounds, this.paint);
+            this.image.setBounds(bounds);
+            this.image.draw(canvas);
         }
 
         @Override // android.graphics.drawable.Drawable

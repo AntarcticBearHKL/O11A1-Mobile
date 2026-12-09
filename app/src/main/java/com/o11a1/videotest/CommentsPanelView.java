@@ -1203,7 +1203,7 @@ final class CommentsPanelView extends FrameLayout {
 
     static final class ZoomImageView extends ImageView {
         private float baseScale;
-        private Bitmap bitmap;
+        private Drawable imageDrawable;
         private final Matrix matrix;
         private float scale;
         private final ScaleGestureDetector scaleDetector;
@@ -1264,14 +1264,36 @@ final class CommentsPanelView extends FrameLayout {
             });
         }
 
-        void setBitmap(Bitmap value) {
-            this.bitmap = value;
-            setImageBitmap(value);
+        void setDrawable(Drawable value) {
+            this.imageDrawable = value;
+            setImageDrawable(value);
+            if (value instanceof android.graphics.drawable.Animatable) {
+                try {
+                    ((android.graphics.drawable.Animatable) value).start();
+                } catch (Throwable th) {
+                }
+            }
             resetMatrix();
+            post(new Runnable() {
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ZoomImageView.this.resetMatrix();
+                }
+            });
+        }
+
+        void setBitmap(Bitmap value) {
+            setDrawable(new BitmapDrawable(getResources(), value));
         }
 
         void release() {
-            this.bitmap = null;
+            if (this.imageDrawable instanceof android.graphics.drawable.Animatable) {
+                try {
+                    ((android.graphics.drawable.Animatable) this.imageDrawable).stop();
+                } catch (Throwable th) {
+                }
+            }
+            this.imageDrawable = null;
             setImageDrawable(null);
         }
 
@@ -1281,17 +1303,23 @@ final class CommentsPanelView extends FrameLayout {
 
         /* JADX INFO: Access modifiers changed from: private */
         public void resetMatrix() {
-            if (this.bitmap == null || getWidth() <= 0 || getHeight() <= 0) {
+            Drawable drawable = this.imageDrawable;
+            if (drawable == null) {
+                drawable = getDrawable();
+            }
+            int bitmapWidth = drawable == null ? 0 : drawable.getIntrinsicWidth();
+            int bitmapHeight = drawable == null ? 0 : drawable.getIntrinsicHeight();
+            if (bitmapWidth <= 0 || bitmapHeight <= 0 || getWidth() <= 0 || getHeight() <= 0) {
                 return;
             }
             this.scale = 1.0f;
             this.tx = 0.0f;
             this.ty = 0.0f;
-            float sx = getWidth() / this.bitmap.getWidth();
-            float sy = getHeight() / this.bitmap.getHeight();
+            float sx = getWidth() / bitmapWidth;
+            float sy = getHeight() / bitmapHeight;
             this.baseScale = Math.min(sx, sy);
-            float dx = (getWidth() - (this.bitmap.getWidth() * this.baseScale)) / 2.0f;
-            float dy = (getHeight() - (this.bitmap.getHeight() * this.baseScale)) / 2.0f;
+            float dx = (getWidth() - (bitmapWidth * this.baseScale)) / 2.0f;
+            float dy = (getHeight() - (bitmapHeight * this.baseScale)) / 2.0f;
             this.matrix.reset();
             this.matrix.postScale(this.baseScale, this.baseScale);
             this.matrix.postTranslate(dx, dy);
@@ -1300,12 +1328,18 @@ final class CommentsPanelView extends FrameLayout {
 
         /* JADX INFO: Access modifiers changed from: private */
         public void clamp() {
-            if (this.bitmap == null) {
+            Drawable drawable = this.imageDrawable;
+            if (drawable == null) {
+                drawable = getDrawable();
+            }
+            int bitmapWidth = drawable == null ? 0 : drawable.getIntrinsicWidth();
+            int bitmapHeight = drawable == null ? 0 : drawable.getIntrinsicHeight();
+            if (bitmapWidth <= 0 || bitmapHeight <= 0) {
                 return;
             }
             float[] values = new float[9];
             this.matrix.getValues(values);
-            RectF rect = new RectF(0.0f, 0.0f, this.bitmap.getWidth(), this.bitmap.getHeight());
+            RectF rect = new RectF(0.0f, 0.0f, bitmapWidth, bitmapHeight);
             this.matrix.mapRect(rect);
             float dx = 0.0f;
             float dy = 0.0f;
@@ -1404,9 +1438,10 @@ final class CommentsPanelView extends FrameLayout {
                     @Override // androidx.recyclerview.widget.RecyclerView.Adapter
                     public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
                         final ZoomImageView image = (ZoomImageView) ((ViewGroup) holder.itemView).getChildAt(0);
-                        Glide.with(image).asBitmap().load((String) urls.get(position)).into(new CustomTarget<Bitmap>() {
-                            public void onResourceReady(Bitmap resource, Transition<? super Bitmap> transition) {
-                                image.setBitmap(resource);
+                        Glide.with(image).load((String) urls.get(position)).into(new CustomTarget<Drawable>() {
+                            @Override // com.bumptech.glide.request.target.Target
+                            public void onResourceReady(Drawable resource, Transition<? super Drawable> transition) {
+                                image.setDrawable(resource);
                             }
 
                             @Override // com.bumptech.glide.request.target.Target
