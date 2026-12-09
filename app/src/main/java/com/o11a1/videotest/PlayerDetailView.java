@@ -9,7 +9,6 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -94,6 +93,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     private final Set<Long> requestedPopular;
     private ContentScrollListener scrollListener;
     private final TextView shareLabel;
+    private ImageView shareIcon;
     private final LinearLayout stack;
     private float swipeDownX;
     private float swipeDownY;
@@ -340,7 +340,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.shareLabel = new TextView(context);
         TextView[] values = {this.likeValue, this.coinValue, this.favValue, this.shareLabel};
         int[] icons = {R.drawable.ic_thumb_up, R.drawable.ic_coin, R.drawable.ic_star, R.drawable.ic_share};
-        int[] tints = {-417865, -340622, -348800, -7614996};
+        int neutral = NativeTheme.secondary(context);
+        int[] tints = {neutral, neutral, neutral, neutral};
         String[] strArr = {"点赞", "投币", "收藏", "分享"};
         ImageView[] iconViews = {this.likeIcon, null, this.favIcon, null};
         View.OnClickListener[] clicks2 = {new View.OnClickListener() {
@@ -393,10 +394,10 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
                     iconViews[i].setColorFilter(tints[i]);
                     group.addView(iconViews[i], new LinearLayout.LayoutParams(NativeTheme.dp(context, 24.0f), NativeTheme.dp(context, 24.0f)));
                 } else {
-                    ImageView shareIcon = new ImageView(context);
-                    shareIcon.setImageResource(icons[i]);
-                    shareIcon.setColorFilter(tints[i]);
-                    group.addView(shareIcon, new LinearLayout.LayoutParams(NativeTheme.dp(context, 24.0f), NativeTheme.dp(context, 24.0f)));
+                    this.shareIcon = new ImageView(context);
+                    this.shareIcon.setImageResource(icons[i]);
+                    this.shareIcon.setColorFilter(tints[i]);
+                    group.addView(this.shareIcon, new LinearLayout.LayoutParams(NativeTheme.dp(context, 24.0f), NativeTheme.dp(context, 24.0f)));
                 }
             }
             values[i].setTextColor(NativeTheme.secondary(context));
@@ -1416,9 +1417,12 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.coinValue.setText(NativeTheme.count(this.coinCount));
         this.favValue.setText(NativeTheme.count(this.favCount));
         this.likeIcon.setImageResource(this.likeOn ? R.drawable.ic_thumb_up_filled : R.drawable.ic_thumb_up);
-        this.likeIcon.setColorFilter(this.likeOn ? -1219699 : -417865);
+        this.likeIcon.setColorFilter(this.likeOn ? ActionMotion.LIKE_BLUE : NativeTheme.secondary(this.context));
         this.favIcon.setImageResource(this.favOn ? R.drawable.ic_star_filled : R.drawable.ic_star);
-        this.favIcon.setColorFilter(this.favOn ? -1540273 : -348800);
+        this.favIcon.setColorFilter(this.favOn ? ActionMotion.ACTIVE_GOLD : NativeTheme.secondary(this.context));
+        if (this.shareIcon != null) {
+            this.shareIcon.setColorFilter(NativeTheme.secondary(this.context));
+        }
         this.coinIcon.setCoins(this.userCoins, animateCoin);
     }
 
@@ -1573,17 +1577,15 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     }
 
     private void animateLike(boolean on) {
-        this.likeIcon.animate().cancel();
-        this.likeIcon.setScaleX(on ? 0.7f : 1.18f);
-        this.likeIcon.setScaleY(on ? 0.7f : 1.18f);
-        this.likeIcon.animate().scaleX(1.0f).scaleY(1.0f).setDuration(on ? 280L : 180L).setInterpolator(new OvershootInterpolator(3.0f)).start();
+        ActionMotion.like(this.likeIcon, this.likeValue);
+    }
+
+    private void animateFavorite() {
+        ActionMotion.favorite(this.favIcon, this.favValue, this.favOn);
     }
 
     private void playCoinAnimation() {
-        this.coinValue.animate().cancel();
-        this.coinValue.setScaleX(0.72f);
-        this.coinValue.setScaleY(0.72f);
-        this.coinValue.animate().scaleX(1.0f).scaleY(1.0f).setDuration(300L).setInterpolator(new OvershootInterpolator(2.6f)).start();
+        ActionMotion.coin(this.coinValue);
     }
 
     @Override // com.o11a1.videotest.FavoriteFolderDrawer.Host
@@ -1629,6 +1631,9 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
             this.favCount = Math.max(0L, this.favCount + ((long) (this.favOn ? 1 : -1)));
         }
         updateActions();
+        if (this.favOn != wasFaved) {
+            animateFavorite();
+        }
         done.done(list, null);
     }
 
@@ -1678,6 +1683,9 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
             this.favCount = Math.max(0L, this.favCount + ((long) (this.favOn ? 1 : -1)));
         }
         updateActions();
+        if (this.favOn != wasFaved) {
+            animateFavorite();
+        }
         done.done(true);
     }
 
@@ -1765,6 +1773,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         if (this.destroyed) {
             return;
         }
+        ActionMotion.share(this.shareIcon);
         String bvid = this.detailBvid.isEmpty() ? this.item.bvid : this.detailBvid;
         long aid = this.detailAid > 0 ? this.detailAid : this.item.aid;
         if (bvid.isEmpty() && aid <= 0) {

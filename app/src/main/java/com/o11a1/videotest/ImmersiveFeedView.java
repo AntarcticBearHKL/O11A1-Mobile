@@ -16,7 +16,6 @@ import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -1320,6 +1319,7 @@ final class ImmersiveFeedView extends FrameLayout {
         private Runnable onSpeedEnd;
         private Runnable onSpeedStart;
         private LinearLayout shareGroup;
+        private ImageView shareIcon;
         private final TextView speedHint;
         private boolean longPressConsumed;
         private final TextView owner;
@@ -1465,6 +1465,7 @@ final class ImmersiveFeedView extends FrameLayout {
             railParams.gravity = 8388661;
             railParams.rightMargin = NativeTheme.dp(context, 2.0f);
             addView(this.rail, railParams);
+            NativeTheme.blockSystemBackGesture(this.rail);
             this.avatarBox = new FrameLayout(context);
             this.rail.addView(this.avatarBox, new LinearLayout.LayoutParams(NativeTheme.dp(context, 50.0f), NativeTheme.dp(context, 50.0f)));
             this.avatar = new ImageView(context);
@@ -1516,10 +1517,10 @@ final class ImmersiveFeedView extends FrameLayout {
             this.rail.addView(likeGroup, statParams());
             this.rail.addView(coinGroup, statParams());
             this.rail.addView(favGroup, statParams());
-            ImageView shareIcon = actionIcon(R.drawable.ic_share, -1);
+            this.shareIcon = actionIcon(R.drawable.ic_share, -1);
             TextView shareText = actionValue();
             shareText.setText("分享");
-            this.shareGroup = actionGroup(shareIcon, shareText, 26);
+            this.shareGroup = actionGroup(this.shareIcon, shareText, 26);
             this.shareGroup.setOnClickListener(new View.OnClickListener() {
                 @Override // android.view.View.OnClickListener
                 public final void onClick(View view) {
@@ -1709,6 +1710,7 @@ final class ImmersiveFeedView extends FrameLayout {
             if (item == null) {
                 return;
             }
+            ActionMotion.share(this.shareIcon);
             String bvid = item.bvid == null ? "" : item.bvid;
             long aid = item.aid;
             String title = item.title == null ? "" : item.title;
@@ -1900,10 +1902,13 @@ final class ImmersiveFeedView extends FrameLayout {
 
         private void updateActionUI(boolean animatedCoin) {
             this.likeIcon.setImageResource(this.liked ? R.drawable.ic_thumb_up_filled : R.drawable.ic_thumb_up);
-            this.likeIcon.setColorFilter(this.liked ? -1219699 : -417865);
+            this.likeIcon.setColorFilter(this.liked ? ActionMotion.LIKE_BLUE : -1);
             this.coinIcon.setCoins(this.userCoins, animatedCoin);
             this.favoriteIcon.setImageResource(this.faved ? R.drawable.ic_star_filled : R.drawable.ic_star);
-            this.favoriteIcon.setColorFilter(this.faved ? -1540273 : -348800);
+            this.favoriteIcon.setColorFilter(this.faved ? ActionMotion.ACTIVE_GOLD : -1);
+            if (this.shareIcon != null) {
+                this.shareIcon.setColorFilter(-1);
+            }
             this.likeValue.setText(NativeTheme.count(this.likeCount));
             this.coinValue.setText(NativeTheme.count(this.coinCount));
             this.favoriteValue.setText(NativeTheme.count(this.favoriteCount));
@@ -2015,17 +2020,11 @@ final class ImmersiveFeedView extends FrameLayout {
         }
 
         private void animateLike(boolean on) {
-            this.likeIcon.animate().cancel();
-            this.likeIcon.setScaleX(on ? 0.7f : 1.18f);
-            this.likeIcon.setScaleY(on ? 0.7f : 1.18f);
-            this.likeIcon.animate().scaleX(1.0f).scaleY(1.0f).setDuration(on ? 280L : 180L).setInterpolator(new OvershootInterpolator(3.0f)).start();
+            ActionMotion.like(this.likeIcon, this.likeValue);
         }
 
         private void playCoinAnimation() {
-            this.coinValue.animate().cancel();
-            this.coinValue.setScaleX(0.72f);
-            this.coinValue.setScaleY(0.72f);
-            this.coinValue.animate().scaleX(1.0f).scaleY(1.0f).setDuration(300L).setInterpolator(new OvershootInterpolator(2.6f)).start();
+            ActionMotion.coin(this.coinValue);
         }
 
         private void shake(View view) {
@@ -2210,10 +2209,7 @@ final class ImmersiveFeedView extends FrameLayout {
         }
 
         private void animateFavorite() {
-            this.favoriteIcon.animate().cancel();
-            this.favoriteIcon.setScaleX(0.72f);
-            this.favoriteIcon.setScaleY(0.72f);
-            this.favoriteIcon.animate().scaleX(1.0f).scaleY(1.0f).setDuration(280L).setInterpolator(new OvershootInterpolator(3.0f)).start();
+            ActionMotion.favorite(this.favoriteIcon, this.favoriteValue, this.faved);
         }
 
         private LinearLayout.LayoutParams statParams() {
