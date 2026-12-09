@@ -371,9 +371,9 @@ final class NativeTheme {
             return;
         }
         try {
-            roundRegular = appContext.getResources().getFont(R.font.alibaba_health_2_regular);
-            roundMedium = appContext.getResources().getFont(R.font.alibaba_health_2_bold);
-            roundBold = appContext.getResources().getFont(R.font.alibaba_health_2_bold);
+            roundRegular = appContext.getResources().getFont(R.font.alibaba_puhuiti_regular);
+            roundMedium = appContext.getResources().getFont(R.font.alibaba_puhuiti_medium);
+            roundBold = appContext.getResources().getFont(R.font.alibaba_puhuiti_bold);
         } catch (Throwable th) {
             roundRegular = null;
             roundMedium = null;

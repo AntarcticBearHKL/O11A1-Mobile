@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.O11A1" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:fontFamily">@font/alibaba_health_2</item>
+        <item name="android:fontFamily">@font/alibaba_puhuiti</item>
         <item name="android:textViewStyle">@style/Widget.O11A1.TextView</item>
         <item name="android:buttonStyle">@style/Widget.O11A1.Button</item>
         <item name="android:editTextStyle">@style/Widget.O11A1.EditText</item>
     </style>
 
     <style name="Widget.O11A1.TextView" parent="@android:style/Widget.Material.TextView">
-        <item name="android:fontFamily">@font/alibaba_health_2</item>
+        <item name="android:fontFamily">@font/alibaba_puhuiti</item>
     </style>
 
     <style name="Widget.O11A1.Button" parent="@android:style/Widget.Material.Button">
-        <item name="android:fontFamily">@font/alibaba_health_2</item>
+        <item name="android:fontFamily">@font/alibaba_puhuiti</item>
     </style>
 
     <style name="Widget.O11A1.EditText" parent="@android:style/Widget.Material.EditText">
-        <item name="android:fontFamily">@font/alibaba_health_2</item>
+        <item name="android:fontFamily">@font/alibaba_puhuiti</item>
     </style>
 </resources>

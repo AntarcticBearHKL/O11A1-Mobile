@@ -19,7 +19,7 @@
   <key>CFBundleShortVersionString</key>
   <string>0.5.0</string>
   <key>CFBundleVersion</key>
-  <string>406</string>
+  <string>407</string>
   <key>LSRequiresIPhoneOS</key>
   <true/>
   <key>UIBackgroundModes</key>
@@ -50,8 +50,9 @@
   <true/>
   <key>UIAppFonts</key>
   <array>
-    <string>AlibabaHealthFont20CN-45R.ttf</string>
-    <string>AlibabaHealthFont20CN-85B.ttf</string>
+    <string>AlibabaPuHuiTi-3-55-Regular.ttf</string>
+    <string>AlibabaPuHuiTi-3-65-Medium.ttf</string>
+    <string>AlibabaPuHuiTi-3-85-Bold.ttf</string>
   </array>
   <key>NSAppTransportSecurity</key>
   <dict>

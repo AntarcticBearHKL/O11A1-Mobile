@@ -318,14 +318,21 @@ enum NativeTheme {
     return UIColor(red: 0.54, green: 0.56, blue: 0.61, alpha: 1)
   }
 
-  private static let alibabaHealthRegular = "AlibabaHealthFont20CN-45R"
-  private static let alibabaHealthBold = "AlibabaHealthFont20CN-85B"
+  private static let alibabaPuHuiTiRegular = "AlibabaPuHuiTi_3_55_Regular"
+  private static let alibabaPuHuiTiMedium = "AlibabaPuHuiTi_3_65_Medium"
+  private static let alibabaPuHuiTiBold = "AlibabaPuHuiTi_3_85_Bold"
 
-  /// The app uses Alibaba Health Font 2.0 everywhere. It ships with a regular
-  /// (45R) and a bold (85B) cut, so heavier interface weights resolve to 85B.
+  /// The app uses Alibaba PuHuiTi 3.0 everywhere. Weighted interface text
+  /// resolves to 55 Regular, 65 Medium, or 85 Bold.
   static func font(_ size: CGFloat, weight: UIFont.Weight = .regular) -> UIFont {
-    let name = weight.rawValue >= UIFont.Weight.semibold.rawValue
-      ? alibabaHealthBold : alibabaHealthRegular
+    let name: String
+    if weight.rawValue >= UIFont.Weight.semibold.rawValue {
+      name = alibabaPuHuiTiBold
+    } else if weight.rawValue >= UIFont.Weight.medium.rawValue {
+      name = alibabaPuHuiTiMedium
+    } else {
+      name = alibabaPuHuiTiRegular
+    }
     return UIFont(name: name, size: size)
       ?? UIFont.systemFont(ofSize: size, weight: weight)
   }
