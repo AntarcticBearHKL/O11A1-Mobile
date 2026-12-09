@@ -1,52 +1,55 @@
 package com.o11a1.videotest;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
+import android.widget.TextView;
+import androidx.core.view.ViewCompat;
+import androidx.media3.exoplayer.Renderer;
+import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor;
+import androidx.media3.exoplayer.dash.DashMediaSource;
+import androidx.media3.exoplayer.upstream.CmcdData;
+import androidx.media3.extractor.metadata.dvbsi.AppInfoTableDecoder;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.WeakHashMap;
 
+/* JADX INFO: loaded from: classes3.dex */
 final class NativeTheme {
-    static final int ACCENT = 0xFFFF5C75;
-    static final int ROSE = 0xFFFFD9DE;
-    static final int BLUE = 0xFF4C9AFF;
-    static final int ORANGE = 0xFFFF9F43;
-    static final int PINK = 0xFFFF5C8A;
-
+    static final int ACCENT = -41867;
+    static final int BLUE = -11756801;
+    static final int DEFAULT_QUALITY = 116;
+    static final int MAX_QUALITY = 116;
+    static final int ORANGE = -24765;
+    static final int PINK = -41846;
+    static final int ROSE = -9762;
     private static Context appContext;
-    private static Typeface alibabaRegular;
-    private static Typeface alibabaBold;
+    private static Typeface roundBold;
+    private static Typeface roundMedium;
+    private static Typeface roundRegular;
+    private static final long[] OWNER_TIER_MIN = {0, 1000, Renderer.DEFAULT_DURATION_TO_PROGRESS_US, SilenceSkippingAudioProcessor.DEFAULT_MINIMUM_SILENCE_DURATION_US, 1000000, DashMediaSource.MIN_LIVE_DEFAULT_START_POSITION_US, 10000000, 30000000};
+    private static final int[][] OWNER_TIERS = {new int[]{-591879, -1446414, -6049601}, new int[]{-1182225, -2560801, -7949414}, new int[]{-1445125, -2759436, -8413242}, new int[]{-397840, -927521, -3897705}, new int[]{-267821, -668254, -2516398}, new int[]{-270124, -804957, -2984356}, new int[]{-468772, -1199424, -4102272}, new int[]{-732981, -1860708, -5485477}};
+    private static final WeakHashMap<View, Boolean> edgeExclusionEnabled = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> edgeExclusionInstalled = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> edgeExclusionFull = new WeakHashMap<>();
 
-    private NativeTheme() {}
-
-    static void init(Context context) {
-        if (context != null) {
-            appContext = context.getApplicationContext();
-        }
-        loadFonts();
-    }
-
-    private static void loadFonts() {
-        if (alibabaRegular != null || appContext == null) {
-            return;
-        }
-        try {
-            alibabaRegular = appContext.getResources().getFont(R.font.alibaba_health_2_regular);
-            alibabaBold = appContext.getResources().getFont(R.font.alibaba_health_2_bold);
-        } catch (Throwable ignored) {
-            alibabaRegular = null;
-            alibabaBold = null;
-        }
+    private NativeTheme() {
     }
 
     static SharedPreferences prefs(Context context) {
-        return context.getSharedPreferences("o11a1_native_ui", Context.MODE_PRIVATE);
+        return context.getSharedPreferences("o11a1_native_ui", 0);
     }
 
     static String themeMode(Context context) {
@@ -57,160 +60,222 @@ final class NativeTheme {
         prefs(context).edit().putString("theme", mode).apply();
     }
 
+    static int clampQuality(int qn) {
+        return Math.max(16, Math.min(AppInfoTableDecoder.APPLICATION_INFORMATION_TABLE_ID, qn <= 0 ? 116 : qn));
+    }
+
     static int quality(Context context) {
-        return prefs(context).getInt("quality", 80);
+        return clampQuality(prefs(context).getInt("quality", AppInfoTableDecoder.APPLICATION_INFORMATION_TABLE_ID));
     }
 
     static void setQuality(Context context, int qn) {
-        prefs(context).edit().putInt("quality", qn).apply();
-    }
-
-    private static int effectiveQuality = 0;
-
-    /** The quality the last real playback actually used. */
-    static void setEffectiveQuality(int qn) {
-        if (qn > 0) effectiveQuality = qn;
+        prefs(context).edit().putInt("quality", clampQuality(qn)).apply();
     }
 
     static int previewQuality(Context context) {
-        return effectiveQuality > 0 ? effectiveQuality : quality(context);
+        return quality(context);
     }
 
     static boolean isDark(Context context) {
         String mode = themeMode(context);
-        if ("dark".equals(mode)) return true;
-        if ("light".equals(mode)) return false;
-        int flags = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        return flags == Configuration.UI_MODE_NIGHT_YES;
+        if ("dark".equals(mode)) {
+            return true;
+        }
+        if ("light".equals(mode)) {
+            return false;
+        }
+        int flags = context.getResources().getConfiguration().uiMode & 48;
+        return flags == 32;
     }
 
     static int background(Context context) {
-        return isDark(context) ? Color.BLACK : Color.WHITE;
+        if (isDark(context)) {
+            return ViewCompat.MEASURED_STATE_MASK;
+        }
+        return -1;
     }
 
     static int foreground(Context context) {
-        return isDark(context) ? Color.WHITE : Color.BLACK;
+        if (isDark(context)) {
+            return -1;
+        }
+        return ViewCompat.MEASURED_STATE_MASK;
     }
 
     static int secondary(Context context) {
-        return isDark(context) ? 0xFF9E9E9E : 0xFF616161;
+        return isDark(context) ? -5855573 : -9539981;
     }
 
     static int tertiary(Context context) {
-        return isDark(context) ? 0xFF707070 : 0xFF9E9E9E;
+        return isDark(context) ? -9671566 : -6184538;
     }
 
     static int hairline(Context context) {
-        return isDark(context) ? 0x1AFFFFFF : 0x14000000;
+        return isDark(context) ? 536870911 : 335544320;
     }
 
-    /** Slightly stronger divider for adjacent comment rows. */
     static int commentSeparator(Context context) {
-        return isDark(context) ? 0x3DFFFFFF : 0x2B000000;
+        return isDark(context) ? 1040187391 : 721420288;
     }
 
     static int glass(Context context) {
-        return isDark(context) ? 0xD9141414 : 0xD9FFFFFF;
+        return isDark(context) ? -1206643692 : -1191182337;
+    }
+
+    static int inputGlass(Context context) {
+        return isDark(context) ? 352321535 : 234881024;
     }
 
     static int navBlue(Context context) {
-        return isDark(context) ? 0xFF54A7FF : 0xFF005FB8;
+        return isDark(context) ? -11229185 : -16752712;
     }
 
     static int tabActive(Context context) {
-        return isDark(context) ? 0xFF70C1FF : 0xFF0052A8;
+        return isDark(context) ? -9387521 : -16756056;
     }
 
     static int tabInactive(Context context) {
-        return isDark(context) ? 0xFFDBDBDB : 0xFF3D3D3D;
+        return isDark(context) ? -2368549 : -12763843;
     }
 
     static int navSoft(Context context) {
-        return isDark(context) ? 0xFF12253F : 0xFFDCEEFF;
+        return isDark(context) ? -15588033 : -2298113;
     }
 
     static int navPill() {
-        return 0x1A2F7CF6;
+        return 439319798;
     }
 
     static int videoCornerRadius(Context context) {
-        return dp(context, 6);
+        return dp(context, 6.0f);
     }
 
-    static int playColor(long count) {
-        if (count >= 10_000_000L) return 0xFFD3453D;
-        if (count >= 1_000_000L) return 0xFFC77700;
-        if (count >= 100_000L) return 0xFF2F7CF6;
-        if (count >= 10_000L) return 0xFF2F8A5A;
-        return 0xFF8A909B;
+    static int playColor(Context context, long count) {
+        boolean dark = isDark(context);
+        if (count >= 10000000) {
+            return dark ? -31368 : -2931395;
+        }
+        if (count >= 1000000) {
+            return dark ? -19620 : -3705088;
+        }
+        if (count >= SilenceSkippingAudioProcessor.DEFAULT_MINIMUM_SILENCE_DURATION_US) {
+            return dark ? -8407297 : -13665034;
+        }
+        if (count >= Renderer.DEFAULT_DURATION_TO_PROGRESS_US) {
+            return dark ? -9776222 : -13661606;
+        }
+        return secondary(context);
     }
 
-    /** Compact comment timestamp: 5m / 3h / 2d / 4m, no Chinese unit words. */
     static String commentTime(long pubdate) {
-        if (pubdate <= 0) return "";
-        long seconds = pubdate > 100_000_000_000L ? pubdate / 1000 : pubdate;
-        long age = Math.max(0, System.currentTimeMillis() / 1000 - seconds);
-        if (age < 3600) return Math.max(1, age / 60) + "m";
-        if (age < 86400) return (age / 3600) + "h";
-        if (age < 86400L * 30) return (age / 86400) + "d";
-        return Math.max(1, age / (86400L * 30)) + "m";
+        if (pubdate <= 0) {
+            return "";
+        }
+        long seconds = pubdate > 100000000000L ? pubdate / 1000 : pubdate;
+        long age = Math.max(0L, (System.currentTimeMillis() / 1000) - seconds);
+        if (age < 3600) {
+            return Math.max(1L, age / 60) + "m";
+        }
+        if (age < 86400) {
+            return (age / 3600) + CmcdData.Factory.STREAMING_FORMAT_HLS;
+        }
+        if (age < 2592000) {
+            return (age / 86400) + "d";
+        }
+        return Math.max(1L, age / 2592000) + "m";
     }
 
     static String freshness(long pubdate) {
-        if (pubdate <= 0) return "";
-        long seconds = pubdate > 100_000_000_000L ? pubdate / 1000 : pubdate;
-        long age = Math.max(0, System.currentTimeMillis() / 1000 - seconds);
-        if (age < 3600) return "刚刚";
-        if (age < 86400) return (age / 3600) + "小时前";
-        if (age < 86400L * 7) return (age / 86400) + "天前";
-        if (age < 86400L * 30) return (age / (7 * 86400)) + "周前";
-        if (age < 86400L * 90) return (age / (30 * 86400)) + "个月前";
-        if (age < 86400L * 365) return (age / (90 * 86400)) + "季度前";
-        return (age / (365 * 86400)) + "年前";
+        if (pubdate <= 0) {
+            return "";
+        }
+        long seconds = pubdate > 100000000000L ? pubdate / 1000 : pubdate;
+        long age = Math.max(0L, (System.currentTimeMillis() / 1000) - seconds);
+        if (age < 3600) {
+            return "刚刚";
+        }
+        if (age < 86400) {
+            return (age / 3600) + "小时前";
+        }
+        if (age < 604800) {
+            return (age / 86400) + "天前";
+        }
+        if (age < 2592000) {
+            return (age / 604800) + "周前";
+        }
+        if (age < 7776000) {
+            return (age / 2592000) + "个月前";
+        }
+        if (age < 31536000) {
+            return (age / 7776000) + "季度前";
+        }
+        return (age / 31536000) + "年前";
     }
 
     static String count(long value) {
-        if (value >= 100_000_000L) {
-            double n = value / 100_000_000.0;
+        if (value >= 100000000) {
+            double n = value / 1.0E8d;
             return trim(n) + "亿";
         }
-        if (value >= 10_000L) {
-            double n = value / 10_000.0;
-            return trim(n) + "万";
+        if (value >= Renderer.DEFAULT_DURATION_TO_PROGRESS_US) {
+            double n2 = value / 10000.0d;
+            return trim(n2) + "万";
         }
         return String.valueOf(value);
     }
 
     private static String trim(double value) {
-        if (value >= 100) return String.valueOf(Math.round(value));
-        if (value >= 10) return String.format(java.util.Locale.CHINA, "%.1f", value)
-            .replace(".0", "");
-        return String.format(java.util.Locale.CHINA, "%.1f", value)
-            .replace(".0", "");
+        if (value >= 100.0d) {
+            return String.valueOf(Math.round(value));
+        }
+        if (value >= 10.0d) {
+            return String.format(Locale.CHINA, "%.1f", Double.valueOf(value)).replace(".0", "");
+        }
+        return String.format(Locale.CHINA, "%.1f", Double.valueOf(value)).replace(".0", "");
     }
 
     static int surface(Context context) {
-        return isDark(context) ? 0xFF121216 : 0xFFF2F2F7;
+        return isDark(context) ? -15592942 : -855310;
     }
 
     static int card(Context context) {
-        return isDark(context) ? 0xFF1A1A1E : 0xFFFFFFFF;
+        return isDark(context) ? -14935010 : -1;
+    }
+
+    static int feedBackground(Context context) {
+        if (isDark(context)) {
+            return ViewCompat.MEASURED_STATE_MASK;
+        }
+        return -1250068;
+    }
+
+    static int mediaPlaceholder(Context context) {
+        return isDark(context) ? -15065046 : -1775636;
     }
 
     static int freshnessColor(long pubdate) {
-        if (pubdate <= 0) return 0xFF8A909B;
-        long seconds = pubdate > 100_000_000_000L ? pubdate / 1000 : pubdate;
-        long age = Math.max(0, System.currentTimeMillis() / 1000 - seconds);
-        if (age < 86400) return 0xFFD97862;
-        if (age < 86400L * 7) return 0xFFC9984F;
-        if (age < 86400L * 30) return 0xFF4F9A83;
-        if (age < 86400L * 90) return 0xFF5C84C6;
-        if (age < 86400L * 365) return 0xFF8A78B8;
-        return 0xFF8A909B;
+        if (pubdate <= 0) {
+            return -7696484;
+        }
+        long seconds = pubdate > 100000000000L ? pubdate / 1000 : pubdate;
+        long age = Math.max(0L, (System.currentTimeMillis() / 1000) - seconds);
+        if (age < 86400) {
+            return -2525087;
+        }
+        if (age < 604800) {
+            return -3565233;
+        }
+        if (age < 2592000) {
+            return -11560574;
+        }
+        if (age < 7776000) {
+            return -10713657;
+        }
+        return age < 31536000 ? -7702344 : -7696484;
     }
 
     static int dp(Context context, float value) {
-        return Math.round(value * context.getResources().getDisplayMetrics().density);
+        return Math.round(context.getResources().getDisplayMetrics().density * value);
     }
 
     static GradientDrawable rounded(int color, float radiusPx) {
@@ -220,42 +285,50 @@ final class NativeTheme {
         return drawable;
     }
 
-    private static final long[] OWNER_TIER_MIN = {
-        0L, 1_000L, 10_000L, 100_000L, 1_000_000L, 5_000_000L,
-        10_000_000L, 30_000_000L
-    };
+    static GradientDrawable circle(int color) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setShape(1);
+        drawable.setColor(color);
+        return drawable;
+    }
 
-    private static final int[][] OWNER_TIERS = {
-        {0xFFF6F7F9, 0xFFE9EDF2, 0xFFA3B0BF},
-        {0xFFEDF5EF, 0xFFD8ECDF, 0xFF86B39A},
-        {0xFFE9F2FB, 0xFFD5E4F4, 0xFF7F9FC6},
-        {0xFFF9EDF0, 0xFFF1D8DF, 0xFFC48697},
-        {0xFFFBE9D3, 0xFFF5CDA2, 0xFFD99A52},
-        {0xFFFBE0D4, 0xFFF3B7A3, 0xFFD2765C},
-        {0xFFF8D8DC, 0xFFEDB2C0, 0xFFC16780},
-        {0xFFF4D0CB, 0xFFE39B9C, 0xFFAC4C5B}
-    };
+    static int glassBarColor(Context context) {
+        return isDark(context) ? -536870912 : -1191182337;
+    }
+
+    static int solidGlassColor(Context context) {
+        return surface(context);
+    }
+
+    static int glassChromeColor(Context context) {
+        return isDark(context) ? -536870912 : -1191182337;
+    }
+
+    static GradientDrawable glassHeader(Context context) {
+        return rounded(glassChromeColor(context), 0.0f);
+    }
 
     private static int[] ownerTier(long followers) {
         int index = 0;
         for (int i = 0; i < OWNER_TIER_MIN.length; i++) {
-            if (followers >= OWNER_TIER_MIN[i]) index = i;
+            if (followers >= OWNER_TIER_MIN[i]) {
+                index = i;
+            }
         }
         return OWNER_TIERS[index];
     }
 
     static int[] ownerGradientColors(Context context, long followers) {
-        int[] tier = ownerTier(Math.max(0, followers));
+        int[] tier = ownerTier(Math.max(0L, followers));
         if (isDark(context)) {
-            return new int[]{blend(tier[0], Color.BLACK, 0.80f),
-                blend(tier[1], Color.BLACK, 0.86f)};
+            return new int[]{blend(tier[0], ViewCompat.MEASURED_STATE_MASK, 0.8f), blend(tier[1], ViewCompat.MEASURED_STATE_MASK, 0.86f)};
         }
         return new int[]{tier[0], tier[1]};
     }
 
     static int ownerAccent(Context context, long followers) {
-        int[] tier = ownerTier(Math.max(0, followers));
-        return isDark(context) ? blend(tier[2], Color.BLACK, 0.30f) : tier[2];
+        int[] tier = ownerTier(Math.max(0L, followers));
+        return isDark(context) ? blend(tier[2], ViewCompat.MEASURED_STATE_MASK, 0.3f) : tier[2];
     }
 
     static int[] ownerRingColors(Context context, long followers) {
@@ -265,20 +338,18 @@ final class NativeTheme {
     }
 
     static GradientDrawable ownerGradient(Context context, long followers, float radiusPx) {
-        GradientDrawable drawable = new GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            ownerGradientColors(context, followers));
+        GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TL_BR, ownerGradientColors(context, followers));
         drawable.setCornerRadius(radiusPx);
         drawable.setStroke(Math.max(1, dp(context, 0.5f)), hairline(context));
         return drawable;
     }
 
     static int blend(int from, int to, float amount) {
-        float t = Math.max(0f, Math.min(1f, amount));
-        int a = Math.round(Color.alpha(from) + (Color.alpha(to) - Color.alpha(from)) * t);
-        int r = Math.round(Color.red(from) + (Color.red(to) - Color.red(from)) * t);
-        int g = Math.round(Color.green(from) + (Color.green(to) - Color.green(from)) * t);
-        int b = Math.round(Color.blue(from) + (Color.blue(to) - Color.blue(from)) * t);
+        float t = Math.max(0.0f, Math.min(1.0f, amount));
+        int a = Math.round(Color.alpha(from) + ((Color.alpha(to) - Color.alpha(from)) * t));
+        int r = Math.round(Color.red(from) + ((Color.red(to) - Color.red(from)) * t));
+        int g = Math.round(Color.green(from) + ((Color.green(to) - Color.green(from)) * t));
+        int b = Math.round(Color.blue(from) + ((Color.blue(to) - Color.blue(from)) * t));
         return Color.argb(a, r, g, b);
     }
 
@@ -288,38 +359,179 @@ final class NativeTheme {
         return drawable;
     }
 
+    static void init(Context context) {
+        if (context != null) {
+            appContext = context.getApplicationContext();
+        }
+        loadRoundFonts();
+    }
+
+    private static void loadRoundFonts() {
+        if (roundRegular != null || appContext == null) {
+            return;
+        }
+        try {
+            roundRegular = appContext.getResources().getFont(R.font.alibaba_health_2_regular);
+            roundMedium = appContext.getResources().getFont(R.font.alibaba_health_2_bold);
+            roundBold = appContext.getResources().getFont(R.font.alibaba_health_2_bold);
+        } catch (Throwable th) {
+            roundRegular = null;
+            roundMedium = null;
+            roundBold = null;
+        }
+    }
+
+    static Typeface bodyTypeface() {
+        loadRoundFonts();
+        return roundRegular != null ? roundRegular : Typeface.create(Typeface.SANS_SERIF, 0);
+    }
+
     static Typeface titleTypeface() {
-        loadFonts();
-        return alibabaBold != null ? alibabaBold : Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
+        loadRoundFonts();
+        return roundMedium != null ? roundMedium : Typeface.create(Typeface.SANS_SERIF, 0);
+    }
+
+    static Typeface lightTypeface() {
+        loadRoundFonts();
+        if (roundRegular != null && Build.VERSION.SDK_INT >= 28) {
+            try {
+                return Typeface.create(roundRegular, 300, false);
+            } catch (Throwable th) {
+            }
+        }
+        return bodyTypeface();
+    }
+
+    static Typeface boldTypeface() {
+        return titleTypeface();
     }
 
     static Typeface numberTypeface() {
-        loadFonts();
-        return alibabaRegular != null ? alibabaRegular : Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL);
+        return bodyTypeface();
+    }
+
+    static int cardTitleColor(Context context) {
+        return (foreground(context) & ViewCompat.MEASURED_SIZE_MASK) | (-1207959552);
+    }
+
+    static void applyIosLineHeight(TextView view, float lineHeightSp) {
+        if (view == null) {
+            return;
+        }
+        float scaledDensity = view.getResources().getDisplayMetrics().scaledDensity;
+        Paint.FontMetrics metrics = view.getPaint().getFontMetrics();
+        float fontLineHeight = metrics.descent - metrics.ascent;
+        float target = lineHeightSp * scaledDensity;
+        view.setLineSpacing(target - fontLineHeight, 1.0f);
+    }
+
+    static void excludeSystemEdgeGestures(View view) {
+        requestSystemEdgeExclusion(view, false);
+    }
+
+    static void blockSystemBackGesture(View view) {
+        requestSystemEdgeExclusion(view, true);
+    }
+
+    private static void requestSystemEdgeExclusion(final View view, boolean fullHeight) {
+        if (view == null || Build.VERSION.SDK_INT < 29) {
+            return;
+        }
+        edgeExclusionEnabled.put(view, Boolean.TRUE);
+        edgeExclusionFull.put(view, Boolean.valueOf(fullHeight));
+        if (!Boolean.TRUE.equals(edgeExclusionInstalled.get(view))) {
+            edgeExclusionInstalled.put(view, Boolean.TRUE);
+            view.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override // android.view.View.OnLayoutChangeListener
+                public final void onLayoutChange(View view2, int i, int i2, int i3, int i4, int i5, int i6, int i7, int i8) {
+                    NativeTheme.applyEdgeExclusion(view2);
+                }
+            });
+        }
+        view.post(new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                NativeTheme.applyEdgeExclusion(view);
+            }
+        });
+    }
+
+    static void allowSystemEdgeGestures(View view) {
+        if (view == null || Build.VERSION.SDK_INT < 29) {
+            return;
+        }
+        edgeExclusionEnabled.put(view, Boolean.FALSE);
+        try {
+            view.setSystemGestureExclusionRects(Collections.emptyList());
+        } catch (Throwable th) {
+        }
+    }
+
+    static void excludeSystemEdgeGestures(Dialog dialog) {
+        Window window;
+        if (dialog != null && (window = dialog.getWindow()) != null) {
+            excludeSystemEdgeGestures(window.getDecorView());
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static void applyEdgeExclusion(View view) {
+        if (view == null || Build.VERSION.SDK_INT < 29) {
+            return;
+        }
+        if (Boolean.FALSE.equals(edgeExclusionEnabled.get(view))) {
+            try {
+                view.setSystemGestureExclusionRects(Collections.emptyList());
+                return;
+            } catch (Throwable th) {
+                return;
+            }
+        }
+        int width = view.getWidth();
+        int height = view.getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        Context context = view.getContext();
+        int edge = Math.min(width / 2, Math.round(dp(context, 200.0f)));
+        List<Rect> rects = new ArrayList<>(2);
+        if (Boolean.TRUE.equals(edgeExclusionFull.get(view))) {
+            rects.add(new Rect(0, 0, edge, height));
+            rects.add(new Rect(width - edge, 0, width, height));
+        } else {
+            int band = Math.min(height, Math.round(dp(context, 200.0f)));
+            int top = Math.max(0, (height - band) / 2);
+            int bottom = Math.min(height, top + band);
+            rects.add(new Rect(0, top, edge, bottom));
+            rects.add(new Rect(width - edge, top, width, bottom));
+        }
+        try {
+            view.setSystemGestureExclusionRects(rects);
+        } catch (Throwable th2) {
+        }
     }
 
     static void applySystemBars(Activity activity) {
-        init(activity);
         Window window = activity.getWindow();
-        window.setStatusBarColor(Color.TRANSPARENT);
-        window.setNavigationBarColor(Color.TRANSPARENT);
+        int appearance = 0;
+        window.setStatusBarColor(0);
+        window.setNavigationBarColor(0);
         View decor = window.getDecorView();
-        int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-        decor.setSystemUiVisibility(flags);
+        decor.setSystemUiVisibility(1792);
         boolean dark = isDark(activity);
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = window.getInsetsController();
             if (controller != null) {
-                int appearance = dark ? 0 : WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                controller.setSystemBarsAppearance(appearance,
-                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+                if (!dark) {
+                    appearance = 24;
+                }
+                controller.setSystemBarsAppearance(appearance, 24);
+                return;
             }
-        } else if (!dark) {
-            decor.setSystemUiVisibility(flags | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            return;
+        }
+        if (!dark) {
+            decor.setSystemUiVisibility(1792 | 8192);
         }
     }
 }

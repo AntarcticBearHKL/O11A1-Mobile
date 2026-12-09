@@ -1,16 +1,15 @@
 package com.o11a1.videotest;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.graphics.drawable.GradientDrawable;
-import android.util.TypedValue;
-import android.view.Gravity;
+import android.text.TextUtils;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -20,80 +19,96 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.resource.bitmap.CircleCrop;
-
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
-/**
- * Port of iOS OwnerDeckView: a single owner renders as a normal card; several
- * collaborators are stacked and cycle with a circular horizontal swipe.
- */
+/* JADX INFO: loaded from: classes3.dex */
 final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
-    interface Listener {
-        void onOpenProfile(long mid);
-        void onFollow(VideoOwner owner, boolean next);
-    }
-
-    private interface FollowAction {
-        void run(boolean next);
-    }
-
-    private final List<OwnerCard> cards = new ArrayList<>();
-    private final List<VideoOwner> owners = new ArrayList<>();
-    private final List<Integer> stack = new ArrayList<>();
-    private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint ringTrack = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF ringRect = new RectF();
-    private final int touchSlop;
-    private final int singleDeckHeight;
-    private final int stackedDeckHeight;
-    private final int singleCardHeight;
-    private final int stackedCardHeight;
+    private final List<OwnerCard> cards;
+    private int currentIndex;
+    private float downX;
+    private float downY;
+    private boolean dragging;
+    private float flipValue;
     private Listener listener;
-    private int currentIndex = 0;
-    private float flipValue = 0;
-    private boolean snapping = false;
-    private boolean returning = false;
-    private boolean dragging = false;
-    private boolean moved = false;
-    private float downX = 0;
-    private float downY = 0;
+    private boolean moved;
+    private final List<VideoOwner> owners;
+    private boolean returning;
+    private final Paint ringPaint;
+    private final RectF ringRect;
+    private final Paint ringTrack;
+    private final int singleCardHeight;
+    private final int singleDeckHeight;
     private ValueAnimator snapAnimator;
-    private int snapToken = 0;
+    private int snapToken;
+    private boolean snapping;
+    private final List<Integer> stack;
+    private final int stackedCardHeight;
+    private final int stackedDeckHeight;
+    private final int touchSlop;
+
+    /* JADX INFO: Access modifiers changed from: private */
+    interface FollowAction {
+        void run(boolean z);
+    }
+
+    interface Listener {
+        void onFollow(VideoOwner videoOwner, boolean z);
+
+        void onOpenProfile(long j);
+    }
 
     OwnerDeckView(Context context) {
         super(context);
+        this.cards = new ArrayList();
+        this.owners = new ArrayList();
+        this.stack = new ArrayList();
+        this.ringPaint = new Paint(1);
+        this.ringTrack = new Paint(1);
+        this.ringRect = new RectF();
+        this.currentIndex = 0;
+        this.flipValue = 0.0f;
+        this.snapping = false;
+        this.returning = false;
+        this.dragging = false;
+        this.moved = false;
+        this.downX = 0.0f;
+        this.downY = 0.0f;
+        this.snapToken = 0;
         setClipChildren(false);
         setClipToPadding(false);
-        setBackgroundColor(Color.TRANSPARENT);
-        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-        singleDeckHeight = NativeTheme.dp(context, 108);
-        stackedDeckHeight = NativeTheme.dp(context, 180);
-        singleCardHeight = NativeTheme.dp(context, 108);
-        stackedCardHeight = NativeTheme.dp(context, 138);
-        setLayoutParams(new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, singleDeckHeight));
+        setBackgroundColor(0);
+        this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        this.singleDeckHeight = NativeTheme.dp(context, 108.0f);
+        this.stackedDeckHeight = NativeTheme.dp(context, 180.0f);
+        this.singleCardHeight = NativeTheme.dp(context, 108.0f);
+        this.stackedCardHeight = NativeTheme.dp(context, 138.0f);
+        setLayoutParams(new LinearLayout.LayoutParams(-1, this.singleDeckHeight));
         FollowStore.addListener(this);
-        ringPaint.setStyle(Paint.Style.STROKE);
-        ringTrack.setStyle(Paint.Style.STROKE);
-        ringTrack.setColor(NativeTheme.hairline(context));
-        ringPaint.setStrokeWidth(NativeTheme.dp(context, 2));
-        ringTrack.setStrokeWidth(NativeTheme.dp(context, 1));
+        this.ringPaint.setStyle(Paint.Style.STROKE);
+        this.ringTrack.setStyle(Paint.Style.STROKE);
+        this.ringTrack.setColor(NativeTheme.hairline(context));
+        this.ringPaint.setStrokeWidth(NativeTheme.dp(context, 2.0f));
+        this.ringTrack.setStrokeWidth(NativeTheme.dp(context, 1.0f));
     }
 
     void setListener(Listener value) {
-        listener = value;
+        this.listener = value;
+    }
+
+    boolean isStacked() {
+        return this.cards.size() > 1;
     }
 
     private int deckHeight() {
-        return cards.size() > 1 ? stackedDeckHeight : singleDeckHeight;
+        return this.cards.size() > 1 ? this.stackedDeckHeight : this.singleDeckHeight;
     }
 
     private int cardHeight() {
-        return cards.size() > 1 ? stackedCardHeight : singleCardHeight;
+        return this.cards.size() > 1 ? this.stackedCardHeight : this.singleCardHeight;
     }
 
     private void updateHeight() {
@@ -104,7 +119,7 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             setLayoutParams(params);
         }
         int ch = cardHeight();
-        for (OwnerCard card : cards) {
+        for (OwnerCard card : this.cards) {
             ViewGroup.LayoutParams lp = card.getLayoutParams();
             if (lp != null && lp.height != ch) {
                 lp.height = ch;
@@ -116,121 +131,164 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
 
     void setOwners(List<VideoOwner> values) {
         stopSnap();
-        long previousMid = currentIndex < owners.size() ? owners.get(currentIndex).mid : 0;
+        long previousMid = this.currentIndex < this.owners.size() ? this.owners.get(this.currentIndex).mid : 0L;
         List<VideoOwner> merged = new ArrayList<>();
         if (values != null) {
             for (VideoOwner incoming : values) {
-                if (incoming == null || incoming.mid <= 0) continue;
-                VideoOwner copy = new VideoOwner();
-                copy.mid = incoming.mid;
-                copy.name = incoming.name;
-                copy.face = incoming.face;
-                copy.role = incoming.role;
-                copy.follower = incoming.follower;
-                for (VideoOwner old : owners) {
-                    if (old.mid == copy.mid) {
-                        if (copy.name.isEmpty()) copy.name = old.name;
-                        if (copy.face.isEmpty()) copy.face = old.face;
-                        if (copy.follower == 0) copy.follower = old.follower;
-                        break;
+                if (incoming != null && incoming.mid > 0) {
+                    VideoOwner copy = new VideoOwner();
+                    copy.mid = incoming.mid;
+                    copy.name = incoming.name;
+                    copy.face = incoming.face;
+                    copy.role = incoming.role;
+                    copy.follower = incoming.follower;
+                    for (VideoOwner old : this.owners) {
+                        if (old.mid == copy.mid) {
+                            if (copy.name.isEmpty()) {
+                                copy.name = old.name;
+                            }
+                            if (copy.face.isEmpty()) {
+                                copy.face = old.face;
+                            }
+                            if (copy.follower != 0) {
+                                break;
+                            }
+                            copy.follower = old.follower;
+                            break;
+                        }
                     }
+                    merged.add(copy);
                 }
-                merged.add(copy);
             }
         }
-        boolean sameMids = merged.size() == owners.size();
+        boolean sameMids = merged.size() == this.owners.size();
         if (sameMids) {
             for (int i = 0; i < merged.size(); i++) {
-                if (merged.get(i).mid != owners.get(i).mid) {
+                if (merged.get(i).mid != this.owners.get(i).mid) {
                     sameMids = false;
                     break;
                 }
             }
         }
-        owners.clear();
-        owners.addAll(merged);
-        if (sameMids && cards.size() == owners.size()) {
-            for (int i = 0; i < owners.size(); i++) cards.get(i).update(owners.get(i));
+        this.owners.clear();
+        this.owners.addAll(merged);
+        if (sameMids && this.cards.size() == this.owners.size()) {
+            for (int i2 = 0; i2 < this.owners.size(); i2++) {
+                this.cards.get(i2).update(this.owners.get(i2));
+            }
             normalizeStack(previousMid);
             updateHeight();
             applyTransforms();
             return;
         }
         removeAllViews();
-        cards.clear();
-        for (int i = 0; i < owners.size(); i++) {
-            VideoOwner owner = owners.get(i);
+        this.cards.clear();
+        for (int i3 = 0; i3 < this.owners.size(); i3++) {
+            VideoOwner owner = this.owners.get(i3);
             OwnerCard card = new OwnerCard(getContext(), owner);
-            final int index = i;
-            card.onFollow = next -> {
-                if (index < owners.size() && listener != null) {
-                    listener.onFollow(owners.get(index), next);
+            final int index = i3;
+            card.onFollow = new FollowAction() {
+        final OwnerDeckView f$0 = OwnerDeckView.this; // from class: com.o11a1.videotest.OwnerDeckView$$ExternalSyntheticLambda2
+                @Override // com.o11a1.videotest.OwnerDeckView.FollowAction
+                public final void run(boolean z) {
+                    this.f$0.lambda$setOwners$0(index, z);
                 }
             };
-            addView(card, new LayoutParams(LayoutParams.MATCH_PARENT, cardHeight()));
-            cards.add(card);
+            addView(card, new FrameLayout.LayoutParams(-1, cardHeight()));
+            this.cards.add(card);
         }
         normalizeStack(previousMid);
-        flipValue = 0;
-        for (OwnerCard card : cards) applyFollowState(card);
+        this.flipValue = 0.0f;
+        Iterator<OwnerCard> it = this.cards.iterator();
+        while (it.hasNext()) {
+            applyFollowState(it.next());
+        }
         updateHeight();
         requestLayout();
         applyTransforms();
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setOwners$0(int index, boolean next) {
+        if (index < this.owners.size() && this.listener != null) {
+            this.listener.onFollow(this.owners.get(index), next);
+        }
+    }
+
     private void normalizeStack(long preferredMid) {
-        stack.clear();
-        if (owners.isEmpty()) {
-            currentIndex = 0;
+        this.stack.clear();
+        if (this.owners.isEmpty()) {
+            this.currentIndex = 0;
             return;
         }
         int preferred = -1;
-        for (int i = 0; i < owners.size(); i++) {
-            if (owners.get(i).mid == preferredMid) {
+        for (int i = 0; i < this.owners.size(); i++) {
+            if (this.owners.get(i).mid == preferredMid) {
                 preferred = i;
                 break;
             }
         }
-        if (preferred >= 0) stack.add(preferred);
-        for (int i = 0; i < owners.size(); i++) {
-            if (!stack.contains(i)) stack.add(i);
+        if (preferred >= 0) {
+            this.stack.add(Integer.valueOf(preferred));
         }
-        currentIndex = stack.get(0);
+        for (int i2 = 0; i2 < this.owners.size(); i2++) {
+            if (!this.stack.contains(Integer.valueOf(i2))) {
+                this.stack.add(Integer.valueOf(i2));
+            }
+        }
+        this.currentIndex = this.stack.get(0).intValue();
     }
 
     void updateOwner(VideoOwner owner) {
-        if (owner == null) return;
-        for (int i = 0; i < owners.size(); i++) {
-            if (owners.get(i).mid == owner.mid) {
-                VideoOwner merged = owners.get(i);
-                if (!owner.name.isEmpty()) merged.name = owner.name;
-                if (!owner.face.isEmpty()) merged.face = owner.face;
-                if (owner.follower > 0) merged.follower = owner.follower;
-                if (!owner.role.isEmpty()) merged.role = owner.role;
-                cards.get(i).update(merged);
-                break;
+        if (owner == null) {
+            return;
+        }
+        for (int i = 0; i < this.owners.size(); i++) {
+            if (this.owners.get(i).mid == owner.mid) {
+                VideoOwner merged = this.owners.get(i);
+                if (!owner.name.isEmpty()) {
+                    merged.name = owner.name;
+                }
+                if (!owner.face.isEmpty()) {
+                    merged.face = owner.face;
+                }
+                if (owner.follower > 0) {
+                    merged.follower = owner.follower;
+                }
+                if (!owner.role.isEmpty()) {
+                    merged.role = owner.role;
+                }
+                this.cards.get(i).update(merged);
+                return;
             }
         }
     }
 
     void setFollowState(long mid, boolean followed) {
-        for (OwnerCard card : cards) {
-            if (card.owner.mid == mid) card.setFollowing(followed);
+        for (OwnerCard card : this.cards) {
+            if (card.owner.mid == mid) {
+                card.setFollowing(followed);
+            }
         }
     }
 
     void setFollowBusy(long mid, boolean busy) {
-        for (OwnerCard card : cards) {
-            if (card.owner.mid == mid) card.setBusy(busy);
+        for (OwnerCard card : this.cards) {
+            if (card.owner.mid == mid) {
+                card.setBusy(busy);
+            }
         }
     }
 
     private void applyFollowState(OwnerCard card) {
         Boolean cached = FollowStore.cached(card.owner.mid);
-        if (cached != null) card.setFollowing(cached);
+        if (cached != null) {
+            card.setFollowing(cached.booleanValue());
+        }
     }
 
-    @Override public void onFollowChanged(long mid, boolean followed) {
+    @Override // com.o11a1.videotest.FollowStore.Listener
+    public void onFollowChanged(long mid, boolean followed) {
         setFollowState(mid, followed);
     }
 
@@ -239,350 +297,475 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
         FollowStore.removeListener(this);
     }
 
-    @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        int width = MeasureSpec.getSize(widthSpec);
-        super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(deckHeight(), MeasureSpec.EXACTLY));
+    @Override // android.widget.FrameLayout, android.view.View
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        int width = View.MeasureSpec.getSize(widthSpec);
+        super.onMeasure(View.MeasureSpec.makeMeasureSpec(width, 1073741824), View.MeasureSpec.makeMeasureSpec(deckHeight(), 1073741824));
     }
 
-    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+    @Override // android.widget.FrameLayout, android.view.ViewGroup, android.view.View
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
         int width = r - l;
         int ch = cardHeight();
-        int top = (b - t - ch) / 2;
-        for (OwnerCard card : cards) {
+        int top = ((b - t) - ch) / 2;
+        for (OwnerCard card : this.cards) {
             card.layout(0, top, width, top + ch);
         }
-        if (!snapping && !returning) applyTransforms();
+        if (this.snapping || this.returning) {
+            return;
+        }
+        applyTransforms();
     }
 
     private List<Integer> rotatedOrder() {
-        List<Integer> result = new ArrayList<>(stack.size());
-        if (stack.size() > 1) {
-            for (int i = 1; i < stack.size(); i++) result.add(stack.get(i));
-            result.add(stack.get(0));
+        List<Integer> result = new ArrayList<>(this.stack.size());
+        if (this.stack.size() > 1) {
+            for (int i = 1; i < this.stack.size(); i++) {
+                result.add(this.stack.get(i));
+            }
+            result.add(this.stack.get(0));
         } else {
-            result.addAll(stack);
+            result.addAll(this.stack);
         }
         return result;
     }
 
     private float[] restPose(int position, int cardIndex) {
-        if (cards.size() <= 1) return new float[]{0f, 0f, 0f, 1f};
+        if (this.cards.size() <= 1) {
+            return new float[]{0.0f, 0.0f, 0.0f, 1.0f};
+        }
         switch (position) {
             case 0:
-                return new float[]{0f, 0f, cardIndex % 2 == 0 ? 1.03f : -1.03f, 1f};
+                return new float[]{0.0f, 0.0f, cardIndex % 2 == 0 ? 1.03f : -1.03f, 1.0f};
             case 1:
-                return new float[]{NativeTheme.dp(getContext(), 10),
-                    NativeTheme.dp(getContext(), 8), 3.15f, 0.97f};
+                return new float[]{NativeTheme.dp(getContext(), 10.0f), NativeTheme.dp(getContext(), 8.0f), 3.15f, 0.97f};
             default:
-                return new float[]{NativeTheme.dp(getContext(), -12),
-                    NativeTheme.dp(getContext(), 16), -3.7f, 0.945f};
+                return new float[]{NativeTheme.dp(getContext(), -12.0f), NativeTheme.dp(getContext(), 16.0f), -3.7f, 0.945f};
         }
     }
 
-    private void applyTransforms() {
-        int count = cards.size();
-        if (count == 0) return;
-        if (count == 1) {
-            OwnerCard card = cards.get(0);
-            card.setTranslationX(0);
-            card.setTranslationY(0);
-            card.setScaleX(1f);
-            card.setScaleY(1f);
-            card.setRotation(0);
-            card.setRotationY(0);
-            card.setAlpha(1f);
-            card.setTranslationZ(0f);
-            card.setClickable(!snapping);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void applyTransforms() {
+        float x;
+        boolean z;
+        float z2;
+        float y;
+        float rotation;
+        float scale;
+        int count = this.cards.size();
+        if (count == 0) {
             return;
         }
-        if (stack.size() != count) {
-            normalizeStack(currentIndex < owners.size() ? owners.get(currentIndex).mid : 0);
+        int i = 0;
+        boolean z3 = true;
+        if (count == 1) {
+            OwnerCard card = this.cards.get(0);
+            card.setTranslationX(0.0f);
+            card.setTranslationY(0.0f);
+            card.setScaleX(1.0f);
+            card.setScaleY(1.0f);
+            card.setRotation(0.0f);
+            card.setRotationY(0.0f);
+            card.setAlpha(1.0f);
+            card.setTranslationZ(0.0f);
+            card.setClickable(!this.snapping);
+            return;
         }
-        if (stack.isEmpty()) return;
+        if (this.stack.size() != count) {
+            normalizeStack(this.currentIndex < this.owners.size() ? this.owners.get(this.currentIndex).mid : 0L);
+        }
+        if (this.stack.isEmpty()) {
+            return;
+        }
         int width = Math.max(1, getWidth());
-        float distance = Math.max(NativeTheme.dp(getContext(), 90), width * 0.30f);
-        float p = Math.max(0f, Math.min(1f, Math.abs(flipValue)));
-        float eased = p * p * (3f - 2f * p);
-        int top = stack.get(0);
-        for (int i = 0; i < count; i++) {
-            OwnerCard card = cards.get(i);
-            int position = stack.indexOf(i);
-            if (position < 0) continue;
-            float x;
-            float y;
-            float rotation;
-            float scale;
-            float z;
-            if (i == top) {
-                x = flipValue * distance;
-                y = -eased * NativeTheme.dp(getContext(), 4);
-                rotation = restPose(0, i)[2] + flipValue * 3.15f;
-                scale = 1f + eased * 0.012f;
-                z = p > 0.001f ? NativeTheme.dp(getContext(), 30) : 0f;
+        float distance = Math.max(NativeTheme.dp(getContext(), 90.0f), width * 0.3f);
+        float p = Math.max(0.0f, Math.min(1.0f, Math.abs(this.flipValue)));
+        float eased = p * p * (3.0f - (2.0f * p));
+        int top = this.stack.get(0).intValue();
+        int i2 = 0;
+        while (i2 < count) {
+            OwnerCard card2 = this.cards.get(i2);
+            int position = this.stack.indexOf(Integer.valueOf(i2));
+            if (position < 0) {
+                z = z3;
             } else {
-                int toPosition = Math.max(0, position - 1);
-                float[] from = restPose(position, i);
-                float[] to = restPose(toPosition, i);
-                x = from[0] + (to[0] - from[0]) * eased;
-                y = from[1] + (to[1] - from[1]) * eased;
-                rotation = from[2] + (to[2] - from[2]) * eased;
-                scale = from[3] + (to[3] - from[3]) * eased;
-                z = -NativeTheme.dp(getContext(), Math.min(2, toPosition));
+                if (i2 == top) {
+                    x = this.flipValue * distance;
+                    y = (-eased) * NativeTheme.dp(getContext(), 4.0f);
+                    rotation = restPose(i, i2)[2] + (this.flipValue * 3.15f);
+                    scale = (0.012f * eased) + 1.0f;
+                    z2 = p > 0.001f ? NativeTheme.dp(getContext(), 30.0f) : 0.0f;
+                    z = true;
+                } else {
+                    int toPosition = Math.max(0, position - 1);
+                    float[] from = restPose(position, i2);
+                    float[] to = restPose(toPosition, i2);
+                    x = from[0] + ((to[0] - from[0]) * eased);
+                    z = true;
+                    float y2 = from[1] + ((to[1] - from[1]) * eased);
+                    float rotation2 = from[2] + ((to[2] - from[2]) * eased);
+                    float scale2 = from[3] + ((to[3] - from[3]) * eased);
+                    z2 = -NativeTheme.dp(getContext(), Math.min(2, toPosition));
+                    y = y2;
+                    rotation = rotation2;
+                    scale = scale2;
+                }
+                card2.setTranslationX(x);
+                card2.setTranslationY(y);
+                card2.setScaleX(scale);
+                card2.setScaleY(scale);
+                card2.setRotation(rotation);
+                card2.setRotationY(0.0f);
+                card2.setAlpha(1.0f);
+                card2.setTranslationZ(z2);
+                card2.setClickable((i2 != top || this.snapping || p >= 0.01f) ? false : z);
             }
-            card.setTranslationX(x);
-            card.setTranslationY(y);
-            card.setScaleX(scale);
-            card.setScaleY(scale);
-            card.setRotation(rotation);
-            card.setRotationY(0f);
-            card.setAlpha(1f);
-            card.setTranslationZ(z);
-            card.setClickable(i == top && !snapping && p < 0.01f);
+            i2++;
+            z3 = z;
+            i = 0;
         }
     }
 
     private void cancelSnapAnimation() {
-        snapToken += 1;
-        if (snapAnimator != null) {
-            snapAnimator.cancel();
-            snapAnimator = null;
+        this.snapToken++;
+        if (this.snapAnimator != null) {
+            this.snapAnimator.cancel();
+            this.snapAnimator = null;
         }
-        snapping = false;
-        returning = false;
+        this.snapping = false;
+        this.returning = false;
     }
 
     private void cancelReturnAnimation() {
-        if (!returning) return;
-        returning = false;
-        snapToken += 1;
-        if (snapAnimator != null) {
-            snapAnimator.cancel();
-            snapAnimator = null;
+        if (this.returning) {
+            this.returning = false;
+            this.snapToken++;
+            if (this.snapAnimator != null) {
+                this.snapAnimator.cancel();
+                this.snapAnimator = null;
+            }
         }
     }
 
     private void stopSnap() {
         cancelSnapAnimation();
-        flipValue = 0;
-        if (!cards.isEmpty()) applyTransforms();
+        this.flipValue = 0.0f;
+        if (!this.cards.isEmpty()) {
+            applyTransforms();
+        }
     }
 
     private void snapBack() {
-        if (cards.size() <= 1) return;
+        if (this.cards.size() <= 1) {
+            return;
+        }
         cancelSnapAnimation();
-        snapping = true;
-        final int token = ++snapToken;
-        final float from = flipValue;
-        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(180);
+        this.snapping = true;
+        final int token = this.snapToken + 1;
+        this.snapToken = token;
+        final float from = this.flipValue;
+        ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        animator.setDuration(180L);
         animator.setInterpolator(new LinearInterpolator());
-        animator.addUpdateListener(value -> {
-            if (token != snapToken) return;
-            float t = (float) value.getAnimatedValue();
-            float eased = easeOut(t);
-            flipValue = from * (1f - eased);
-            applyTransforms();
-        });
-        animator.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator animation) {
-                if (token != snapToken) return;
-                snapAnimator = null;
-                flipValue = 0;
-                snapping = false;
-                applyTransforms();
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final OwnerDeckView f$0 = OwnerDeckView.this; // from class: com.o11a1.videotest.OwnerDeckView$$ExternalSyntheticLambda1
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                this.f$0.lambda$snapBack$1(token, from, valueAnimator);
             }
         });
-        snapAnimator = animator;
+        animator.addListener(new AnimatorListenerAdapter() {
+        final OwnerDeckView f$0 = OwnerDeckView.this; // from class: com.o11a1.videotest.OwnerDeckView.1
+            @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+            public void onAnimationEnd(Animator animation) {
+                if (token != OwnerDeckView.this.snapToken) {
+                    return;
+                }
+                OwnerDeckView.this.snapAnimator = null;
+                OwnerDeckView.this.flipValue = 0.0f;
+                OwnerDeckView.this.snapping = false;
+                OwnerDeckView.this.applyTransforms();
+            }
+        });
+        this.snapAnimator = animator;
         animator.start();
     }
 
-    private void commitSwipe(final float direction) {
-        if (cards.size() <= 1 || stack.isEmpty()) return;
-        cancelSnapAnimation();
-        snapping = true;
-        final int token = ++snapToken;
-        final int departing = stack.get(0);
-        final List<Integer> updated = rotatedOrder();
-        final int count = cards.size();
-        final int width = Math.max(1, getWidth());
-        final float offscreenX = direction * width * 1.15f;
-        final float offscreenY = -NativeTheme.dp(getContext(), 6);
-        final float offscreenRotation = direction * 14.9f;
-        final float[] bottom = restPose(Math.max(0, updated.size() - 1), departing);
-        final float[] startX = new float[count];
-        final float[] startY = new float[count];
-        final float[] startRotation = new float[count];
-        final float[] startScale = new float[count];
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$snapBack$1(int token, float from, ValueAnimator value) {
+        if (token != this.snapToken) {
+            return;
+        }
+        float t = ((Float) value.getAnimatedValue()).floatValue();
+        float eased = easeOut(t);
+        this.flipValue = (1.0f - eased) * from;
+        applyTransforms();
+    }
+
+    private void commitSwipe(float direction) {
+        if (this.cards.size() > 1 && !this.stack.isEmpty()) {
+            cancelSnapAnimation();
+            this.snapping = true;
+            final int token = this.snapToken + 1;
+            this.snapToken = token;
+            final int departing = this.stack.get(0).intValue();
+            final List<Integer> updated = rotatedOrder();
+            final int count = this.cards.size();
+            int width = Math.max(1, getWidth());
+            final float offscreenX = width * direction * 1.15f;
+            final float offscreenY = -NativeTheme.dp(getContext(), 6.0f);
+            final float offscreenRotation = direction * 14.9f;
+            float[] bottom = restPose(Math.max(0, updated.size() - 1), departing);
+            final float[] startX = new float[count];
+            final float[] startY = new float[count];
+            final float[] startRotation = new float[count];
+            final float[] startScale = new float[count];
+            for (int i = 0; i < count; i++) {
+                OwnerCard card = this.cards.get(i);
+                startX[i] = card.getTranslationX();
+                startY[i] = card.getTranslationY();
+                startRotation[i] = card.getRotation();
+                startScale[i] = card.getScaleX();
+            }
+            ValueAnimator exit = ValueAnimator.ofFloat(0.0f, 1.0f);
+            exit.setDuration(170L);
+            exit.setInterpolator(new LinearInterpolator());
+            exit.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final OwnerDeckView f$0 = OwnerDeckView.this; // from class: com.o11a1.videotest.OwnerDeckView$$ExternalSyntheticLambda0
+                @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+                public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                    this.f$0.lambda$commitSwipe$2(token, count, departing, startX, offscreenX, startY, offscreenY, startRotation, offscreenRotation, startScale, updated, valueAnimator);
+                }
+            });
+            exit.addListener(new AnonymousClass2(token, updated, count, departing, offscreenX, bottom, offscreenY, offscreenRotation));
+            this.snapAnimator = exit;
+            exit.start();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$commitSwipe$2(int token, int count, int departing, float[] startX, float offscreenX, float[] startY, float offscreenY, float[] startRotation, float offscreenRotation, float[] startScale, List updated, ValueAnimator value) {
+        if (token != this.snapToken) {
+            return;
+        }
+        float eased = easeOut(((Float) value.getAnimatedValue()).floatValue());
         for (int i = 0; i < count; i++) {
-            OwnerCard card = cards.get(i);
-            startX[i] = card.getTranslationX();
-            startY[i] = card.getTranslationY();
-            startRotation[i] = card.getRotation();
-            startScale[i] = card.getScaleX();
+            OwnerCard card = this.cards.get(i);
+            if (i == departing) {
+                card.setTranslationX(lerp(startX[i], offscreenX, eased));
+                card.setTranslationY(lerp(startY[i], offscreenY, eased));
+                card.setRotation(lerp(startRotation[i], offscreenRotation, eased));
+                card.setScaleX(lerp(startScale[i], 1.0f, eased));
+                card.setScaleY(lerp(startScale[i], 1.0f, eased));
+                card.setTranslationZ(NativeTheme.dp(getContext(), 30.0f));
+            } else {
+                int position = Math.max(0, updated.indexOf(Integer.valueOf(i)));
+                float[] target = restPose(position, i);
+                card.setTranslationX(lerp(startX[i], target[0], eased));
+                card.setTranslationY(lerp(startY[i], target[1], eased));
+                card.setRotation(lerp(startRotation[i], target[2], eased));
+                card.setScaleX(lerp(startScale[i], target[3], eased));
+                card.setScaleY(lerp(startScale[i], target[3], eased));
+                card.setTranslationZ(-NativeTheme.dp(getContext(), Math.min(2, position)));
+            }
+            card.setRotationY(0.0f);
+        }
+    }
+
+    /* JADX INFO: renamed from: com.o11a1.videotest.OwnerDeckView$2, reason: invalid class name */
+    class AnonymousClass2 extends AnimatorListenerAdapter {
+        final /* synthetic */ float[] val$bottom;
+        final /* synthetic */ int val$count;
+        final /* synthetic */ int val$departing;
+        final /* synthetic */ float val$offscreenRotation;
+        final /* synthetic */ float val$offscreenX;
+        final /* synthetic */ float val$offscreenY;
+        final /* synthetic */ int val$token;
+        final /* synthetic */ List val$updated;
+
+        AnonymousClass2(int i, List list, int i2, int i3, float f, float[] fArr, float f2, float f3) {
+            this.val$token = i;
+            this.val$updated = list;
+            this.val$count = i2;
+            this.val$departing = i3;
+            this.val$offscreenX = f;
+            this.val$bottom = fArr;
+            this.val$offscreenY = f2;
+            this.val$offscreenRotation = f3;
         }
 
-        ValueAnimator exit = ValueAnimator.ofFloat(0f, 1f);
-        exit.setDuration(170);
-        exit.setInterpolator(new LinearInterpolator());
-        exit.addUpdateListener(value -> {
-            if (token != snapToken) return;
-            float eased = easeOut((float) value.getAnimatedValue());
-            for (int i = 0; i < count; i++) {
-                OwnerCard card = cards.get(i);
-                if (i == departing) {
-                    card.setTranslationX(lerp(startX[i], offscreenX, eased));
-                    card.setTranslationY(lerp(startY[i], offscreenY, eased));
-                    card.setRotation(lerp(startRotation[i], offscreenRotation, eased));
-                    card.setScaleX(lerp(startScale[i], 1f, eased));
-                    card.setScaleY(lerp(startScale[i], 1f, eased));
-                    card.setTranslationZ(NativeTheme.dp(getContext(), 30));
-                } else {
-                    int position = Math.max(0, updated.indexOf(i));
-                    float[] target = restPose(position, i);
-                    card.setTranslationX(lerp(startX[i], target[0], eased));
-                    card.setTranslationY(lerp(startY[i], target[1], eased));
-                    card.setRotation(lerp(startRotation[i], target[2], eased));
-                    card.setScaleX(lerp(startScale[i], target[3], eased));
-                    card.setScaleY(lerp(startScale[i], target[3], eased));
-                    card.setTranslationZ(-NativeTheme.dp(getContext(),
-                        Math.min(2, position)));
-                }
-                card.setRotationY(0f);
+        @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+        public void onAnimationEnd(Animator animation) {
+            if (this.val$token != OwnerDeckView.this.snapToken) {
+                return;
             }
-        });
-        exit.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator animation) {
-                if (token != snapToken) return;
-                stack.clear();
-                stack.addAll(updated);
-                currentIndex = stack.get(0);
-                flipValue = 0;
-                snapping = false;
-                for (int i = 0; i < count; i++) {
-                    cards.get(i).setClickable(i == currentIndex);
-                }
-                final OwnerCard card = cards.get(departing);
-                final int bottomPosition = Math.max(0, updated.size() - 1);
-                card.setTranslationZ(-NativeTheme.dp(getContext(), 10));
-                returning = true;
-                final int returnToken = ++snapToken;
-                ValueAnimator back = ValueAnimator.ofFloat(0f, 1f);
-                back.setDuration(200);
-                back.setInterpolator(new LinearInterpolator());
-                back.addUpdateListener(value -> {
-                    if (returnToken != snapToken) return;
-                    float b = easeInOut((float) value.getAnimatedValue());
-                    card.setTranslationX(lerp(offscreenX, bottom[0], b));
-                    card.setTranslationY(lerp(offscreenY, bottom[1], b));
-                    card.setRotation(lerp(offscreenRotation, bottom[2], b));
-                    card.setScaleX(lerp(1f, bottom[3], b));
-                    card.setScaleY(lerp(1f, bottom[3], b));
-                    card.setTranslationZ(-NativeTheme.dp(getContext(), 10));
-                });
-                back.addListener(new android.animation.AnimatorListenerAdapter() {
-                    @Override public void onAnimationEnd(android.animation.Animator animation) {
-                        if (returnToken != snapToken) return;
-                        snapAnimator = null;
-                        returning = false;
-                        card.setTranslationZ(-NativeTheme.dp(getContext(),
-                            Math.min(2, bottomPosition)));
+            OwnerDeckView.this.stack.clear();
+            OwnerDeckView.this.stack.addAll(this.val$updated);
+            OwnerDeckView.this.currentIndex = ((Integer) OwnerDeckView.this.stack.get(0)).intValue();
+            OwnerDeckView.this.flipValue = 0.0f;
+            OwnerDeckView.this.snapping = false;
+            int i = 0;
+            while (true) {
+                boolean z = true;
+                if (i < this.val$count) {
+                    OwnerCard ownerCard = (OwnerCard) OwnerDeckView.this.cards.get(i);
+                    if (i != OwnerDeckView.this.currentIndex) {
+                        z = false;
                     }
-                });
-                snapAnimator = back;
-                back.start();
-                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                    ownerCard.setClickable(z);
+                    i++;
+                } else {
+                    final OwnerCard card = (OwnerCard) OwnerDeckView.this.cards.get(this.val$departing);
+                    final int bottomPosition = Math.max(0, this.val$updated.size() - 1);
+                    card.setTranslationZ(-NativeTheme.dp(OwnerDeckView.this.getContext(), 10.0f));
+                    OwnerDeckView.this.returning = true;
+                    OwnerDeckView ownerDeckView = OwnerDeckView.this;
+                    final int returnToken = ownerDeckView.snapToken + 1;
+                    ownerDeckView.snapToken = returnToken;
+                    ValueAnimator back = ValueAnimator.ofFloat(0.0f, 1.0f);
+                    back.setDuration(200L);
+                    back.setInterpolator(new LinearInterpolator());
+                    final float f = this.val$offscreenX;
+                    final float[] fArr = this.val$bottom;
+                    final float f2 = this.val$offscreenY;
+                    final float f3 = this.val$offscreenRotation;
+                    back.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final AnonymousClass2 f$0 = AnonymousClass2.this; // from class: com.o11a1.videotest.OwnerDeckView$2$$ExternalSyntheticLambda0
+                        @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+                        public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                            this.f$0.lambda$onAnimationEnd$0(returnToken, card, f, fArr, f2, f3, valueAnimator);
+                        }
+                    });
+                    back.addListener(new AnimatorListenerAdapter() {
+        final AnonymousClass2 f$0 = AnonymousClass2.this; // from class: com.o11a1.videotest.OwnerDeckView.2.1
+                        @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+                        public void onAnimationEnd(Animator animation2) {
+                            if (returnToken != OwnerDeckView.this.snapToken) {
+                                return;
+                            }
+                            OwnerDeckView.this.snapAnimator = null;
+                            OwnerDeckView.this.returning = false;
+                            card.setTranslationZ(-NativeTheme.dp(OwnerDeckView.this.getContext(), Math.min(2, bottomPosition)));
+                        }
+                    });
+                    OwnerDeckView.this.snapAnimator = back;
+                    back.start();
+                    OwnerDeckView.this.performHapticFeedback(1);
+                    return;
+                }
             }
-        });
-        snapAnimator = exit;
-        exit.start();
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onAnimationEnd$0(int returnToken, OwnerCard card, float offscreenX, float[] bottom, float offscreenY, float offscreenRotation, ValueAnimator value) {
+            if (returnToken != OwnerDeckView.this.snapToken) {
+                return;
+            }
+            float b = OwnerDeckView.easeInOut(((Float) value.getAnimatedValue()).floatValue());
+            card.setTranslationX(OwnerDeckView.lerp(offscreenX, bottom[0], b));
+            card.setTranslationY(OwnerDeckView.lerp(offscreenY, bottom[1], b));
+            card.setRotation(OwnerDeckView.lerp(offscreenRotation, bottom[2], b));
+            card.setScaleX(OwnerDeckView.lerp(1.0f, bottom[3], b));
+            card.setScaleY(OwnerDeckView.lerp(1.0f, bottom[3], b));
+            card.setTranslationZ(-NativeTheme.dp(OwnerDeckView.this.getContext(), 10.0f));
+        }
     }
 
     private static float easeOut(float t) {
-        float inverse = 1f - t;
-        return 1f - inverse * inverse * inverse;
+        float inverse = 1.0f - t;
+        return 1.0f - ((inverse * inverse) * inverse);
     }
 
-    private static float easeInOut(float t) {
-        if (t < 0.5f) return 4f * t * t * t;
-        float p = -2f * t + 2f;
-        return 1f - p * p * p / 2f;
+    /* JADX INFO: Access modifiers changed from: private */
+    public static float easeInOut(float t) {
+        if (t < 0.5f) {
+            return 4.0f * t * t * t;
+        }
+        float p = ((-2.0f) * t) + 2.0f;
+        return 1.0f - (((p * p) * p) / 2.0f);
     }
 
-    private static float lerp(float from, float to, float t) {
-        return from + (to - from) * t;
+    /* JADX INFO: Access modifiers changed from: private */
+    public static float lerp(float from, float to, float t) {
+        return ((to - from) * t) + from;
     }
 
-    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-        if (cards.size() <= 1) return false;
-        if (snapping) return false;
-        if (dragging) return true;
+    @Override // android.view.ViewGroup
+    public boolean onInterceptTouchEvent(MotionEvent event) {
+        if (this.cards.size() <= 1 || this.snapping) {
+            return false;
+        }
+        if (this.dragging) {
+            return true;
+        }
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                downX = event.getX();
-                downY = event.getY();
-                dragging = false;
-                moved = false;
+            case 0:
+                this.downX = event.getX();
+                this.downY = event.getY();
+                this.dragging = false;
+                this.moved = false;
                 return false;
-            case MotionEvent.ACTION_MOVE:
-                float dx = event.getX() - downX;
-                float dy = event.getY() - downY;
-                if (Math.abs(dx) > touchSlop * 1.2f
-                    && Math.abs(dx) > Math.abs(dy) * 1.15f) {
-                    cancelReturnAnimation();
-                    dragging = true;
-                    moved = true;
-                    getParent().requestDisallowInterceptTouchEvent(true);
-                    return true;
-                }
-                return false;
+            case 1:
             default:
                 return false;
+            case 2:
+                float dx = event.getX() - this.downX;
+                float dy = event.getY() - this.downY;
+                if (Math.abs(dx) <= this.touchSlop * 1.2f || Math.abs(dx) <= Math.abs(dy) * 1.15f) {
+                    return false;
+                }
+                cancelReturnAnimation();
+                this.dragging = true;
+                this.moved = true;
+                getParent().requestDisallowInterceptTouchEvent(true);
+                return true;
         }
     }
 
-    @Override public boolean onTouchEvent(MotionEvent event) {
-        if (cards.size() <= 1) return super.onTouchEvent(event);
-        if (snapping) return true;
-        float distance = Math.max(NativeTheme.dp(getContext(), 90), getWidth() * 0.30f);
+    @Override // android.view.View
+    public boolean onTouchEvent(MotionEvent event) {
+        if (this.cards.size() <= 1) {
+            return super.onTouchEvent(event);
+        }
+        if (this.snapping) {
+            return true;
+        }
+        float distance = Math.max(NativeTheme.dp(getContext(), 90.0f), getWidth() * 0.3f);
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                downX = event.getX();
-                downY = event.getY();
-                dragging = false;
-                moved = false;
+            case 0:
+                this.downX = event.getX();
+                this.downY = event.getY();
+                this.dragging = false;
+                this.moved = false;
                 return true;
-            case MotionEvent.ACTION_MOVE:
-                float dx = event.getX() - downX;
-                float dy = event.getY() - downY;
-                if (!dragging) {
-                    if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.15f) {
-                        cancelReturnAnimation();
-                        dragging = true;
-                        moved = true;
-                    } else {
-                        return true;
-                    }
-                }
-                flipValue = Math.max(-1f, Math.min(1f, dx / distance));
-                applyTransforms();
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                if (!dragging) {
-                    if (event.getActionMasked() == MotionEvent.ACTION_UP && !moved) {
-                        if (currentIndex < owners.size() && listener != null) {
-                            listener.onOpenProfile(owners.get(currentIndex).mid);
-                        }
+            case 1:
+            case 3:
+                if (!this.dragging) {
+                    if (event.getActionMasked() == 1 && !this.moved && this.currentIndex < this.owners.size() && this.listener != null) {
+                        this.listener.onOpenProfile(this.owners.get(this.currentIndex).mid);
                     }
                     return true;
                 }
-                if (Math.abs(flipValue) >= 0.38f) {
-                    commitSwipe(flipValue < 0f ? -1f : 1f);
+                if (Math.abs(this.flipValue) >= 0.38f) {
+                    commitSwipe(this.flipValue < 0.0f ? -1.0f : 1.0f);
                 } else {
                     snapBack();
                 }
-                dragging = false;
+                this.dragging = false;
+                return true;
+            case 2:
+                float dx = event.getX() - this.downX;
+                float dy = event.getY() - this.downY;
+                if (!this.dragging) {
+                    if (Math.abs(dx) <= this.touchSlop || Math.abs(dx) <= Math.abs(dy) * 1.15f) {
+                        return true;
+                    }
+                    cancelReturnAnimation();
+                    this.dragging = true;
+                    this.moved = true;
+                }
+                this.flipValue = Math.max(-1.0f, Math.min(1.0f, dx / distance));
+                applyTransforms();
                 return true;
             default:
                 return true;
@@ -590,173 +773,197 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
     }
 
     private final class RingView extends View {
-        private long follower = 0;
+        private long follower;
 
         RingView(Context context) {
             super(context);
+            this.follower = 0L;
         }
 
         void setFollower(long value) {
-            if (follower == value) return;
-            follower = value;
+            if (this.follower == value) {
+                return;
+            }
+            this.follower = value;
             invalidate();
         }
 
-        @Override protected void onDraw(Canvas canvas) {
+        @Override // android.view.View
+        protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float cx = getWidth() / 2f;
-            float cy = getHeight() / 2f;
-            float radius = Math.min(getWidth(), getHeight()) / 2f - ringPaint.getStrokeWidth();
-            ringRect.set(cx - radius, cy - radius, cx + radius, cy + radius);
-            canvas.drawCircle(cx, cy, radius, ringTrack);
-            int[] colors = NativeTheme.ownerRingColors(getContext(), follower);
-            ringPaint.setShader(new android.graphics.SweepGradient(cx, cy, colors, null));
-            canvas.drawArc(ringRect, -90f, 360f, false, ringPaint);
+            float cx = getWidth() / 2.0f;
+            float cy = getHeight() / 2.0f;
+            float radius = (Math.min(getWidth(), getHeight()) / 2.0f) - OwnerDeckView.this.ringPaint.getStrokeWidth();
+            OwnerDeckView.this.ringRect.set(cx - radius, cy - radius, cx + radius, cy + radius);
+            canvas.drawCircle(cx, cy, radius, OwnerDeckView.this.ringTrack);
+            int[] colors = NativeTheme.ownerRingColors(getContext(), this.follower);
+            OwnerDeckView.this.ringPaint.setShader(new SweepGradient(cx, cy, colors, (float[]) null));
+            canvas.drawArc(OwnerDeckView.this.ringRect, -90.0f, 360.0f, false, OwnerDeckView.this.ringPaint);
         }
     }
 
-    private final class OwnerCard extends FrameLayout {
-        final VideoOwner owner;
+    /* JADX INFO: Access modifiers changed from: private */
+    final class OwnerCard extends FrameLayout {
         private final ImageView avatar;
-        private final TextView name;
-        private final TextView meta;
+        private boolean busy;
         private final TextView follow;
+        private boolean following;
         private final View hero;
-        private final RingView ring;
-        private boolean following = false;
-        private boolean busy = false;
+        private final TextView meta;
+        private final TextView name;
         FollowAction onFollow;
+        final VideoOwner owner;
+        private final RingView ring;
 
         OwnerCard(Context context, VideoOwner value) {
             super(context);
+            this.following = false;
+            this.busy = false;
             this.owner = value;
             setClipChildren(false);
             setClickable(true);
-            setCameraDistance(getResources().getDisplayMetrics().density * 900f);
-
-            hero = new View(context);
-            GradientDrawable heroBackground = NativeTheme.ownerGradient(
-                context, 0, NativeTheme.dp(context, 18));
-            heroBackground.setStroke(0, 0x00000000);
-            hero.setBackground(heroBackground);
-            addView(hero, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-            ring = new RingView(context);
-            LayoutParams ringParams = new LayoutParams(NativeTheme.dp(context, 60),
-                NativeTheme.dp(context, 60));
-            ringParams.leftMargin = NativeTheme.dp(context, 16);
-            ringParams.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-            addView(ring, ringParams);
-
-            avatar = new ImageView(context);
-            avatar.setClipToOutline(true);
-            avatar.setBackgroundColor(NativeTheme.tertiary(context));
-            LayoutParams avatarParams = new LayoutParams(NativeTheme.dp(context, 54),
-                NativeTheme.dp(context, 54));
-            avatarParams.leftMargin = NativeTheme.dp(context, 19);
-            avatarParams.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-            addView(avatar, avatarParams);
-
-            follow = new TextView(context);
-            follow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            follow.setTypeface(NativeTheme.titleTypeface());
-            follow.setGravity(Gravity.CENTER);
-            follow.setPadding(NativeTheme.dp(context, 14), 0, NativeTheme.dp(context, 14), 0);
-            LayoutParams followParams = new LayoutParams(
-                LayoutParams.WRAP_CONTENT, NativeTheme.dp(context, 34));
-            followParams.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            followParams.rightMargin = NativeTheme.dp(context, 16);
-            follow.setOnClickListener(v -> {
-                if (!busy && onFollow != null) onFollow.run(!following);
+            setCameraDistance(getResources().getDisplayMetrics().density * 900.0f);
+            this.hero = new View(context);
+            GradientDrawable heroBackground = NativeTheme.ownerGradient(context, 0L, NativeTheme.dp(context, 18.0f));
+            heroBackground.setStroke(0, 0);
+            this.hero.setBackground(heroBackground);
+            addView(this.hero, new FrameLayout.LayoutParams(-1, -1));
+            this.ring = OwnerDeckView.this.new RingView(context);
+            FrameLayout.LayoutParams ringParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 60.0f), NativeTheme.dp(context, 60.0f));
+            ringParams.leftMargin = NativeTheme.dp(context, 16.0f);
+            ringParams.gravity = 8388627;
+            addView(this.ring, ringParams);
+            this.avatar = new ImageView(context);
+            this.avatar.setClipToOutline(true);
+            this.avatar.setBackground(NativeTheme.circle(NativeTheme.tertiary(context)));
+            FrameLayout.LayoutParams avatarParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 54.0f), NativeTheme.dp(context, 54.0f));
+            avatarParams.leftMargin = NativeTheme.dp(context, 19.0f);
+            avatarParams.gravity = 8388627;
+            addView(this.avatar, avatarParams);
+            this.follow = new TextView(context);
+            this.follow.setTextSize(2, 11.5f);
+            this.follow.setTypeface(NativeTheme.titleTypeface());
+            this.follow.setGravity(17);
+            this.follow.setPadding(NativeTheme.dp(context, 14.0f), 0, NativeTheme.dp(context, 14.0f), 0);
+            FrameLayout.LayoutParams followParams = new FrameLayout.LayoutParams(-2, NativeTheme.dp(context, 34.0f));
+            followParams.gravity = 8388629;
+            followParams.rightMargin = NativeTheme.dp(context, 16.0f);
+            this.follow.setOnClickListener(new View.OnClickListener() {
+        final OwnerCard f$0 = OwnerCard.this; // from class: com.o11a1.videotest.OwnerDeckView$OwnerCard$$ExternalSyntheticLambda0
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$new$0(view);
+                }
             });
-            addView(follow, followParams);
-
+            addView(this.follow, followParams);
             LinearLayout info = new LinearLayout(context);
-            info.setOrientation(LinearLayout.VERTICAL);
-            LayoutParams infoParams = new LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            infoParams.leftMargin = NativeTheme.dp(context, 76);
-            infoParams.rightMargin = NativeTheme.dp(context, 88);
-            infoParams.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            info.setOrientation(1);
+            FrameLayout.LayoutParams infoParams = new FrameLayout.LayoutParams(-1, -2);
+            infoParams.leftMargin = NativeTheme.dp(context, 88.0f);
+            infoParams.rightMargin = NativeTheme.dp(context, 88.0f);
+            infoParams.gravity = 8388627;
             addView(info, infoParams);
-
-            name = new TextView(context);
-            name.setTextColor(NativeTheme.foreground(context));
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-            name.setTypeface(NativeTheme.titleTypeface());
-            name.setSingleLine(true);
-            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            info.addView(name, new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-            meta = new TextView(context);
-            meta.setTextColor(NativeTheme.secondary(context));
-            meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-            meta.setTypeface(NativeTheme.numberTypeface());
-            meta.setSingleLine(true);
-            meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            metaParams.topMargin = NativeTheme.dp(context, 2);
-            info.addView(meta, metaParams);
-
+            this.name = new TextView(context);
+            this.name.setTextColor(NativeTheme.foreground(context));
+            this.name.setTextSize(2, 18.0f);
+            this.name.setTypeface(NativeTheme.boldTypeface());
+            this.name.setSingleLine(true);
+            this.name.setEllipsize(TextUtils.TruncateAt.END);
+            info.addView(this.name, new LinearLayout.LayoutParams(-1, -2));
+            this.meta = new TextView(context);
+            this.meta.setTextColor(NativeTheme.secondary(context));
+            this.meta.setTextSize(2, 9.5f);
+            this.meta.setTypeface(NativeTheme.numberTypeface());
+            this.meta.setSingleLine(true);
+            this.meta.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
+            metaParams.topMargin = NativeTheme.dp(context, 2.0f);
+            info.addView(this.meta, metaParams);
             update(value);
             updateFollowStyle();
-            setOnClickListener(v -> {
-                if (listener != null && currentIndex < owners.size()) {
-                    listener.onOpenProfile(owners.get(currentIndex).mid);
+            setOnClickListener(new View.OnClickListener() {
+        final OwnerCard f$0 = OwnerCard.this; // from class: com.o11a1.videotest.OwnerDeckView$OwnerCard$$ExternalSyntheticLambda1
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$new$1(view);
                 }
             });
         }
 
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$new$0(View v) {
+        final OwnerCard f$0 = OwnerCard.this;
+            Haptics.tap(v);
+            if (this.busy || this.onFollow == null) {
+                return;
+            }
+            this.onFollow.run(!this.following);
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$new$1(View v) {
+        final OwnerCard f$0 = OwnerCard.this;
+            Haptics.tap(v);
+            if (OwnerDeckView.this.listener != null && OwnerDeckView.this.currentIndex < OwnerDeckView.this.owners.size()) {
+                OwnerDeckView.this.listener.onOpenProfile(((VideoOwner) OwnerDeckView.this.owners.get(OwnerDeckView.this.currentIndex)).mid);
+            }
+        }
+
         void update(VideoOwner value) {
-            name.setText(value.name.isEmpty() ? "UP 主" : value.name);
+            this.name.setText(value.name.isEmpty() ? "UP 主" : value.name);
             StringBuilder text = new StringBuilder();
-            if (value.mid > 0) text.append("UID ").append(value.mid);
+            if (value.mid > 0) {
+                text.append("UID ").append(value.mid);
+            }
             if (value.follower > 0) {
-                if (text.length() > 0) text.append(" · ");
+                if (text.length() > 0) {
+                    text.append(" · ");
+                }
                 text.append(NativeTheme.count(value.follower)).append(" 粉丝");
             }
-            if (text.length() == 0 && !value.role.isEmpty()) text.append(value.role);
-            meta.setText(text.toString());
-            hero.setBackground(NativeTheme.ownerGradient(
-                getContext(), value.follower, NativeTheme.dp(getContext(), 18)));
-            ring.setFollower(value.follower);
+            if (text.length() == 0 && !value.role.isEmpty()) {
+                text.append(value.role);
+            }
+            this.meta.setText(text.toString());
+            this.hero.setBackground(NativeTheme.ownerGradient(getContext(), value.follower, NativeTheme.dp(getContext(), 18.0f)));
+            this.ring.setFollower(value.follower);
             if (value.face == null || value.face.isEmpty()) {
-                avatar.setImageResource(android.R.drawable.sym_def_app_icon);
+                this.avatar.setImageResource(android.R.drawable.sym_def_app_icon);
             } else {
-                Glide.with(this).load(value.face).transform(new CircleCrop()).into(avatar);
+                Glide.with(this).load(value.face).transform(new CircleCrop()).into(this.avatar);
             }
         }
 
         void setFollowing(boolean value) {
-            following = value;
+            this.following = value;
             updateFollowStyle();
         }
 
         void setBusy(boolean value) {
-            busy = value;
+            this.busy = value;
             updateFollowStyle();
         }
 
         private void updateFollowStyle() {
-            follow.setEnabled(!busy);
-            follow.setAlpha(busy ? 0.55f : (following ? 0.6f : 1f));
-            if (following) {
-                follow.setText("已关注");
-                follow.setTextColor(NativeTheme.navBlue(getContext()));
-                follow.setBackground(NativeTheme.rounded(
-                    NativeTheme.navBlue(getContext()) & 0x20FFFFFF,
-                    NativeTheme.dp(getContext(), 18)));
+            float f;
+            this.follow.setEnabled(!this.busy);
+            TextView textView = this.follow;
+            if (this.busy) {
+                f = 0.55f;
             } else {
-                follow.setText("关注");
-                follow.setTextColor(NativeTheme.foreground(getContext()));
-                GradientDrawable bg = NativeTheme.rounded(
-                    NativeTheme.isDark(getContext()) ? 0x14FFFFFF : 0x0D000000,
-                    NativeTheme.dp(getContext(), 18));
-                bg.setStroke(Math.max(1, NativeTheme.dp(getContext(), 0.5f)),
-                    NativeTheme.hairline(getContext()));
-                follow.setBackground(bg);
+                f = this.following ? 0.6f : 1.0f;
+            }
+            textView.setAlpha(f);
+            if (this.following) {
+                this.follow.setText("已关注");
+                this.follow.setTextColor(NativeTheme.navBlue(getContext()));
+                this.follow.setBackground(NativeTheme.rounded(NativeTheme.navBlue(getContext()) & 553648127, NativeTheme.dp(getContext(), 18.0f)));
+            } else {
+                this.follow.setText("关注");
+                this.follow.setTextColor(NativeTheme.foreground(getContext()));
+                GradientDrawable bg = NativeTheme.rounded(NativeTheme.isDark(getContext()) ? 352321535 : 218103808, NativeTheme.dp(getContext(), 18.0f));
+                bg.setStroke(Math.max(1, NativeTheme.dp(getContext(), 0.5f)), NativeTheme.hairline(getContext()));
+                this.follow.setBackground(bg);
             }
         }
     }

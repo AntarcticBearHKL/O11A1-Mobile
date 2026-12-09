@@ -1,354 +1,496 @@
 package com.o11a1.videotest;
 
-import android.app.Dialog;
 import android.content.Context;
-import android.content.res.ColorStateList;
+import android.content.DialogInterface;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.RectF;
-import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
-import android.util.TypedValue;
 import android.view.GestureDetector;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
-
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.resource.bitmap.CircleCrop;
 import com.bumptech.glide.request.target.CustomTarget;
 import com.bumptech.glide.request.transition.Transition;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.IntConsumer;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/**
- * Embedded comments page, ported from iOS CommentsPanelViewController. Rows
- * use the same 50/50 header split, 20dp gutters, 26dp line height, inline
- * replies, comment images and the full-screen zoom pager.
- */
+/* JADX INFO: loaded from: classes3.dex */
 final class CommentsPanelView extends FrameLayout {
-    private final Context context;
-    private final BiliExtras extras;
+    private static final int ROW_COMMENT = 0;
+    private static final int ROW_MORE = 2;
+    private static final int ROW_REPLY = 1;
+    private final CommentAdapter adapter;
     private final long aid;
     private final int commentType;
-    private final RecyclerView list;
-    private final CommentAdapter adapter = new CommentAdapter();
-    private final ExecutorService pool = Executors.newSingleThreadExecutor();
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private final Map<Long, ReplyState> replyStates = new HashMap<>();
-    private final TextView status;
-    private final LinearLayout sortDock;
-    private final TextView latest;
-    private final TextView hot;
-    private int page = 1;
-    private int sort = 1;
-    private boolean loading = false;
-    private boolean hasMore = true;
-    private boolean destroyed = false;
-    private IntConsumer swipeListener;
+    private final Context context;
+    private boolean destroyed;
     private Runnable dismissListener;
     private boolean dismissing;
+    private final BiliExtras extras;
+    private boolean hasMore;
+    private final TextView hot;
+    private final TextView latest;
+    private final RecyclerView list;
+    private boolean loading;
+    private final Handler main;
+    private int page;
+    private final ExecutorService pool;
+    private final Set<Long> prefetchedReplies;
+    private final ExecutorService replyPool;
+    private final Map<Long, ReplyState> replyStates;
     private ContentScrollListener scrollListener;
-    private float swipeStartX = 0;
-    private float swipeStartY = 0;
-    private boolean swiping = false;
-    private float swipeVelocityX = 0;
-    private long swipeLastAt = 0;
+    private int sort;
+    private final LinearLayout sortDock;
+    private final TextView status;
+    private long swipeLastAt;
+    private float swipeLastX;
+    private IntConsumer swipeListener;
+    private float swipeStartX;
+    private float swipeStartY;
+    private float swipeVelocityX;
+    private boolean swiping;
+
+    /* JADX INFO: Access modifiers changed from: private */
+    interface ImageAction {
+        void open(List<String> list, int i);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    interface RunnableAction {
+        void run();
+    }
 
     CommentsPanelView(Context context, BiliApi api, BiliExtras extras, long aid) {
         this(context, api, extras, aid, 1);
     }
 
-    CommentsPanelView(Context context, BiliApi api, BiliExtras extras, long aid,
-                      int commentType) {
+    CommentsPanelView(Context context, BiliApi api, BiliExtras extras, long aid, int commentType) {
         super(context);
+        this.adapter = new CommentAdapter();
+        this.pool = Executors.newSingleThreadExecutor();
+        this.replyPool = Executors.newFixedThreadPool(3);
+        this.main = new Handler(Looper.getMainLooper());
+        this.replyStates = new HashMap();
+        this.prefetchedReplies = new HashSet();
+        this.page = 1;
+        this.sort = 1;
+        this.loading = false;
+        this.hasMore = true;
+        this.destroyed = false;
+        this.swipeStartX = 0.0f;
+        this.swipeStartY = 0.0f;
+        this.swipeLastX = 0.0f;
+        this.swiping = false;
+        this.swipeVelocityX = 0.0f;
+        this.swipeLastAt = 0L;
         this.context = context;
         this.extras = extras;
         this.aid = aid;
         this.commentType = commentType;
         setBackgroundColor(NativeTheme.surface(context));
         setClickable(true);
-
         FrameLayout headerBar = new FrameLayout(context);
-        headerBar.setBackgroundColor(NativeTheme.isDark(context)
-            ? 0x94000000 : 0x57FFFFFF);
-        LayoutParams headerParams = new LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
-        headerParams.gravity = Gravity.TOP;
+        headerBar.setBackgroundColor(NativeTheme.glassBarColor(context));
+        FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 56.0f));
+        headerParams.gravity = 48;
         addView(headerBar, headerParams);
         View headerLine = new View(context);
         headerLine.setBackgroundColor(NativeTheme.hairline(context));
-        LayoutParams headerLineParams = new LayoutParams(
-            LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
-        headerLineParams.gravity = Gravity.BOTTOM;
-        headerLineParams.leftMargin = NativeTheme.dp(context, 18);
-        headerLineParams.rightMargin = NativeTheme.dp(context, 18);
+        FrameLayout.LayoutParams headerLineParams = new FrameLayout.LayoutParams(-1, Math.max(1, NativeTheme.dp(context, 0.5f)));
+        headerLineParams.gravity = 80;
+        headerLineParams.leftMargin = NativeTheme.dp(context, 18.0f);
+        headerLineParams.rightMargin = NativeTheme.dp(context, 18.0f);
         headerBar.addView(headerLine, headerLineParams);
-
         TextView heading = new TextView(context);
         heading.setText("评论");
         heading.setTextColor(NativeTheme.foreground(context));
-        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        heading.setTypeface(NativeTheme.titleTypeface());
-        LayoutParams headingParams = new LayoutParams(LayoutParams.WRAP_CONTENT,
-            NativeTheme.dp(context, 36));
-        headingParams.leftMargin = NativeTheme.dp(context, 18);
-        headingParams.topMargin = NativeTheme.dp(context, 10);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setTextSize(2, 16.0f);
+        heading.setLetterSpacing(0.01f);
+        heading.setTypeface(NativeTheme.bodyTypeface());
+        FrameLayout.LayoutParams headingParams = new FrameLayout.LayoutParams(-2, NativeTheme.dp(context, 36.0f));
+        headingParams.leftMargin = NativeTheme.dp(context, 18.0f);
+        headingParams.topMargin = NativeTheme.dp(context, 10.0f);
+        heading.setGravity(16);
         addView(heading, headingParams);
-
-        // The embedded comments dock matches iOS: no glass plate and no black
-        // selected pill, only two compact text choices with a bold active one.
-        sortDock = new LinearLayout(context);
-        sortDock.setOrientation(LinearLayout.HORIZONTAL);
-        sortDock.setGravity(Gravity.CENTER);
-        sortDock.setPadding(NativeTheme.dp(context, 5), 0,
-            NativeTheme.dp(context, 5), 0);
-        sortDock.setBackground(null);
-        sortDock.setElevation(0);
-        LayoutParams dockParams = new LayoutParams(
-            NativeTheme.dp(context, 105), NativeTheme.dp(context, 36));
-        dockParams.gravity = Gravity.TOP | Gravity.END;
-        dockParams.topMargin = NativeTheme.dp(context, 10);
-        dockParams.rightMargin = NativeTheme.dp(context, 14);
-        addView(sortDock, dockParams);
-
-        latest = new TextView(context);
-        hot = new TextView(context);
-        for (TextView button : new TextView[]{latest, hot}) {
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            button.setGravity(Gravity.CENTER);
+        this.sortDock = new LinearLayout(context);
+        this.sortDock.setOrientation(0);
+        this.sortDock.setGravity(17);
+        this.sortDock.setPadding(NativeTheme.dp(context, 5.0f), 0, NativeTheme.dp(context, 5.0f), 0);
+        this.sortDock.setBackground(null);
+        this.sortDock.setElevation(0.0f);
+        FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 105.0f), NativeTheme.dp(context, 36.0f));
+        dockParams.gravity = 8388661;
+        dockParams.topMargin = NativeTheme.dp(context, 10.0f);
+        dockParams.rightMargin = NativeTheme.dp(context, 14.0f);
+        addView(this.sortDock, dockParams);
+        this.latest = new TextView(context);
+        this.hot = new TextView(context);
+        TextView[] textViewArr = {this.latest, this.hot};
+        int i = 0;
+        while (i < 2) {
+            FrameLayout.LayoutParams headingParams2 = headingParams;
+            TextView button = textViewArr[i];
+            button.setTextSize(2, 14.0f);
+            button.setLetterSpacing(0.01f);
+            button.setGravity(17);
             button.setClickable(true);
-            sortDock.addView(button, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 46), NativeTheme.dp(context, 30)));
+            this.sortDock.addView(button, new LinearLayout.LayoutParams(NativeTheme.dp(context, 46.0f), NativeTheme.dp(context, 30.0f)));
+            i++;
+            headingParams = headingParams2;
+            dockParams = dockParams;
+            textViewArr = textViewArr;
         }
-        latest.setText("最新");
-        hot.setText("热门");
-        LinearLayout.LayoutParams latestParams =
-            (LinearLayout.LayoutParams) latest.getLayoutParams();
-        latestParams.rightMargin = NativeTheme.dp(context, 3);
-        latest.setLayoutParams(latestParams);
-        latest.setOnClickListener(v -> switchSort(0));
-        hot.setOnClickListener(v -> switchSort(1));
-
-        status = new TextView(context);
-        status.setTextColor(NativeTheme.secondary(context));
-        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        status.setGravity(Gravity.CENTER);
-        status.setVisibility(View.GONE);
-        LayoutParams statusParams = new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        statusParams.gravity = Gravity.CENTER;
-        addView(status, statusParams);
-
-        list = new RecyclerView(context);
-        list.setLayoutManager(new LinearLayoutManager(context));
-        list.setBackgroundColor(Color.TRANSPARENT);
-        // Replies are separate rows. Disable every item animation so inserting
-        // or removing reply rows can never make existing content fade, move or
-        // appear to change height.
-        list.setItemAnimator(null);
-        adapter.setHasStableIds(true);
-        list.setClipToPadding(false);
-        list.setPadding(0, NativeTheme.dp(context, 58), 0,
-            NativeTheme.dp(context, 120));
-        list.setAdapter(adapter);
-        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override public void onScrolled(@NonNull RecyclerView view, int dx, int dy) {
-                if (scrollListener != null && dy != 0) {
-                    scrollListener.onContentScroll(dy,
-                        view.computeVerticalScrollOffset());
-                }
-                if (!view.canScrollVertically(1)) load(false);
+        this.latest.setText("最新");
+        this.hot.setText("最热");
+        LinearLayout.LayoutParams latestParams = (LinearLayout.LayoutParams) this.latest.getLayoutParams();
+        latestParams.rightMargin = NativeTheme.dp(context, 3.0f);
+        this.latest.setLayoutParams(latestParams);
+        this.latest.setOnClickListener(new View.OnClickListener() {
+        final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.o11a1.videotest.CommentsPanelView$$ExternalSyntheticLambda1
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$0(view);
             }
         });
-        addView(list, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        this.hot.setOnClickListener(new View.OnClickListener() {
+        final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.o11a1.videotest.CommentsPanelView$$ExternalSyntheticLambda2
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$1(view);
+            }
+        });
+        this.status = new TextView(context);
+        this.status.setTextColor(NativeTheme.secondary(context));
+        this.status.setTextSize(2, 12.0f);
+        this.status.setGravity(17);
+        this.status.setVisibility(8);
+        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(-1, -2);
+        statusParams.gravity = 17;
+        addView(this.status, statusParams);
+        this.list = new RecyclerView(context);
+        this.list.setLayoutManager(new LinearLayoutManager(context));
+        this.list.setBackgroundColor(0);
+        this.list.setItemAnimator(null);
+        this.list.setHasFixedSize(true);
+        this.list.setItemViewCacheSize(10);
+        this.adapter.setHasStableIds(true);
+        this.list.setClipToPadding(false);
+        this.list.setPadding(0, NativeTheme.dp(context, 58.0f), 0, NativeTheme.dp(context, 96.0f));
+        this.list.setAdapter(this.adapter);
+        this.list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+        final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.o11a1.videotest.CommentsPanelView.1
+            @Override // androidx.recyclerview.widget.RecyclerView.OnScrollListener
+            public void onScrolled(RecyclerView view, int dx, int dy) {
+                if (CommentsPanelView.this.scrollListener != null && dy != 0) {
+                    CommentsPanelView.this.scrollListener.onContentScroll(dy, view.computeVerticalScrollOffset());
+                }
+                if (!view.canScrollVertically(1)) {
+                    CommentsPanelView.this.load(false);
+                }
+            }
+        });
+        FrameLayout contentHost = new FrameLayout(context);
+        contentHost.setBackgroundColor(NativeTheme.surface(context));
+        contentHost.addView(this.list, new FrameLayout.LayoutParams(-1, -1));
+        addView(contentHost, new FrameLayout.LayoutParams(-1, -1));
         FrostedBackdropView headerBlur = new FrostedBackdropView(context);
-        headerBlur.setSource(list);
-        LayoutParams headerBlurParams = new LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
-        headerBlurParams.gravity = Gravity.TOP;
+        headerBlur.setSource(contentHost);
+        headerBlur.setSolidColor(NativeTheme.solidGlassColor(context));
+        headerBlur.setFrameIntervalMs(30L);
+        headerBlur.setBlurRadiusDp(44.0f);
+        headerBlur.setGpuBlurEnabled(false);
+        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 56.0f));
+        headerBlurParams.gravity = 48;
         addView(headerBlur, headerBlurParams);
-        // The table fills the page and would otherwise sit above the header
-        // and swallow taps on the sort switch.
         headerBar.bringToFront();
-        sortDock.bringToFront();
+        this.sortDock.bringToFront();
         heading.bringToFront();
-        status.bringToFront();
+        this.status.bringToFront();
         updateSort();
         load(true);
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0(View v) {
+        Haptics.tap(v);
+        switchSort(0);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$1(View v) {
+        Haptics.tap(v);
+        switchSort(1);
+    }
+
     void setOnSwipeListener(IntConsumer value) {
-        swipeListener = value;
+        this.swipeListener = value;
     }
 
     void setOnDismissListener(Runnable value) {
-        dismissListener = value;
+        this.dismissListener = value;
     }
 
-    void dismissWithAnimation() {
-        dismissAnimated(1f);
+    /* JADX INFO: Access modifiers changed from: package-private */
+    public void dismissWithAnimation() {
+        dismissAnimated(1.0f);
     }
 
     private void dismissAnimated(float direction) {
-        if (dismissing) return;
-        dismissing = true;
-        animate()
-            .translationX(direction * getWidth())
-            .alpha(0f)
-            .scaleX(0.96f)
-            .scaleY(0.96f)
-            .setDuration(220)
-            .withEndAction(() -> {
-                if (dismissListener != null) dismissListener.run();
-            })
-            .start();
+        if (this.dismissing) {
+            return;
+        }
+        this.dismissing = true;
+        setClickable(false);
+        int width = getWidth();
+        if (width <= 0) {
+            if (this.dismissListener != null) {
+                this.dismissListener.run();
+                return;
+            }
+            return;
+        }
+        float startX = getTranslationX();
+        float targetX = (direction < 0.0f ? -1.0f : 1.0f) * width;
+        float remaining = Math.min(1.0f, Math.abs(targetX - startX) / Math.max(1.0f, width));
+        setPivotX(width / 2.0f);
+        setPivotY(getHeight() / 2.0f);
+        animate().cancel();
+        animate().translationX(targetX).alpha(0.0f).scaleX(0.94f).scaleY(0.94f).setInterpolator(new DecelerateInterpolator(1.4f)).setDuration(Math.max(150, Math.round((200.0f * remaining) + 140.0f))).withEndAction(new Runnable() {
+        final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.o11a1.videotest.CommentsPanelView$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$dismissAnimated$2();
+            }
+        }).start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$dismissAnimated$2() {
+        if (this.dismissListener != null) {
+            this.dismissListener.run();
+        }
+    }
+
+    private void springBackFromSwipe() {
+        if (getWidth() <= 0) {
+            return;
+        }
+        setPivotX(getWidth() / 2.0f);
+        setPivotY(getHeight() / 2.0f);
+        animate().cancel();
+        animate().translationX(0.0f).scaleX(1.0f).scaleY(1.0f).alpha(1.0f).setInterpolator(new DecelerateInterpolator(1.4f)).setDuration(180L).start();
     }
 
     void setOnContentScrollListener(ContentScrollListener value) {
-        scrollListener = value;
+        this.scrollListener = value;
     }
 
     private void switchSort(int next) {
-        if (next == sort) return;
-        sort = next;
+        if (next == this.sort) {
+            return;
+        }
+        this.sort = next;
         updateSort();
         load(true);
     }
 
     private void updateSort() {
-        for (int i = 0; i < 2; i++) {
-            TextView button = i == 0 ? latest : hot;
-            boolean on = (i == 0 && sort == 0) || (i == 1 && sort == 1);
-            button.setTextColor(on ? NativeTheme.foreground(context)
-                : NativeTheme.secondary(context));
-            button.setTypeface(Typeface.create(Typeface.SANS_SERIF,
-                on ? Typeface.BOLD : Typeface.NORMAL));
+        int i = 0;
+        while (i < 2) {
+            TextView button = i == 0 ? this.latest : this.hot;
+            boolean on = true;
+            if ((i != 0 || this.sort != 0) && (i != 1 || this.sort != 1)) {
+                on = false;
+            }
+            Context context = this.context;
+            button.setTextColor(on ? NativeTheme.foreground(context) : NativeTheme.secondary(context));
+            button.setTypeface(NativeTheme.boldTypeface());
             button.setBackground(null);
+            i++;
         }
     }
 
-    private void load(boolean reset) {
-        if (loading || (!hasMore && !reset)) return;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void load(final boolean reset) {
+        if (this.loading) {
+            return;
+        }
+        if (!this.hasMore && !reset) {
+            return;
+        }
         if (reset) {
-            page = 1;
-            hasMore = true;
-            adapter.clear();
-            replyStates.clear();
+            this.page = 1;
+            this.hasMore = true;
+            this.adapter.clear();
+            this.replyStates.clear();
         }
-        loading = true;
-        if (adapter.getItemCount() == 0) {
-            status.setText("正在加载评论…");
-            status.setVisibility(View.VISIBLE);
+        this.loading = true;
+        if (this.adapter.getItemCount() == 0) {
+            this.status.setText("正在加载评论…");
+            this.status.setVisibility(0);
         }
-        final int requestPage = page;
-        final int requestSort = sort;
-        pool.execute(() -> {
-            JSONObject result = extras.comments(aid, requestPage, requestSort, commentType);
-            final JSONObject value = result;
-            main.post(() -> {
-                if (destroyed) return;
-                loading = false;
-                if (value == null || !value.optBoolean("ok", false)) {
-                    status.setText(value == null ? "评论加载失败"
-                        : value.optString("error", "评论加载失败"));
-                    status.setVisibility(View.VISIBLE);
-                    return;
-                }
-                List<CommentItem> rows = new ArrayList<>();
-                JSONArray array = value.optJSONArray("items");
-                if (array != null) {
-                    for (int i = 0; i < array.length(); i++) {
-                        JSONObject row = array.optJSONObject(i);
-                        if (row != null) rows.add(CommentItem.from(row));
-                    }
-                }
-                if (reset) adapter.setItems(rows);
-                else adapter.append(rows);
-                page += 1;
-                hasMore = value.optBoolean("hasMore", rows.size() >= 20);
-                if (adapter.getItemCount() == 0) {
-                    status.setText("还没有评论");
-                    status.setVisibility(View.VISIBLE);
-                } else {
-                    status.setVisibility(View.GONE);
-                }
-            });
+        final int requestPage = this.page;
+        final int requestSort = this.sort;
+        this.pool.execute(new Runnable() {
+        final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.o11a1.videotest.CommentsPanelView$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$load$4(requestPage, requestSort, reset);
+            }
         });
     }
 
-    private void toggleReplies(CommentItem item) {
-        if (item == null || item.rpid <= 0 || item.rcount <= 0) return;
-        ReplyState state = replyStates.get(item.rpid);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$load$4(int requestPage, int requestSort, final boolean reset) {
+        final JSONObject value = this.extras.comments(this.aid, requestPage, requestSort, this.commentType);
+        this.main.post(new Runnable() {
+        final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.o11a1.videotest.CommentsPanelView$$ExternalSyntheticLambda5
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$load$3(value, reset);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$load$3(JSONObject value, boolean reset) {
+        if (this.destroyed) {
+            return;
+        }
+        this.loading = false;
+        if (value == null || !value.optBoolean("ok", false)) {
+            this.status.setText(value != null ? value.optString("error", "评论加载失败") : "评论加载失败");
+            this.status.setVisibility(0);
+            return;
+        }
+        ArrayList<CommentItem> rows = new ArrayList<>();
+        JSONArray array = value.optJSONArray("items");
+        if (array != null) {
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject row = array.optJSONObject(i);
+                if (row != null) {
+                    rows.add(CommentItem.from(row));
+                }
+            }
+        }
+        if (reset) {
+            this.adapter.setItems(rows);
+        } else {
+            this.adapter.append(rows);
+        }
+        this.prefetchedReplies.clear();
+        this.page++;
+        this.hasMore = value.optBoolean("hasMore", rows.size() >= 20);
+        if (this.adapter.getItemCount() == 0) {
+            this.status.setText("还没有评论…");
+            this.status.setVisibility(0);
+        } else {
+            this.status.setVisibility(8);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void toggleReplies(CommentItem item) {
+        if (item == null || item.rpid <= 0 || item.rcount <= 0) {
+            return;
+        }
+        Haptics.tap(this);
+        ReplyState state = this.replyStates.get(Long.valueOf(item.rpid));
         if (state == null) {
             state = new ReplyState();
             state.total = item.rcount;
-            replyStates.put(item.rpid, state);
+            this.replyStates.put(Long.valueOf(item.rpid), state);
         }
         if (state.expanded) {
             state.expanded = false;
             commitRowChange(item.rpid);
             return;
         }
-        if (state.pendingExpand) return;
-        state.expanded = true;
-        if (!state.loadedOnce && !state.loading) {
-            // Do not insert a loading row: the comment row never changes. The
-            // first real replies are inserted together when they arrive.
-            state.pendingExpand = true;
-            fetchReplyPage(item.rpid, 1, true);
-        } else {
+        if (state.pendingExpand) {
+            return;
+        }
+        if (state.loadedOnce) {
+            state.expanded = true;
             commitRowChange(item.rpid);
+            return;
+        }
+        state.pendingExpand = true;
+        state.expanded = true;
+        if (!state.loading) {
+            fetchReplyPage(item.rpid, 1, true);
         }
     }
 
-    private void loadMoreReplies(CommentItem item) {
-        if (item == null) return;
-        ReplyState state = replyStates.get(item.rpid);
-        if (state == null || state.loading) return;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void prefetchReplies(CommentItem item) {
+        if (item == null || item.rpid <= 0 || item.rcount <= 0 || this.prefetchedReplies.size() >= 12 || !this.prefetchedReplies.add(Long.valueOf(item.rpid))) {
+            return;
+        }
+        ReplyState state = this.replyStates.get(Long.valueOf(item.rpid));
+        if (state != null && (state.loading || state.loadedOnce)) {
+            return;
+        }
+        if (state == null) {
+            ReplyState state2 = new ReplyState();
+            state2.total = item.rcount;
+            this.replyStates.put(Long.valueOf(item.rpid), state2);
+        }
+        fetchReplyPage(item.rpid, 1, false, true);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void loadMoreReplies(CommentItem item) {
+        if (item == null) {
+            return;
+        }
+        Haptics.tap(this);
+        ReplyState state = this.replyStates.get(Long.valueOf(item.rpid));
+        if (state == null || state.loading) {
+            return;
+        }
         if (state.loadedOnce && state.visible < state.items.size()) {
-            // Reveal the page already in memory first. This only inserts new
-            // reply rows; the existing replies and the comment never change.
             state.visible = Math.min(state.items.size(), state.visible + 5);
             state.hasMore = state.visible < state.items.size() || state.serverMore;
             state.exhausted = !state.hasMore;
             commitRowChange(item.rpid);
             return;
         }
-        if (state.loadedOnce && !state.hasMore) return;
+        if (state.loadedOnce && !state.hasMore) {
+            return;
+        }
         if (!state.loadedOnce) {
             fetchReplyPage(item.rpid, 1, true);
         } else {
@@ -357,238 +499,291 @@ final class CommentsPanelView extends FrameLayout {
     }
 
     private void fetchReplyPage(long rpid, int requestPage, boolean expand) {
-        ReplyState state = replyStates.get(rpid);
-        if (state == null) return;
-        state.loading = true;
-        // The "load more" row has a fixed height, so changing its label to
-        // 加载中 cannot alter the layout. The comment row is never touched.
-        if (state.expanded) adapter.notifyMoreChanged(rpid);
-        pool.execute(() -> {
-            JSONObject result = extras.commentsReplies(aid, rpid, requestPage, commentType);
-            final JSONObject value = result;
-            main.post(() -> {
-                if (destroyed) return;
-                ReplyState current = replyStates.get(rpid);
-                if (current == null) return;
-                current.loading = false;
-                current.pendingExpand = false;
-                if (value == null || !value.optBoolean("ok", false)) {
-                    if (current.items.isEmpty()) {
-                        current.hasMore = false;
-                        current.expanded = false;
-                    } else {
-                        current.hasMore = true;
-                    }
-                    commitRowChange(rpid);
-                    return;
-                }
-                JSONArray array = value.optJSONArray("items");
-                if (array != null) {
-                    Set<Long> ids = new HashSet<>();
-                    for (CommentItem existing : current.items) ids.add(existing.rpid);
-                    for (int i = 0; i < array.length(); i++) {
-                        JSONObject row = array.optJSONObject(i);
-                        if (row == null) continue;
-                        CommentItem item = CommentItem.from(row);
-                        if (item.rpid <= 0 || !ids.add(item.rpid)) continue;
-                        current.items.add(item);
-                    }
-                }
-                current.loadedOnce = true;
-                current.nextPage = requestPage + 1;
-                int total = value.optInt("count", current.total);
-                current.total = Math.max(current.total, total);
-                int previous = current.visible;
-                if (expand) {
-                    current.visible = Math.min(5, current.items.size());
-                } else {
-                    current.visible = Math.min(current.items.size(), previous + 5);
-                }
-                current.serverMore = value.optBoolean("hasMore", false);
-                current.hasMore = current.visible < current.items.size()
-                    || current.serverMore;
-                if (!expand) current.exhausted = !current.hasMore;
-                if (current.visible == 0 && !current.items.isEmpty()) {
-                    current.visible = Math.min(5, current.items.size());
-                }
-                commitRowChange(rpid);
-            });
-        });
+        fetchReplyPage(rpid, requestPage, expand, false);
     }
 
-    /**
-     * Insert/remove reply rows for one comment without touching that comment
-     * row. Existing rows keep their measured height; only the visible scroll
-     * anchor is corrected by stable item id.
-     */
-    private void commitRowChange(long rpid) {
-        LinearLayoutManager manager = (LinearLayoutManager) list.getLayoutManager();
-        if (manager == null) {
-            adapter.rebuildRoot(rpid);
-            adapter.notifyMoreChanged(rpid);
+    private void fetchReplyPage(final long rpid, final int requestPage, final boolean expand, final boolean prefetch) {
+        ReplyState state = this.replyStates.get(Long.valueOf(rpid));
+        if (state == null) {
             return;
         }
-        final int anchorPosition = manager.findFirstVisibleItemPosition();
-        final RecyclerView.ViewHolder anchorHolder = anchorPosition == RecyclerView.NO_POSITION
-            ? null : list.findViewHolderForAdapterPosition(anchorPosition);
-        final long anchorId = anchorHolder == null
-            ? RecyclerView.NO_ID : anchorHolder.getItemId();
-        final int anchorTop = anchorHolder == null ? 0 : anchorHolder.itemView.getTop();
-        adapter.rebuildRoot(rpid);
-        // The more row keeps its 66dp height; only its label/state may change.
-        adapter.notifyMoreChanged(rpid);
-        if (anchorHolder == null || anchorId == RecyclerView.NO_ID) return;
-        list.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            @Override public void onLayoutChange(View v, int left, int top, int right,
-                                                 int bottom, int oldLeft, int oldTop,
-                                                 int oldRight, int oldBottom) {
-                list.removeOnLayoutChangeListener(this);
-                RecyclerView.ViewHolder again = list.findViewHolderForItemId(anchorId);
-                if (again == null) return;
-                int delta = again.itemView.getTop() - anchorTop;
-                if (delta != 0) list.scrollBy(0, delta);
+        state.loading = true;
+        if (state.expanded) {
+            this.adapter.notifyMoreChanged(rpid);
+        }
+        this.replyPool.execute(new Runnable() {
+        final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.o11a1.videotest.CommentsPanelView$$ExternalSyntheticLambda4
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$fetchReplyPage$6(rpid, requestPage, expand, prefetch);
             }
         });
     }
 
-    void destroy() {
-        destroyed = true;
-        pool.shutdownNow();
-        main.removeCallbacksAndMessages(null);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$fetchReplyPage$6(final long rpid, final int requestPage, final boolean expand, final boolean prefetch) {
+        final JSONObject value = this.extras.commentsReplies(this.aid, rpid, requestPage, this.commentType);
+        this.main.post(new Runnable() {
+        final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.o11a1.videotest.CommentsPanelView$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$fetchReplyPage$5(rpid, expand, value, prefetch, requestPage);
+            }
+        });
     }
 
-    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                swipeStartX = event.getX();
-                swipeStartY = event.getY();
-                swipeVelocityX = 0;
-                swipeLastAt = System.currentTimeMillis();
-                swiping = false;
-                return false;
-            case MotionEvent.ACTION_MOVE:
-                float dx = event.getX() - swipeStartX;
-                float dy = event.getY() - swipeStartY;
-                if (!swiping && Math.abs(dx) > NativeTheme.dp(context, 24)
-                    && Math.abs(dx) > Math.abs(dy) * 1.4f) {
-                    swiping = true;
-                    return true;
-                }
-                return false;
-            default:
-                return false;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$fetchReplyPage$5(long rpid, boolean expand, JSONObject value, boolean prefetch, int requestPage) {
+        ReplyState current;
+        boolean wantsExpand;
+        if (this.destroyed || (current = this.replyStates.get(Long.valueOf(rpid))) == null) {
+            return;
         }
-    }
-
-    @Override public boolean onTouchEvent(MotionEvent event) {
-        if (!swiping) return super.onTouchEvent(event);
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_MOVE:
-                long now = System.currentTimeMillis();
-                float dx = event.getX() - swipeStartX;
-                if (now - swipeLastAt > 0) {
-                    swipeVelocityX = dx / Math.max(0.001f, (now - swipeLastAt) / 1000f);
-                }
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                float upDx = event.getX() - swipeStartX;
-                boolean horizontal = Math.abs(upDx) > getWidth() * 0.16f
-                    || Math.abs(swipeVelocityX) > 420f;
-                boolean edge = swipeStartX <= getWidth() * 0.25f
-                    || swipeStartX >= getWidth() * 0.75f;
-                swiping = false;
-                if (horizontal) {
-                    float direction = Math.abs(upDx) > 2f ? upDx : swipeVelocityX;
-                    if (edge && dismissListener != null) {
-                        performHapticFeedback(
-                            android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-                        dismissAnimated(direction < 0 ? -1f : 1f);
-                    } else if (dismissListener != null) {
-                        performHapticFeedback(
-                            android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-                        switchSort(direction < 0 ? 1 : 0);
-                    } else if (swipeListener != null) {
-                        swipeListener.accept(upDx < 0 ? 1 : -1);
+        boolean z = false;
+        current.loading = false;
+        if (!expand && !current.pendingExpand) {
+            wantsExpand = false;
+        } else {
+            wantsExpand = true;
+        }
+        current.pendingExpand = false;
+        if (value == null || !value.optBoolean("ok", false)) {
+            if (current.items.isEmpty()) {
+                current.hasMore = false;
+                current.expanded = false;
+            } else {
+                current.hasMore = true;
+            }
+            if (wantsExpand || !prefetch) {
+                commitRowChange(rpid);
+                return;
+            }
+            return;
+        }
+        JSONArray array = value.optJSONArray("items");
+        if (array != null) {
+            HashSet<Long> ids = new HashSet<>();
+            for (CommentItem existing : current.items) {
+                ids.add(Long.valueOf(existing.rpid));
+            }
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject row = array.optJSONObject(i);
+                if (row != null) {
+                    CommentItem item = CommentItem.from(row);
+                    if (item.rpid > 0 && ids.add(Long.valueOf(item.rpid))) {
+                        current.items.add(item);
                     }
                 }
+            }
+        }
+        current.loadedOnce = true;
+        current.nextPage = requestPage + 1;
+        int total = value.optInt("count", current.total);
+        current.total = Math.max(current.total, total);
+        int previous = current.visible;
+        current.visible = (wantsExpand || prefetch) ? Math.min(5, current.items.size()) : Math.min(current.items.size(), previous + 5);
+        current.serverMore = value.optBoolean("hasMore", false);
+        if (current.visible < current.items.size() || current.serverMore) {
+            z = true;
+        }
+        current.hasMore = z;
+        current.expanded = wantsExpand;
+        if (!prefetch) {
+            current.exhausted = !current.hasMore;
+        }
+        if (current.visible == 0 && !current.items.isEmpty()) {
+            current.visible = Math.min(5, current.items.size());
+        }
+        if (wantsExpand || !prefetch) {
+            commitRowChange(rpid);
+        }
+    }
+
+    private void commitRowChange(long rpid) {
+        LinearLayoutManager manager = (LinearLayoutManager) this.list.getLayoutManager();
+        if (manager == null) {
+            this.adapter.rebuildRoot(rpid);
+            this.adapter.notifyMoreChanged(rpid);
+            return;
+        }
+        int anchorPosition = manager.findFirstVisibleItemPosition();
+        RecyclerView.ViewHolder anchorHolder = anchorPosition == -1 ? null : this.list.findViewHolderForAdapterPosition(anchorPosition);
+        final long anchorId = anchorHolder == null ? -1L : anchorHolder.getItemId();
+        final int anchorTop = anchorHolder == null ? 0 : anchorHolder.itemView.getTop();
+        this.adapter.rebuildRoot(rpid);
+        this.adapter.notifyMoreChanged(rpid);
+        if (anchorHolder == null || anchorId == -1) {
+            return;
+        }
+        this.list.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+        final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.o11a1.videotest.CommentsPanelView.2
+            @Override // android.view.View.OnLayoutChangeListener
+            public void onLayoutChange(View v, int left, int top, int right, int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                int delta;
+                CommentsPanelView.this.list.removeOnLayoutChangeListener(this);
+                RecyclerView.ViewHolder again = CommentsPanelView.this.list.findViewHolderForItemId(anchorId);
+                if (again != null && (delta = again.itemView.getTop() - anchorTop) != 0) {
+                    CommentsPanelView.this.list.scrollBy(0, delta);
+                }
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: package-private */
+    public void destroy() {
+        this.destroyed = true;
+        animate().cancel();
+        this.pool.shutdownNow();
+        this.replyPool.shutdownNow();
+        this.main.removeCallbacksAndMessages(null);
+    }
+
+    private void trackSwipeVelocity(MotionEvent event) {
+        long now = System.currentTimeMillis();
+        float x = event.getX();
+        long dt = now - this.swipeLastAt;
+        if (dt > 0) {
+            float step = x - this.swipeLastX;
+            float instant = step / (dt / 1000.0f);
+            this.swipeVelocityX = (this.swipeVelocityX * 0.35f) + (0.65f * instant);
+        }
+        this.swipeLastX = x;
+        this.swipeLastAt = now;
+    }
+
+    @Override // android.view.ViewGroup
+    public boolean onInterceptTouchEvent(MotionEvent event) {
+        if (this.dismissing) {
+            return false;
+        }
+        switch (event.getActionMasked()) {
+            case 0:
+                animate().cancel();
+                setTranslationX(0.0f);
+                setScaleX(1.0f);
+                setScaleY(1.0f);
+                setAlpha(1.0f);
+                this.swipeStartX = event.getX();
+                this.swipeStartY = event.getY();
+                this.swipeLastX = this.swipeStartX;
+                this.swipeVelocityX = 0.0f;
+                this.swipeLastAt = System.currentTimeMillis();
+                this.swiping = false;
+                return false;
+            case 1:
+            default:
+                return false;
+            case 2:
+                float dx = event.getX() - this.swipeStartX;
+                float dy = event.getY() - this.swipeStartY;
+                if (this.swiping || Math.abs(dx) <= NativeTheme.dp(this.context, 24.0f) || Math.abs(dx) <= Math.abs(dy) * 1.4f) {
+                    return false;
+                }
+                this.swiping = true;
+                return true;
+        }
+    }
+
+    @Override // android.view.View
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!this.swiping) {
+            return super.onTouchEvent(event);
+        }
+        switch (event.getActionMasked()) {
+            case 1:
+            case 3:
+                trackSwipeVelocity(event);
+                int width = Math.max(1, getWidth());
+                float upDx = event.getX() - this.swipeStartX;
+                boolean horizontal = Math.abs(upDx) > ((float) width) * 0.16f || Math.abs(this.swipeVelocityX) > 420.0f;
+                float direction = Math.abs(upDx) > 2.0f ? upDx : this.swipeVelocityX;
+                boolean cancelled = event.getActionMasked() == 3;
+                this.swiping = false;
+                if (horizontal && !cancelled) {
+                    springBackFromSwipe();
+                    if (this.dismissListener != null) {
+                        performHapticFeedback(1);
+                        switchSort(direction < 0.0f ? 1 : 0);
+                    } else if (this.swipeListener != null) {
+                        this.swipeListener.accept(upDx < 0.0f ? 1 : -1);
+                    }
+                } else if (getTranslationX() != 0.0f) {
+                    springBackFromSwipe();
+                }
+                return true;
+            case 2:
+                trackSwipeVelocity(event);
                 return true;
             default:
                 return true;
         }
     }
 
-    private static final int ROW_COMMENT = 0;
-    private static final int ROW_REPLY = 1;
-    private static final int ROW_MORE = 2;
-
-    private static final class Row {
-        final int type;
-        final CommentItem item;
-        final long root;
-
-        Row(int type, CommentItem item, long root) {
-            this.type = type;
-            this.item = item;
-            this.root = root;
+    static Drawable tinted(Context context, int resource, int color) {
+        Drawable drawable2 = context.getDrawable(resource);
+        if (drawable2 == null) {
+            return null;
         }
-
-        static Row comment(CommentItem item) {
-            return new Row(ROW_COMMENT, item, item.rpid);
-        }
-
-        static Row reply(CommentItem item, long root) {
-            return new Row(ROW_REPLY, item, root);
-        }
-
-        static Row more(CommentItem root) {
-            return new Row(ROW_MORE, root, root.rpid);
-        }
+        int size = NativeTheme.dp(context, 9.5f);
+        Drawable drawable3 = drawable2.mutate();
+        drawable3.setTint(color);
+        drawable3.setBounds(0, 0, size, size);
+        Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        drawable3.draw(canvas);
+        return new BitmapDrawable(context.getResources(), bitmap);
     }
 
-    /**
-     * Comments and replies are separate RecyclerView rows. This is deliberate:
-     * adding more replies only inserts new rows, so an existing comment or
-     * reply row is never re-measured and can never change height.
-     */
-    private final class CommentAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
-        private final List<CommentItem> comments = new ArrayList<>();
-        private final List<Row> rows = new ArrayList<>();
+    /* JADX INFO: Access modifiers changed from: private */
+    final class CommentAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+        private final List<CommentItem> comments;
+        private final List<Row> rows;
+
+        private CommentAdapter() {
+            this.comments = new ArrayList();
+            this.rows = new ArrayList();
+        }
 
         void clear() {
-            comments.clear();
-            rows.clear();
+            this.comments.clear();
+            this.rows.clear();
             notifyDataSetChanged();
         }
 
         void setItems(List<CommentItem> values) {
-            comments.clear();
-            if (values != null) comments.addAll(values);
+            this.comments.clear();
+            if (values != null) {
+                this.comments.addAll(values);
+            }
             rebuildAll();
             notifyDataSetChanged();
         }
 
         void append(List<CommentItem> values) {
-            if (values == null || values.isEmpty()) return;
-            int start = rows.size();
+            if (values == null || values.isEmpty()) {
+                return;
+            }
+            int start = this.rows.size();
             for (CommentItem item : values) {
-                comments.add(item);
-                rows.add(Row.comment(item));
+                this.comments.add(item);
+                this.rows.add(Row.comment(item));
             }
             notifyItemRangeInserted(start, values.size());
         }
 
         private void rebuildAll() {
-            rows.clear();
-            for (CommentItem item : comments) {
-                rows.add(Row.comment(item));
-                appendReplyRows(rows, item);
+            this.rows.clear();
+            for (CommentItem item : this.comments) {
+                this.rows.add(Row.comment(item));
+                appendReplyRows(this.rows, item);
             }
         }
 
         private void appendReplyRows(List<Row> target, CommentItem root) {
-            ReplyState state = replyStates.get(root.rpid);
-            if (state == null || !state.expanded) return;
+            ReplyState state = (ReplyState) CommentsPanelView.this.replyStates.get(Long.valueOf(root.rpid));
+            if (state == null || !state.expanded) {
+                return;
+            }
             int shown = Math.min(state.visible, state.items.size());
             for (int i = 0; i < shown; i++) {
                 target.add(Row.reply(state.items.get(i), root.rpid));
@@ -599,162 +794,195 @@ final class CommentsPanelView extends FrameLayout {
         }
 
         private int indexOfCommentRow(long rpid) {
-            for (int i = 0; i < rows.size(); i++) {
-                Row row = rows.get(i);
-                if (row.type == ROW_COMMENT && row.item.rpid == rpid) return i;
+            for (int i = 0; i < this.rows.size(); i++) {
+                Row row = this.rows.get(i);
+                if (row.type == 0 && row.item.rpid == rpid) {
+                    return i;
+                }
             }
             return -1;
         }
 
         private int indexOfMoreRow(long rpid) {
-            for (int i = 0; i < rows.size(); i++) {
-                Row row = rows.get(i);
-                if (row.type == ROW_MORE && row.root == rpid) return i;
+            for (int i = 0; i < this.rows.size(); i++) {
+                Row row = this.rows.get(i);
+                if (row.type == 2 && row.root == rpid) {
+                    return i;
+                }
             }
             return -1;
         }
 
-        /**
-         * Diff only the reply slice that belongs to one comment row. Existing
-         * reply Row objects and their holders are kept, so no existing reply
-         * is rebound or re-measured when more replies arrive.
-         */
         void rebuildRoot(long rpid) {
+            int var10_12 = 0;
             int commentIndex = indexOfCommentRow(rpid);
-            if (commentIndex < 0) return;
-            int start = commentIndex + 1;
-            int end = start;
-            while (end < rows.size() && rows.get(end).type != ROW_COMMENT) end++;
-            List<Row> current = new ArrayList<>(rows.subList(start, end));
-            List<Row> desired = new ArrayList<>();
-            appendReplyRows(desired, rows.get(commentIndex).item);
-            Map<Long, Row> existing = new HashMap<>();
-            for (Row row : current) existing.put(rowKey(row), row);
-            List<Row> merged = new ArrayList<>(desired.size());
-            for (Row row : desired) {
-                Row old = existing.remove(rowKey(row));
-                merged.add(old == null ? row : old);
+            if (commentIndex < 0) {
+                return;
             }
-            int prefix = 0;
+            int end = commentIndex + 1;
+            while (end < this.rows.size() && this.rows.get(end).type != 0) {
+                end++;
+            }
+            ArrayList<Row> current = new ArrayList<>(this.rows.subList(end, end));
+            ArrayList<Row> desired = new ArrayList<>();
+            appendReplyRows(desired, this.rows.get(commentIndex).item);
+            HashMap<Long, Row> existing = new HashMap<>();
+            for (Row row : current) {
+                existing.put(Long.valueOf(rowKey(row)), row);
+            }
+            ArrayList<Row> merged = new ArrayList<>(desired.size());
+            for (Row row2 : desired) {
+                Row old = existing.remove(Long.valueOf(rowKey(row2)));
+                merged.add(old == null ? row2 : old);
+            }
             int maxPrefix = Math.min(current.size(), merged.size());
-            while (prefix < maxPrefix && current.get(prefix) == merged.get(prefix)) {
-                prefix++;
+            while (var10_12 < maxPrefix && current.get(var10_12) == merged.get(var10_12)) {
+                var10_12++;
             }
+            int maxSuffix = Math.min(current.size() - var10_12, merged.size() - var10_12);
             int suffix = 0;
-            int maxSuffix = Math.min(current.size() - prefix, merged.size() - prefix);
-            while (suffix < maxSuffix
-                && current.get(current.size() - 1 - suffix)
-                    == merged.get(merged.size() - 1 - suffix)) {
+            while (suffix < maxSuffix && current.get((current.size() - 1) - suffix) == merged.get((merged.size() - 1) - suffix)) {
                 suffix++;
             }
-            int removed = current.size() - prefix - suffix;
-            int inserted = merged.size() - prefix - suffix;
+            int removed = (current.size() - var10_12) - suffix;
+            int inserted = (merged.size() - var10_12) - suffix;
             if (removed > 0) {
-                rows.subList(start + prefix, start + prefix + removed).clear();
-                notifyItemRangeRemoved(start + prefix, removed);
+                this.rows.subList(end + var10_12, end + var10_12 + removed).clear();
+                notifyItemRangeRemoved(end + var10_12, removed);
             }
             if (inserted > 0) {
-                rows.addAll(start + prefix,
-                    merged.subList(prefix, prefix + inserted));
-                notifyItemRangeInserted(start + prefix, inserted);
+                this.rows.addAll(end + var10_12, merged.subList(var10_12, var10_12 + inserted));
+                notifyItemRangeInserted(end + var10_12, inserted);
             }
         }
 
         private long rowKey(Row row) {
-            return row.type == ROW_MORE ? -row.root : row.item.rpid;
+            return row.type == 2 ? -row.root : row.item.rpid;
         }
 
         void notifyMoreChanged(long rpid) {
             int index = indexOfMoreRow(rpid);
-            if (index >= 0) notifyItemChanged(index);
+            if (index >= 0) {
+                notifyItemChanged(index);
+            }
         }
 
-        @Override public long getItemId(int position) {
-            Row row = rows.get(position);
-            if (row.type == ROW_MORE) return -row.root;
+        private void toggleRoot(long rpid) {
+            for (CommentItem item : this.comments) {
+                if (item.rpid == rpid) {
+                    CommentsPanelView.this.toggleReplies(item);
+                    return;
+                }
+            }
+        }
+
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public long getItemId(int position) {
+            Row row = this.rows.get(position);
+            if (row.type == 2) {
+                return -row.root;
+            }
             return row.item.rpid;
         }
 
-        @Override public int getItemViewType(int position) {
-            return rows.get(position).type;
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public int getItemViewType(int position) {
+            return this.rows.get(position).type;
         }
 
-        @NonNull @Override
-        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            if (viewType == ROW_REPLY) {
-                ReplyRow row = new ReplyRow(context);
-                row.setLayoutParams(new RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            if (viewType == 1) {
+                ReplyRow row = new ReplyRow(CommentsPanelView.this.context);
+                row.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
                 return new ReplyHolder(row);
             }
-            if (viewType == ROW_MORE) {
-                MoreRow row = new MoreRow(context);
-                row.setLayoutParams(new RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                return new MoreHolder(row);
+            if (viewType == 2) {
+                MoreRow row2 = new MoreRow(CommentsPanelView.this.context);
+                row2.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
+                return new MoreHolder(row2);
             }
-            CommentRow row = new CommentRow(context);
-            row.setLayoutParams(new RecyclerView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return new CommentHolder(row);
+            CommentRow row3 = new CommentRow(CommentsPanelView.this.context);
+            row3.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
+            return new CommentHolder(row3);
         }
 
-        @Override public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-            Row row = rows.get(position);
-            ImageAction image = (urls, start) -> CommentImageViewer.show(context, urls, start);
-            if (row.type == ROW_REPLY) {
-                ((ReplyHolder) holder).row.setItem(row.item, image);
-            } else if (row.type == ROW_MORE) {
-                ((MoreHolder) holder).row.setItem(row.item,
-                    replyStates.get(row.root), () -> loadMoreReplies(row.item));
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+            final Row row = this.rows.get(position);
+            ImageAction image = new ImageAction() {
+        final CommentAdapter f$0 = CommentAdapter.this; // from class: com.o11a1.videotest.CommentsPanelView$CommentAdapter$$ExternalSyntheticLambda0
+                @Override // com.o11a1.videotest.CommentsPanelView.ImageAction
+                public final void open(List list, int i) {
+                    this.f$0.lambda$onBindViewHolder$0(list, i);
+                }
+            };
+            if (row.type == 1) {
+                ((ReplyHolder) holder).row.setItem(row.item, image, new RunnableAction() {
+        final CommentAdapter f$0 = CommentAdapter.this; // from class: com.o11a1.videotest.CommentsPanelView$CommentAdapter$$ExternalSyntheticLambda1
+                    @Override // com.o11a1.videotest.CommentsPanelView.RunnableAction
+                    public final void run() {
+                        this.f$0.lambda$onBindViewHolder$1(row);
+                    }
+                });
             } else {
-                ((CommentHolder) holder).row.setItem(row.item,
-                    replyStates.get(row.item.rpid),
-                    () -> toggleReplies(row.item), image, position != 0);
+                if (row.type == 2) {
+                    ((MoreHolder) holder).row.setItem(row.item, (ReplyState) CommentsPanelView.this.replyStates.get(Long.valueOf(row.root)), new RunnableAction() {
+        final CommentAdapter f$0 = CommentAdapter.this; // from class: com.o11a1.videotest.CommentsPanelView$CommentAdapter$$ExternalSyntheticLambda2
+                        @Override // com.o11a1.videotest.CommentsPanelView.RunnableAction
+                        public final void run() {
+                            this.f$0.lambda$onBindViewHolder$2(row);
+                        }
+                    }, new RunnableAction() {
+        final CommentAdapter f$0 = CommentAdapter.this; // from class: com.o11a1.videotest.CommentsPanelView$CommentAdapter$$ExternalSyntheticLambda3
+                        @Override // com.o11a1.videotest.CommentsPanelView.RunnableAction
+                        public final void run() {
+                            this.f$0.lambda$onBindViewHolder$3(row);
+                        }
+                    });
+                    return;
+                }
+                final CommentItem item = row.item;
+                CommentsPanelView.this.prefetchReplies(item);
+                ((CommentHolder) holder).row.setItem(item, (ReplyState) CommentsPanelView.this.replyStates.get(Long.valueOf(item.rpid)), new RunnableAction() {
+        final CommentAdapter f$0 = CommentAdapter.this; // from class: com.o11a1.videotest.CommentsPanelView$CommentAdapter$$ExternalSyntheticLambda4
+                    @Override // com.o11a1.videotest.CommentsPanelView.RunnableAction
+                    public final void run() {
+                        this.f$0.lambda$onBindViewHolder$4(item);
+                    }
+                }, image, position != 0);
             }
         }
 
-        @Override public int getItemCount() {
-            return rows.size();
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onBindViewHolder$0(List urls, int start) {
+            CommentImageViewer.show(CommentsPanelView.this.context, urls, start);
         }
-    }
 
-    private static final class CommentHolder extends RecyclerView.ViewHolder {
-        final CommentRow row;
-        CommentHolder(CommentRow row) {
-            super(row);
-            this.row = row;
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onBindViewHolder$1(Row row) {
+            toggleRoot(row.root);
         }
-    }
 
-    private static final class ReplyHolder extends RecyclerView.ViewHolder {
-        final ReplyRow row;
-        ReplyHolder(ReplyRow row) {
-            super(row);
-            this.row = row;
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onBindViewHolder$2(Row row) {
+            CommentsPanelView.this.loadMoreReplies(row.item);
         }
-    }
 
-    private static final class MoreHolder extends RecyclerView.ViewHolder {
-        final MoreRow row;
-        MoreHolder(MoreRow row) {
-            super(row);
-            this.row = row;
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onBindViewHolder$3(Row row) {
+            toggleRoot(row.root);
         }
-    }
 
-    private static final class ReplyState {
-        final List<CommentItem> items = new ArrayList<>();
-        int visible = 0;
-        int nextPage = 1;
-        int total = 0;
-        boolean hasMore = true;
-        boolean loading = false;
-        boolean expanded = false;
-        boolean loadedOnce = false;
-        boolean pendingExpand = false;
-        boolean exhausted = false;
-        boolean serverMore = false;
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onBindViewHolder$4(CommentItem item) {
+            CommentsPanelView.this.toggleReplies(item);
+        }
+
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public int getItemCount() {
+            return this.rows.size();
+        }
     }
 
     static final class CommentItem {
@@ -766,29 +994,43 @@ final class CommentsPanelView extends FrameLayout {
         int rcount = 0;
         long time = 0;
         String location = "";
-        final List<String> images = new ArrayList<>();
-        /** Width / height for each image, aligned with {@link #images}. */
-        final List<Float> imageRatios = new ArrayList<>();
+        final List<String> images = new ArrayList();
+        final List<Float> imageRatios = new ArrayList();
+        final Map<String, String> emotes = new HashMap();
+
+        CommentItem() {
+        }
 
         static CommentItem from(JSONObject json) {
             CommentItem item = new CommentItem();
-            item.rpid = json.optLong("rpid", 0);
+            item.rpid = json.optLong("rpid", 0L);
             item.user = json.optString("user", "用户");
             item.avatar = json.optString("avatar", "");
             item.message = json.optString("message", "");
             item.like = json.optInt("like", 0);
             item.rcount = json.optInt("rcount", 0);
-            item.time = json.optLong("time", 0);
+            item.time = json.optLong("time", 0L);
             item.location = json.optString("location", "");
+            JSONObject emoteJson = json.optJSONObject("emotes");
+            if (emoteJson != null) {
+                Iterator<String> itKeys = emoteJson.keys();
+                while (itKeys.hasNext()) {
+                    String key = itKeys.next();
+                    String url = emoteJson.optString(key, "");
+                    if (!key.isEmpty() && !url.isEmpty()) {
+                        item.emotes.put(key, VideoItem.https(url));
+                    }
+                }
+            }
             JSONArray array = json.optJSONArray("images");
             JSONArray ratios = json.optJSONArray("imageRatios");
             if (array != null) {
                 for (int i = 0; i < array.length(); i++) {
-                    String url = array.optString(i, "");
-                    if (!url.isEmpty()) {
-                        item.images.add(VideoItem.https(url));
-                        float ratio = ratios == null ? 0f : (float) ratios.optDouble(i, 0);
-                        item.imageRatios.add(saneRatio(ratio));
+                    String url2 = array.optString(i, "");
+                    if (!url2.isEmpty()) {
+                        item.images.add(VideoItem.https(url2));
+                        float ratio = ratios == null ? 0.0f : (float) ratios.optDouble(i, 0.0d);
+                        item.imageRatios.add(Float.valueOf(saneRatio(ratio)));
                     }
                 }
             }
@@ -796,199 +1038,916 @@ final class CommentsPanelView extends FrameLayout {
         }
 
         private static float saneRatio(float value) {
-            if (!Float.isFinite(value) || value <= 0.05f) return 4f / 3f;
-            return Math.max(0.2f, Math.min(5f, value));
+            if (!Float.isFinite(value) || value <= 0.05f) {
+                return 1.3333334f;
+            }
+            return Math.max(0.2f, Math.min(5.0f, value));
         }
     }
 
-    private interface RunnableAction {
-        void run();
+    private static final class ReplyState {
+        boolean exhausted;
+        boolean expanded;
+        boolean hasMore;
+        final List<CommentItem> items;
+        boolean loadedOnce;
+        boolean loading;
+        int nextPage;
+        boolean pendingExpand;
+        boolean serverMore;
+        int total;
+        int visible;
+
+        private ReplyState() {
+            this.items = new ArrayList();
+            this.visible = 0;
+            this.nextPage = 1;
+            this.total = 0;
+            this.hasMore = true;
+            this.loading = false;
+            this.expanded = false;
+            this.loadedOnce = false;
+            this.pendingExpand = false;
+            this.exhausted = false;
+            this.serverMore = false;
+        }
     }
 
-    private interface ImageAction {
-        void open(List<String> urls, int start);
+    /* JADX INFO: Access modifiers changed from: private */
+    static final class DismissRoot extends FrameLayout {
+        private float downX;
+        private float downY;
+        private boolean dragging;
+        private final float fadeDistance;
+        private final float fling;
+        private Host host;
+        private final int slop;
+        private final float threshold;
+        private VelocityTracker tracker;
+
+        interface Host {
+            boolean canDismiss();
+
+            void dismiss();
+        }
+
+        DismissRoot(Context context) {
+            super(context);
+            this.downX = 0.0f;
+            this.downY = 0.0f;
+            this.dragging = false;
+            this.slop = ViewConfiguration.get(context).getScaledTouchSlop();
+            this.threshold = NativeTheme.dp(context, 90.0f);
+            this.fling = NativeTheme.dp(context, 650.0f);
+            this.fadeDistance = Math.max(1, NativeTheme.dp(context, 520.0f));
+        }
+
+        void setHost(Host value) {
+            this.host = value;
+        }
+
+        @Override // android.view.ViewGroup
+        public boolean onInterceptTouchEvent(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case 0:
+                    animate().cancel();
+                    setTranslationY(0.0f);
+                    setScaleX(1.0f);
+                    setScaleY(1.0f);
+                    setAlpha(1.0f);
+                    this.downX = event.getX();
+                    this.downY = event.getY();
+                    this.dragging = false;
+                    recycleTracker();
+                    break;
+                case 2:
+                    if (!this.dragging) {
+                        float dx = event.getX() - this.downX;
+                        float dy = event.getY() - this.downY;
+                        if (dy > this.slop && dy > Math.abs(dx) * 1.15f && (this.host == null || this.host.canDismiss())) {
+                            this.dragging = true;
+                            Haptics.tap(this);
+                            this.tracker = VelocityTracker.obtain();
+                            this.tracker.addMovement(event);
+                            return true;
+                        }
+                    }
+                    break;
+            }
+            return super.onInterceptTouchEvent(event);
+        }
+
+        @Override // android.view.View
+        public boolean onTouchEvent(MotionEvent event) {
+            if (!this.dragging) {
+                return super.onTouchEvent(event);
+            }
+            if (this.tracker != null) {
+                this.tracker.addMovement(event);
+            }
+            switch (event.getActionMasked()) {
+                case 1:
+                    float velocity = 0.0f;
+                    if (this.tracker != null) {
+                        this.tracker.computeCurrentVelocity(1000);
+                        velocity = this.tracker.getYVelocity();
+                    }
+                    float dy = Math.max(0.0f, event.getY() - this.downY);
+                    if (dy > this.threshold || velocity > this.fling) {
+                        performHapticFeedback(1);
+                        animate().translationY(Math.max(dy, getHeight() * 0.55f)).scaleX(0.7f).scaleY(0.7f).alpha(0.0f).setDuration(220L).withEndAction(new Runnable() {
+        final DismissRoot f$0 = DismissRoot.this; // from class: com.o11a1.videotest.CommentsPanelView$DismissRoot$$ExternalSyntheticLambda0
+                            @Override // java.lang.Runnable
+                            public final void run() {
+                                this.f$0.lambda$onTouchEvent$0();
+                            }
+                        }).start();
+                    } else {
+                        animate().translationY(0.0f).scaleX(1.0f).scaleY(1.0f).alpha(1.0f).setDuration(220L).start();
+                    }
+                    this.dragging = false;
+                    recycleTracker();
+                    return true;
+                case 2:
+                    float dy2 = Math.max(0.0f, (event.getY() - this.downY) - this.slop);
+                    float scale = Math.max(0.72f, 1.0f - ((dy2 / Math.max(1, getHeight())) * 0.55f));
+                    setTranslationY(dy2);
+                    setScaleX(scale);
+                    setScaleY(scale);
+                    setAlpha(Math.max(0.25f, 1.0f - (dy2 / this.fadeDistance)));
+                    return true;
+                case 3:
+                    animate().translationY(0.0f).scaleX(1.0f).scaleY(1.0f).alpha(1.0f).setDuration(220L).start();
+                    this.dragging = false;
+                    recycleTracker();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onTouchEvent$0() {
+            if (this.host != null) {
+                this.host.dismiss();
+            }
+        }
+
+        private void recycleTracker() {
+            if (this.tracker != null) {
+                this.tracker.recycle();
+                this.tracker = null;
+            }
+        }
     }
 
-    private static final class CommentRow extends LinearLayout {
+    static final class ZoomImageView extends ImageView {
+        private float baseScale;
+        private Bitmap bitmap;
+        private final Matrix matrix;
+        private float scale;
+        private final ScaleGestureDetector scaleDetector;
+        private final GestureDetector tapDetector;
+        private float tx;
+        private float ty;
+
+        ZoomImageView(Context context) {
+            super(context);
+            this.matrix = new Matrix();
+            this.scale = 1.0f;
+            this.baseScale = 1.0f;
+            this.tx = 0.0f;
+            this.ty = 0.0f;
+            setScaleType(ImageView.ScaleType.MATRIX);
+            setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
+            this.scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        final ZoomImageView f$0 = ZoomImageView.this; // from class: com.o11a1.videotest.CommentsPanelView.ZoomImageView.1
+                @Override // android.view.ScaleGestureDetector.SimpleOnScaleGestureListener, android.view.ScaleGestureDetector.OnScaleGestureListener
+                public boolean onScale(ScaleGestureDetector detector) {
+                    float next = Math.max(1.0f, Math.min(4.0f, ZoomImageView.this.scale * detector.getScaleFactor()));
+                    float factor = next / ZoomImageView.this.scale;
+                    ZoomImageView.this.scale = next;
+                    ZoomImageView.this.matrix.postScale(factor, factor, detector.getFocusX(), detector.getFocusY());
+                    ZoomImageView.this.tx = 0.0f;
+                    ZoomImageView.this.ty = 0.0f;
+                    ZoomImageView.this.clamp();
+                    ZoomImageView.this.setImageMatrix(ZoomImageView.this.matrix);
+                    return true;
+                }
+            });
+            this.tapDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+        final ZoomImageView f$0 = ZoomImageView.this; // from class: com.o11a1.videotest.CommentsPanelView.ZoomImageView.2
+                @Override // android.view.GestureDetector.SimpleOnGestureListener, android.view.GestureDetector.OnDoubleTapListener
+                public boolean onDoubleTap(MotionEvent e) {
+                    Haptics.tap(ZoomImageView.this);
+                    if (ZoomImageView.this.scale > 1.01f) {
+                        ZoomImageView.this.resetMatrix();
+                        return true;
+                    }
+                    ZoomImageView.this.scale = 2.5f;
+                    ZoomImageView.this.matrix.postScale(2.5f, 2.5f, e.getX(), e.getY());
+                    ZoomImageView.this.clamp();
+                    ZoomImageView.this.setImageMatrix(ZoomImageView.this.matrix);
+                    return true;
+                }
+
+                @Override // android.view.GestureDetector.SimpleOnGestureListener, android.view.GestureDetector.OnGestureListener
+                public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
+                    if (ZoomImageView.this.scale <= 1.01f) {
+                        return false;
+                    }
+                    ZoomImageView.this.matrix.postTranslate(-distanceX, -distanceY);
+                    ZoomImageView.this.clamp();
+                    ZoomImageView.this.setImageMatrix(ZoomImageView.this.matrix);
+                    return true;
+                }
+            });
+        }
+
+        void setBitmap(Bitmap value) {
+            this.bitmap = value;
+            setImageBitmap(value);
+            resetMatrix();
+        }
+
+        void release() {
+            this.bitmap = null;
+            setImageDrawable(null);
+        }
+
+        boolean isZoomed() {
+            return this.scale > 1.01f;
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public void resetMatrix() {
+            if (this.bitmap == null || getWidth() <= 0 || getHeight() <= 0) {
+                return;
+            }
+            this.scale = 1.0f;
+            this.tx = 0.0f;
+            this.ty = 0.0f;
+            float sx = getWidth() / this.bitmap.getWidth();
+            float sy = getHeight() / this.bitmap.getHeight();
+            this.baseScale = Math.min(sx, sy);
+            float dx = (getWidth() - (this.bitmap.getWidth() * this.baseScale)) / 2.0f;
+            float dy = (getHeight() - (this.bitmap.getHeight() * this.baseScale)) / 2.0f;
+            this.matrix.reset();
+            this.matrix.postScale(this.baseScale, this.baseScale);
+            this.matrix.postTranslate(dx, dy);
+            setImageMatrix(this.matrix);
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public void clamp() {
+            if (this.bitmap == null) {
+                return;
+            }
+            float[] values = new float[9];
+            this.matrix.getValues(values);
+            RectF rect = new RectF(0.0f, 0.0f, this.bitmap.getWidth(), this.bitmap.getHeight());
+            this.matrix.mapRect(rect);
+            float dx = 0.0f;
+            float dy = 0.0f;
+            if (rect.width() <= getWidth()) {
+                dx = ((getWidth() - rect.width()) / 2.0f) - rect.left;
+            } else if (rect.left > 0.0f) {
+                dx = -rect.left;
+            } else if (rect.right < getWidth()) {
+                dx = getWidth() - rect.right;
+            }
+            if (rect.height() <= getHeight()) {
+                dy = ((getHeight() - rect.height()) / 2.0f) - rect.top;
+            } else if (rect.top > 0.0f) {
+                dy = -rect.top;
+            } else if (rect.bottom < getHeight()) {
+                dy = getHeight() - rect.bottom;
+            }
+            this.matrix.postTranslate(dx, dy);
+        }
+
+        @Override // android.view.View
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            resetMatrix();
+        }
+
+        @Override // android.view.View
+        public boolean onTouchEvent(MotionEvent event) {
+            this.scaleDetector.onTouchEvent(event);
+            this.tapDetector.onTouchEvent(event);
+            return true;
+        }
+    }
+
+    static final class CommentImageViewer {
+        CommentImageViewer() {
+        }
+
+        static void show(Context context, final List<String> urls, int start) {
+            if (urls != null && !urls.isEmpty()) {
+                final SideLyingDialog sideLyingDialog = new SideLyingDialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+                sideLyingDialog.requestWindowFeature(1);
+                sideLyingDialog.setCancelable(true);
+                if (sideLyingDialog.getWindow() != null) {
+                    sideLyingDialog.getWindow().setBackgroundDrawable(new ColorDrawable(0));
+                    sideLyingDialog.getWindow().setDimAmount(0.0f);
+                    sideLyingDialog.getWindow().addFlags(1024);
+                }
+                DismissRoot root = new DismissRoot(context);
+                root.setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
+                final ViewPager2 pager = new ViewPager2(context);
+                pager.setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
+                root.addView(pager, new FrameLayout.LayoutParams(-1, -1));
+                final TextView counter = new TextView(context);
+                counter.setTextColor(-1);
+                counter.setTextSize(2, 12.0f);
+                counter.setTypeface(NativeTheme.numberTypeface());
+                counter.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 4.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 4.0f));
+                counter.setBackground(NativeTheme.rounded(1711276032, NativeTheme.dp(context, 12.0f)));
+                FrameLayout.LayoutParams counterParams = new FrameLayout.LayoutParams(-2, -2);
+                counterParams.gravity = 81;
+                counterParams.bottomMargin = NativeTheme.dp(context, 36.0f);
+                root.addView(counter, counterParams);
+                TextView close = new TextView(context);
+                close.setText("关闭");
+                close.setTextColor(-1);
+                close.setTextSize(2, 14.0f);
+                close.setGravity(17);
+                close.setPadding(NativeTheme.dp(context, 14.0f), NativeTheme.dp(context, 8.0f), NativeTheme.dp(context, 14.0f), NativeTheme.dp(context, 8.0f));
+                close.setBackground(NativeTheme.rounded(1711276032, NativeTheme.dp(context, 16.0f)));
+                FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(-2, -2);
+                closeParams.gravity = 8388661;
+                closeParams.topMargin = NativeTheme.dp(context, 32.0f);
+                closeParams.rightMargin = NativeTheme.dp(context, 16.0f);
+                close.setOnClickListener(new View.OnClickListener() {
+                    @Override // android.view.View.OnClickListener
+                    public final void onClick(View view) {
+                        sideLyingDialog.dismiss();
+                    }
+                });
+                root.addView(close, closeParams);
+                final ArrayList<ZoomImageView> pages = new ArrayList<>();
+                int initial = Math.max(0, Math.min(start, urls.size() - 1));
+                pager.setAdapter(new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                    @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+                    public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+                        FrameLayout holder = new FrameLayout(parent.getContext());
+                        holder.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
+                        ZoomImageView image = new ZoomImageView(parent.getContext());
+                        holder.addView(image, new FrameLayout.LayoutParams(-1, -1));
+                        pages.add(image);
+                        return new RecyclerView.ViewHolder(holder) {
+                        };
+                    }
+
+                    @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+                    public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+                        final ZoomImageView image = (ZoomImageView) ((ViewGroup) holder.itemView).getChildAt(0);
+                        Glide.with(image).asBitmap().load((String) urls.get(position)).into(new CustomTarget<Bitmap>() {
+                            public void onResourceReady(Bitmap resource, Transition<? super Bitmap> transition) {
+                                image.setBitmap(resource);
+                            }
+
+                            @Override // com.bumptech.glide.request.target.Target
+                            public void onLoadCleared(Drawable placeholder) {
+                            }
+                        });
+                    }
+
+                    @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+                    public int getItemCount() {
+                        return urls.size();
+                    }
+                });
+                pager.setCurrentItem(initial, false);
+                counter.setText((initial + 1) + " / " + urls.size());
+                pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+                    @Override // androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback
+                    public void onPageSelected(int position) {
+                        counter.setText((position + 1) + " / " + urls.size());
+                    }
+                });
+                root.setHost(new DismissRoot.Host() {
+                    @Override // com.o11a1.videotest.CommentsPanelView.DismissRoot.Host
+                    public boolean canDismiss() {
+                        int index = pager.getCurrentItem();
+                        return index < 0 || index >= pages.size() || !((ZoomImageView) pages.get(index)).isZoomed();
+                    }
+
+                    @Override // com.o11a1.videotest.CommentsPanelView.DismissRoot.Host
+                    public void dismiss() {
+                        sideLyingDialog.dismiss();
+                    }
+                });
+                sideLyingDialog.setContentView(root);
+                sideLyingDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+                    @Override // android.content.DialogInterface.OnDismissListener
+                    public final void onDismiss(DialogInterface dialogInterface) {
+                        CommentsPanelView.CommentImageViewer.lambda$show$1(pages, dialogInterface);
+                    }
+                });
+                sideLyingDialog.show();
+            }
+        }
+
+        static /* synthetic */ void lambda$show$1(ArrayList pages, DialogInterface d) {
+            Iterator it = pages.iterator();
+            while (it.hasNext()) {
+                ZoomImageView page = (ZoomImageView) it.next();
+                page.release();
+            }
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    static final class ImageStrip extends ViewGroup {
+        private ImageAction action;
+        private int[] childW;
+        private int[] childX;
+        private int[] childY;
+        private int gap;
+        private int plannedHeight;
+        private final List<Float> ratios;
+        private int tileHeight;
+        private final List<ImageView> tiles;
+        private final List<String> urls;
+
+        ImageStrip(Context context) {
+            super(context);
+            this.tiles = new ArrayList();
+            this.urls = new ArrayList();
+            this.ratios = new ArrayList();
+            this.childX = new int[0];
+            this.childY = new int[0];
+            this.childW = new int[0];
+            this.plannedHeight = 0;
+            this.gap = NativeTheme.dp(context, 6.0f);
+            setVisibility(8);
+        }
+
+        void setImages(List<String> values, List<Float> sourceRatios, boolean compact, ImageAction imageAction) {
+            removeAllViews();
+            this.tiles.clear();
+            this.urls.clear();
+            this.ratios.clear();
+            this.action = imageAction;
+            if (values != null) {
+                int i = 0;
+                while (i < values.size()) {
+                    String url = values.get(i);
+                    if (url != null && !url.isEmpty()) {
+                        float ratio = (sourceRatios == null || i >= sourceRatios.size()) ? 0.0f : sourceRatios.get(i).floatValue();
+                        if (!Float.isFinite(ratio) || ratio <= 0.05f) {
+                            ratio = 1.3333334f;
+                        }
+                        float ratio2 = Math.max(0.2f, Math.min(5.0f, ratio));
+                        this.urls.add(url);
+                        this.ratios.add(Float.valueOf(ratio2));
+                    }
+                    i++;
+                }
+            }
+            if (this.urls.isEmpty()) {
+                setVisibility(8);
+                this.plannedHeight = 0;
+                requestLayout();
+                return;
+            }
+            setVisibility(0);
+            this.tileHeight = NativeTheme.dp(getContext(), compact ? 92.0f : 136.0f);
+            for (int i2 = 0; i2 < this.urls.size(); i2++) {
+                ImageView image = new ImageView(getContext());
+                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                image.setBackground(NativeTheme.rounded(-1118482, NativeTheme.dp(getContext(), 9.0f)));
+                image.setClipToOutline(true);
+                final int index = i2;
+                image.setOnClickListener(new View.OnClickListener() {
+        final ImageStrip f$0 = ImageStrip.this; // from class: com.o11a1.videotest.CommentsPanelView$ImageStrip$$ExternalSyntheticLambda0
+                    @Override // android.view.View.OnClickListener
+                    public final void onClick(View view) {
+                        this.f$0.lambda$setImages$0(index, view);
+                    }
+                });
+                Glide.with(this).load(this.urls.get(i2)).into(image);
+                addView(image);
+                this.tiles.add(image);
+            }
+            requestLayout();
+            invalidate();
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$setImages$0(int index, View v) {
+            Haptics.tap(v);
+            if (this.action != null) {
+                this.action.open(this.urls, index);
+            }
+        }
+
+        private int tileWidth(int index, int available) {
+            float ratio = index < this.ratios.size() ? this.ratios.get(index).floatValue() : 1.3333334f;
+            float width = Math.max(1.0f, this.tileHeight * ratio);
+            return Math.max(1, Math.min(available, Math.round(width)));
+        }
+
+        private void plan(int width) {
+            int count = this.tiles.size();
+            this.childX = new int[count];
+            this.childY = new int[count];
+            this.childW = new int[count];
+            int x = 0;
+            int y = 0;
+            for (int i = 0; i < count; i++) {
+                int w = tileWidth(i, Math.max(1, width));
+                if (x > 0 && this.gap + x + w > width) {
+                    x = 0;
+                    y += this.tileHeight + this.gap;
+                }
+                this.childX[i] = x;
+                this.childY[i] = y;
+                this.childW[i] = w;
+                x += this.gap + w;
+            }
+            this.plannedHeight = count == 0 ? 0 : this.tileHeight + y;
+        }
+
+        @Override // android.view.View
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int width = View.MeasureSpec.getSize(widthMeasureSpec);
+            if (width <= 0) {
+                width = getSuggestedMinimumWidth();
+            }
+            plan(width);
+            for (int i = 0; i < getChildCount(); i++) {
+                getChildAt(i).measure(View.MeasureSpec.makeMeasureSpec(this.childW[i], 1073741824), View.MeasureSpec.makeMeasureSpec(this.tileHeight, 1073741824));
+            }
+            int i2 = this.plannedHeight;
+            setMeasuredDimension(width, i2);
+        }
+
+        @Override // android.view.ViewGroup, android.view.View
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            plan(Math.max(1, r - l));
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                child.layout(this.childX[i], this.childY[i], this.childX[i] + this.childW[i], this.childY[i] + this.tileHeight);
+            }
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    static final class MoreRow extends LinearLayout {
+        private final TextView button;
+
+        MoreRow(Context context) {
+            super(context);
+            setOrientation(1);
+            setPadding(NativeTheme.dp(context, 14.0f), 0, NativeTheme.dp(context, 14.0f), 0);
+            this.button = new TextView(context);
+            this.button.setTextSize(2, 14.0f);
+            this.button.setTypeface(NativeTheme.titleTypeface());
+            this.button.setGravity(17);
+            addView(this.button, new LinearLayout.LayoutParams(-1, NativeTheme.dp(context, 48.0f)));
+        }
+
+        void setItem(CommentItem root, ReplyState state, final RunnableAction loadMore, final RunnableAction toggle) {
+            ViewGroup.LayoutParams params = getLayoutParams();
+            if (params instanceof RecyclerView.LayoutParams) {
+                RecyclerView.LayoutParams rowParams = (RecyclerView.LayoutParams) params;
+                rowParams.topMargin = NativeTheme.dp(getContext(), 31.0f);
+                setLayoutParams(rowParams);
+            }
+            final boolean showMore = state != null && state.hasMore;
+            final boolean loading = state != null && state.loading;
+            this.button.setText(loading ? "加载中…" : "加载更多回复");
+            int accent = NativeTheme.navBlue(getContext());
+            int base = Color.argb(158, Color.red(accent), Color.green(accent), Color.blue(accent));
+            this.button.setTextColor(base);
+            int border = Color.argb(87, Color.red(accent), Color.green(accent), Color.blue(accent));
+            GradientDrawable outline = new GradientDrawable();
+            outline.setColor(0);
+            outline.setCornerRadius(NativeTheme.dp(getContext(), 3.5f));
+            outline.setStroke(Math.max(1, NativeTheme.dp(getContext(), 1.0f)), border);
+            this.button.setBackground(outline);
+            this.button.setEnabled(showMore && !loading);
+            this.button.setOnClickListener(new View.OnClickListener() {
+        final MoreRow f$0 = MoreRow.this; // from class: com.o11a1.videotest.CommentsPanelView$MoreRow$$ExternalSyntheticLambda0
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    CommentsPanelView.MoreRow.lambda$setItem$0(showMore, loading, loadMore, view);
+                }
+            });
+            setOnClickListener(new View.OnClickListener() {
+        final MoreRow f$0 = MoreRow.this; // from class: com.o11a1.videotest.CommentsPanelView$MoreRow$$ExternalSyntheticLambda1
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    CommentsPanelView.MoreRow.lambda$setItem$1(toggle, view);
+                }
+            });
+        }
+
+        static /* synthetic */ void lambda$setItem$0(boolean showMore, boolean loading, RunnableAction loadMore, View v) {
+            if (showMore && !loading && loadMore != null) {
+                loadMore.run();
+            }
+        }
+
+        static /* synthetic */ void lambda$setItem$1(RunnableAction toggle, View v) {
+            if (toggle != null) {
+                toggle.run();
+            }
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    static final class ReplyRow extends LinearLayout {
         private final ImageView avatar;
-        private final TextView name;
-        private final TextView location;
-        private final TextView likes;
-        private final TextView replyCount;
-        private final TextView time;
-        private final TextView message;
         private final ImageStrip imageStrip;
-        private final LinearLayout repliesStack;
-        private final View separator;
+        private final TextView likes;
+        private final TextView location;
+        private final TextView message;
+        private final TextView name;
+        private final TextView time;
+
+        ReplyRow(Context context) {
+            super(context);
+            setOrientation(1);
+            int indent = getResources().getDisplayMetrics().widthPixels / 10;
+            setPadding(NativeTheme.dp(context, 14.0f) + indent, 0, NativeTheme.dp(context, 14.0f), 0);
+            LinearLayout linearLayout = new LinearLayout(context);
+            linearLayout.setOrientation(0);
+            linearLayout.setGravity(16);
+            addView(linearLayout, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout leftHeader = new LinearLayout(context);
+            leftHeader.setOrientation(0);
+            leftHeader.setGravity(16);
+            linearLayout.addView(leftHeader, new LinearLayout.LayoutParams(0, -2, 5.0f));
+            this.avatar = new ImageView(context);
+            this.avatar.setBackground(NativeTheme.circle(NativeTheme.tertiary(context)));
+            this.avatar.setClipToOutline(true);
+            leftHeader.addView(this.avatar, new LinearLayout.LayoutParams(NativeTheme.dp(context, 28.0f), NativeTheme.dp(context, 28.0f)));
+            this.name = new TextView(context);
+            this.name.setTextColor(NativeTheme.secondary(context));
+            this.name.setTextSize(2, 14.0f);
+            this.name.setTypeface(NativeTheme.titleTypeface());
+            this.name.setLetterSpacing(0.025f);
+            this.name.setSingleLine(true);
+            this.name.setEllipsize(TextUtils.TruncateAt.END);
+            this.name.setMinWidth(0);
+            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+            nameParams.leftMargin = NativeTheme.dp(context, 10.0f);
+            leftHeader.addView(this.name, nameParams);
+            LinearLayout metricRow = new LinearLayout(context);
+            metricRow.setOrientation(0);
+            metricRow.setGravity(16);
+            linearLayout.addView(metricRow, new LinearLayout.LayoutParams(0, -2, 4.0f));
+            this.location = new TextView(context);
+            this.location.setTextColor(NativeTheme.tertiary(context));
+            this.location.setTextSize(2, 12.0f);
+            this.location.setTypeface(NativeTheme.bodyTypeface());
+            this.location.setLetterSpacing(0.02f);
+            this.location.setSingleLine(true);
+            this.location.setEllipsize(TextUtils.TruncateAt.END);
+            this.location.setGravity(8388627);
+            this.location.setCompoundDrawablePadding(NativeTheme.dp(context, 3.0f));
+            metricRow.addView(this.location, new LinearLayout.LayoutParams(0, -2, 1.5f));
+            this.likes = CommentRow.metric(context);
+            this.likes.setTextSize(2, 12.0f);
+            metricRow.addView(this.likes, new LinearLayout.LayoutParams(0, -2, 1.5f));
+            this.time = CommentRow.metric(context);
+            this.time.setTextSize(2, 12.0f);
+            this.time.setGravity(8388627);
+            metricRow.addView(this.time, new LinearLayout.LayoutParams(0, -2, 1.0f));
+            this.message = new TextView(context);
+            this.message.setTextColor((NativeTheme.foreground(context) & ViewCompat.MEASURED_SIZE_MASK) | (-620756992));
+            this.message.setTextSize(2, 15.0f);
+            NativeTheme.applyIosLineHeight(this.message, 25.0f);
+            this.message.setLetterSpacing(0.012f);
+            LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(-1, -2);
+            messageParams.topMargin = NativeTheme.dp(context, 8.0f);
+            addView(this.message, messageParams);
+            this.imageStrip = new ImageStrip(context);
+            LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(-1, -2);
+            stripParams.topMargin = NativeTheme.dp(context, 31.0f);
+            addView(this.imageStrip, stripParams);
+        }
+
+        void setItem(CommentItem item, ImageAction image, final RunnableAction toggle) {
+            ViewGroup.LayoutParams params = getLayoutParams();
+            if (params instanceof RecyclerView.LayoutParams) {
+                RecyclerView.LayoutParams rowParams = (RecyclerView.LayoutParams) params;
+                rowParams.topMargin = NativeTheme.dp(getContext(), 26.0f);
+                setLayoutParams(rowParams);
+            }
+            this.name.setText((item.user == null || item.user.isEmpty()) ? "用户" : item.user);
+            this.location.setText(CommentRow.normalizeLocation(item.location));
+            this.location.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(getContext(), R.drawable.ic_location, NativeTheme.tertiary(getContext())), (Drawable) null, (Drawable) null, (Drawable) null);
+            this.likes.setText(" " + NativeTheme.count(item.like));
+            this.likes.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(getContext(), R.drawable.ic_heart, -41867), (Drawable) null, (Drawable) null, (Drawable) null);
+            this.time.setText(NativeTheme.commentTime(item.time));
+            this.time.setTextColor(NativeTheme.freshnessColor(item.time));
+            this.time.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(getContext(), R.drawable.ic_clock, NativeTheme.freshnessColor(item.time)), (Drawable) null, (Drawable) null, (Drawable) null);
+            this.message.setText(CommentText.build(getContext(), item.message, item.emotes, 19, this.message));
+            this.imageStrip.setImages(item.images, item.imageRatios, true, image);
+            if (item.avatar == null || item.avatar.isEmpty()) {
+                this.avatar.setImageResource(android.R.drawable.sym_def_app_icon);
+            } else {
+                Glide.with(this).load(item.avatar).override(NativeTheme.dp(getContext(), 76.0f), NativeTheme.dp(getContext(), 76.0f)).transform(new CircleCrop()).into(this.avatar);
+            }
+            setOnClickListener(new View.OnClickListener() {
+        final ReplyRow f$0 = ReplyRow.this; // from class: com.o11a1.videotest.CommentsPanelView$ReplyRow$$ExternalSyntheticLambda0
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    CommentsPanelView.ReplyRow.lambda$setItem$0(toggle, view);
+                }
+            });
+        }
+
+        static /* synthetic */ void lambda$setItem$0(RunnableAction toggle, View v) {
+            if (toggle != null) {
+                toggle.run();
+            }
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    static final class CommentRow extends LinearLayout {
+        private final ImageView avatar;
+        private final ImageStrip imageStrip;
+        private final TextView likes;
+        private final TextView location;
+        private final TextView message;
+        private final TextView name;
         private RunnableAction onToggle;
+        private final LinearLayout repliesStack;
+        private final TextView replyCount;
+        private final View separator;
+        private final TextView time;
 
         CommentRow(Context context) {
             super(context);
-            setOrientation(VERTICAL);
-            setBackgroundColor(Color.TRANSPARENT);
-            setPadding(NativeTheme.dp(context, 14), 0,
-                NativeTheme.dp(context, 14), 0);
-
-            LinearLayout titleRow = new LinearLayout(context);
-            titleRow.setOrientation(HORIZONTAL);
-            titleRow.setGravity(Gravity.CENTER_VERTICAL);
-            titleRow.setMinimumHeight(NativeTheme.dp(context, 38));
-            LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            setOrientation(1);
+            setBackgroundColor(0);
+            setPadding(NativeTheme.dp(context, 14.0f), 0, NativeTheme.dp(context, 14.0f), 0);
+            LinearLayout linearLayout = new LinearLayout(context);
+            linearLayout.setOrientation(0);
+            linearLayout.setGravity(16);
+            linearLayout.setMinimumHeight(NativeTheme.dp(context, 38.0f));
+            LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
             titleParams.topMargin = NativeTheme.dp(context, 15.5f);
-            addView(titleRow, titleParams);
-
+            addView(linearLayout, titleParams);
             LinearLayout leftHeader = new LinearLayout(context);
-            leftHeader.setOrientation(HORIZONTAL);
-            leftHeader.setGravity(Gravity.CENTER_VERTICAL);
-            titleRow.addView(leftHeader, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 4.5f));
-
-            avatar = new ImageView(context);
-            avatar.setBackgroundColor(NativeTheme.tertiary(context));
-            avatar.setClipToOutline(true);
-            leftHeader.addView(avatar, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 38), NativeTheme.dp(context, 38)));
-
-            name = new TextView(context);
-            name.setTextColor(NativeTheme.foreground(context));
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            name.setTypeface(NativeTheme.titleTypeface());
-            name.setSingleLine(true);
-            name.setEllipsize(TextUtils.TruncateAt.END);
-            name.setMinWidth(0);
-            name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1f);
-            nameParams.leftMargin = NativeTheme.dp(context, 10);
-            leftHeader.addView(name, nameParams);
-
+            leftHeader.setOrientation(0);
+            leftHeader.setGravity(16);
+            linearLayout.addView(leftHeader, new LinearLayout.LayoutParams(0, -2, 4.5f));
+            this.avatar = new ImageView(context);
+            this.avatar.setBackground(NativeTheme.circle(NativeTheme.tertiary(context)));
+            this.avatar.setClipToOutline(true);
+            leftHeader.addView(this.avatar, new LinearLayout.LayoutParams(NativeTheme.dp(context, 38.0f), NativeTheme.dp(context, 38.0f)));
+            this.name = new TextView(context);
+            this.name.setTextColor(NativeTheme.foreground(context));
+            this.name.setTextSize(2, 14.0f);
+            this.name.setTypeface(NativeTheme.titleTypeface());
+            this.name.setLetterSpacing(0.04f);
+            this.name.setSingleLine(true);
+            this.name.setEllipsize(TextUtils.TruncateAt.END);
+            this.name.setMinWidth(0);
+            this.name.setGravity(8388627);
+            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+            nameParams.leftMargin = NativeTheme.dp(context, 10.0f);
+            leftHeader.addView(this.name, nameParams);
             LinearLayout metricRow = new LinearLayout(context);
-            metricRow.setOrientation(HORIZONTAL);
-            metricRow.setGravity(Gravity.CENTER_VERTICAL);
-            titleRow.addView(metricRow, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 5.5f));
-
-            location = new TextView(context);
-            location.setTextColor(NativeTheme.tertiary(context));
-            location.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            location.setSingleLine(true);
-            location.setEllipsize(TextUtils.TruncateAt.END);
-            location.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            location.setCompoundDrawablePadding(NativeTheme.dp(context, 3));
-            location.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                tinted(context, R.drawable.ic_location, NativeTheme.tertiary(context)),
-                null, null, null);
-            metricRow.addView(location, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1.5f));
-
-            likes = metric(context);
-            metricRow.addView(likes, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1.5f));
-
-            replyCount = metric(context);
-            metricRow.addView(replyCount, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1.5f));
-
-            time = metric(context);
-            time.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            metricRow.addView(time, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1f));
-
+            metricRow.setOrientation(0);
+            metricRow.setGravity(16);
+            linearLayout.addView(metricRow, new LinearLayout.LayoutParams(0, -2, 5.5f));
+            this.location = new TextView(context);
+            this.location.setTextColor(NativeTheme.tertiary(context));
+            this.location.setTextSize(2, 12.0f);
+            this.location.setTypeface(NativeTheme.bodyTypeface());
+            this.location.setLetterSpacing(0.02f);
+            this.location.setSingleLine(true);
+            this.location.setEllipsize(TextUtils.TruncateAt.END);
+            this.location.setGravity(8388627);
+            this.location.setCompoundDrawablePadding(NativeTheme.dp(context, 3.0f));
+            this.location.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(context, R.drawable.ic_location, NativeTheme.tertiary(context)), (Drawable) null, (Drawable) null, (Drawable) null);
+            metricRow.addView(this.location, new LinearLayout.LayoutParams(0, -2, 1.5f));
+            this.likes = metric(context);
+            metricRow.addView(this.likes, new LinearLayout.LayoutParams(0, -2, 1.5f));
+            this.replyCount = metric(context);
+            metricRow.addView(this.replyCount, new LinearLayout.LayoutParams(0, -2, 1.5f));
+            this.time = metric(context);
+            this.time.setGravity(8388627);
+            metricRow.addView(this.time, new LinearLayout.LayoutParams(0, -2, 1.0f));
             LinearLayout body = new LinearLayout(context);
-            body.setOrientation(VERTICAL);
-            LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            bodyParams.topMargin = NativeTheme.dp(context, 8);
+            body.setOrientation(1);
+            LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(-1, -2);
+            bodyParams.topMargin = NativeTheme.dp(context, 8.0f);
             addView(body, bodyParams);
+            this.message = new TextView(context);
+            this.message.setTextColor((NativeTheme.foreground(context) & ViewCompat.MEASURED_SIZE_MASK) | (-436207616));
+            this.message.setTextSize(2, 15.0f);
+            NativeTheme.applyIosLineHeight(this.message, 24.0f);
+            this.message.setLetterSpacing(0.015f);
+            this.message.setPadding(0, 0, 0, 0);
+            body.addView(this.message, new LinearLayout.LayoutParams(-1, -2));
+            View.OnClickListener bodyToggle = new View.OnClickListener() {
+        final CommentRow f$0 = CommentRow.this; // from class: com.o11a1.videotest.CommentsPanelView$CommentRow$$ExternalSyntheticLambda1
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$new$0(view);
+                }
+            };
+            body.setOnClickListener(bodyToggle);
+            this.message.setOnClickListener(bodyToggle);
+            this.imageStrip = new ImageStrip(context);
+            LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(-1, -2);
+            stripParams.topMargin = NativeTheme.dp(context, 31.0f);
+            body.addView(this.imageStrip, stripParams);
+            this.repliesStack = new LinearLayout(context);
+            this.repliesStack.setOrientation(1);
+            this.repliesStack.setVisibility(8);
+            this.separator = new View(context);
+            this.separator.setBackgroundColor(NativeTheme.commentSeparator(context));
+            ViewGroup.LayoutParams separatorParams = new LinearLayout.LayoutParams(-1, Math.max(1, NativeTheme.dp(context, 0.5f)));
+            addView(this.separator, 0, separatorParams);
+        }
 
-            message = new TextView(context);
-            message.setTextColor((NativeTheme.foreground(context) & 0x00FFFFFF) | 0xE6000000);
-            message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-            message.setLineSpacing(0, 1.22f);
-            message.setPadding(NativeTheme.dp(context, 6), 0,
-                NativeTheme.dp(context, 6), 0);
-            body.addView(message, new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-            imageStrip = new ImageStrip(context);
-            LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            stripParams.topMargin = NativeTheme.dp(context, 31);
-            body.addView(imageStrip, stripParams);
-
-            // Replies are separate RecyclerView rows now. Keeping this view
-            // out of the hierarchy guarantees that loading more replies can
-            // never change this comment row's measured height.
-            repliesStack = new LinearLayout(context);
-            repliesStack.setOrientation(VERTICAL);
-            repliesStack.setVisibility(GONE);
-
-            separator = new View(context);
-            separator.setBackgroundColor(NativeTheme.commentSeparator(context));
-            LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
-            // Divider on the top edge of every comment except the first.
-            addView(separator, 0, separatorParams);
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$new$0(View v) {
+        final CommentRow f$0 = CommentRow.this;
+            if (this.onToggle != null) {
+                this.onToggle.run();
+            }
         }
 
         static TextView metric(Context context) {
             TextView view = new TextView(context);
             view.setTextColor(NativeTheme.tertiary(context));
-            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-            view.setTypeface(NativeTheme.numberTypeface());
+            view.setTextSize(2, 12.0f);
+            view.setTypeface(NativeTheme.bodyTypeface());
+            view.setLetterSpacing(0.03f);
             view.setSingleLine(true);
-            view.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            view.setGravity(8388627);
             view.setEllipsize(TextUtils.TruncateAt.END);
-            view.setCompoundDrawablePadding(NativeTheme.dp(context, 4));
+            view.setCompoundDrawablePadding(NativeTheme.dp(context, 4.0f));
             return view;
         }
 
-        void setItem(CommentItem item, ReplyState state, RunnableAction toggle,
-                     ImageAction image, boolean showsTopSeparator) {
-            setPadding(NativeTheme.dp(getContext(), 14),
-                showsTopSeparator ? NativeTheme.dp(getContext(), 31) : 0,
-                NativeTheme.dp(getContext(), 14), 0);
-            onToggle = toggle;
-            name.setText(item.user == null || item.user.isEmpty() ? "用户" : item.user);
-            location.setText(normalizeLocation(item.location));
-            message.setText(item.message == null ? "" : item.message);
-            time.setText(NativeTheme.commentTime(item.time));
-            time.setTextColor(NativeTheme.freshnessColor(item.time));
-            time.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                tinted(getContext(), R.drawable.ic_clock,
-                    NativeTheme.freshnessColor(item.time)), null, null, null);
-
-            likes.setText(" " + NativeTheme.count(item.like));
-            likes.setTextColor(NativeTheme.tertiary(getContext()));
-            likes.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                tinted(getContext(), R.drawable.ic_heart, NativeTheme.ACCENT),
-                null, null, null);
-
-            int total = state == null ? item.rcount : Math.max(item.rcount, state.total);
-            replyCount.setText(" " + NativeTheme.count(total));
-            replyCount.setTextColor(NativeTheme.tertiary(getContext()));
-            replyCount.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                tinted(getContext(), R.drawable.ic_comment_bubble,
-                    NativeTheme.navBlue(getContext())), null, null, null);
-
-            if (item.avatar == null || item.avatar.isEmpty()) {
-                avatar.setImageResource(android.R.drawable.sym_def_app_icon);
-            } else {
-                Glide.with(this).load(item.avatar).transform(new CircleCrop()).into(avatar);
+        void setItem(CommentItem item, ReplyState state, RunnableAction toggle, ImageAction image, boolean showsTopSeparator) {
+            setPadding(NativeTheme.dp(getContext(), 14.0f), 0, NativeTheme.dp(getContext(), 14.0f), 0);
+            ViewGroup.LayoutParams params = getLayoutParams();
+            if (params instanceof RecyclerView.LayoutParams) {
+                RecyclerView.LayoutParams rowParams = (RecyclerView.LayoutParams) params;
+                rowParams.topMargin = showsTopSeparator ? NativeTheme.dp(getContext(), 31.0f) : 0;
+                setLayoutParams(rowParams);
             }
-
-            imageStrip.setImages(item.images, item.imageRatios, false, image);
-            repliesStack.setVisibility(GONE);
-            setOnClickListener(v -> {
-                if (onToggle != null) onToggle.run();
+            this.onToggle = toggle;
+            this.name.setText((item.user == null || item.user.isEmpty()) ? "用户" : item.user);
+            this.location.setText(normalizeLocation(item.location));
+            this.message.setText(CommentText.build(getContext(), item.message, item.emotes, 20, this.message));
+            this.time.setText(NativeTheme.commentTime(item.time));
+            this.time.setTextColor(NativeTheme.freshnessColor(item.time));
+            this.time.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(getContext(), R.drawable.ic_clock, NativeTheme.freshnessColor(item.time)), (Drawable) null, (Drawable) null, (Drawable) null);
+            this.likes.setText(" " + NativeTheme.count(item.like));
+            this.likes.setTextColor(NativeTheme.tertiary(getContext()));
+            this.likes.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(getContext(), R.drawable.ic_heart, -41867), (Drawable) null, (Drawable) null, (Drawable) null);
+            int total = item.rcount;
+            if (state != null) {
+                total = Math.max(total, state.total);
+            }
+            this.replyCount.setText(" " + NativeTheme.count(total));
+            this.replyCount.setTextColor(NativeTheme.tertiary(getContext()));
+            this.replyCount.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(getContext(), R.drawable.ic_comment_bubble, NativeTheme.navBlue(getContext())), (Drawable) null, (Drawable) null, (Drawable) null);
+            if (item.avatar == null || item.avatar.isEmpty()) {
+                this.avatar.setImageResource(android.R.drawable.sym_def_app_icon);
+            } else {
+                Glide.with(this).load(item.avatar).override(NativeTheme.dp(getContext(), 76.0f), NativeTheme.dp(getContext(), 76.0f)).transform(new CircleCrop()).into(this.avatar);
+            }
+            this.imageStrip.setImages(item.images, item.imageRatios, false, image);
+            this.repliesStack.setVisibility(8);
+            setOnClickListener(new View.OnClickListener() {
+        final CommentRow f$0 = CommentRow.this; // from class: com.o11a1.videotest.CommentsPanelView$CommentRow$$ExternalSyntheticLambda0
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$setItem$1(view);
+                }
             });
-            separator.setVisibility(showsTopSeparator ? VISIBLE : GONE);
+            this.separator.setVisibility(showsTopSeparator ? 0 : 8);
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$setItem$1(View v) {
+            if (this.onToggle != null) {
+                this.onToggle.run();
+            }
         }
 
         static String normalizeLocation(String raw) {
             String value = raw == null ? "" : raw.trim();
-            for (String prefix : new String[]{"IP属地：", "IP属地:", "IP：", "IP:"}) {
+            String[] strArr = {"IP属地：", "IP属地:", "IP：", "IP:"};
+            for (int i = 0; i < 4; i++) {
+                String prefix = strArr[i];
                 if (value.startsWith(prefix)) {
                     value = value.substring(prefix.length()).trim();
                     break;
@@ -996,650 +1955,57 @@ final class CommentsPanelView extends FrameLayout {
             }
             return value.isEmpty() ? "IP未知" : value;
         }
-
     }
 
-    private static final class ReplyRow extends LinearLayout {
-        private final ImageView avatar;
-        private final TextView name;
-        private final TextView location;
-        private final TextView likes;
-        private final TextView time;
-        private final TextView message;
-        private final ImageStrip imageStrip;
+    private static final class MoreHolder extends RecyclerView.ViewHolder {
+        final MoreRow row;
 
-        ReplyRow(Context context) {
-            super(context);
-            setOrientation(VERTICAL);
-            int indent = getResources().getDisplayMetrics().widthPixels / 10;
-            setPadding(indent + NativeTheme.dp(context, 14),
-                NativeTheme.dp(context, 26), NativeTheme.dp(context, 14), 0);
-
-            LinearLayout header = new LinearLayout(context);
-            header.setOrientation(HORIZONTAL);
-            header.setGravity(Gravity.CENTER_VERTICAL);
-            addView(header, new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-            LinearLayout leftHeader = new LinearLayout(context);
-            leftHeader.setOrientation(HORIZONTAL);
-            leftHeader.setGravity(Gravity.CENTER_VERTICAL);
-            header.addView(leftHeader, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 5f));
-
-            avatar = new ImageView(context);
-            avatar.setBackgroundColor(NativeTheme.tertiary(context));
-            avatar.setClipToOutline(true);
-            leftHeader.addView(avatar, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 28), NativeTheme.dp(context, 28)));
-
-            name = new TextView(context);
-            name.setTextColor(NativeTheme.secondary(context));
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            name.setSingleLine(true);
-            name.setEllipsize(TextUtils.TruncateAt.END);
-            name.setMinWidth(0);
-            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1f);
-            nameParams.leftMargin = NativeTheme.dp(context, 10);
-            leftHeader.addView(name, nameParams);
-
-            LinearLayout metricRow = new LinearLayout(context);
-            metricRow.setOrientation(HORIZONTAL);
-            metricRow.setGravity(Gravity.CENTER_VERTICAL);
-            header.addView(metricRow, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 4f));
-
-            location = new TextView(context);
-            location.setTextColor(NativeTheme.tertiary(context));
-            location.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-            location.setSingleLine(true);
-            location.setEllipsize(TextUtils.TruncateAt.END);
-            location.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            location.setCompoundDrawablePadding(NativeTheme.dp(context, 3));
-            metricRow.addView(location, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1.5f));
-
-            likes = CommentRow.metric(context);
-            likes.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            metricRow.addView(likes, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1.5f));
-
-            time = CommentRow.metric(context);
-            time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            time.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            metricRow.addView(time, new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1f));
-
-            message = new TextView(context);
-            message.setTextColor((NativeTheme.foreground(context) & 0x00FFFFFF) | 0xDB000000);
-            message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-            message.setLineSpacing(0, 1.22f);
-            LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            messageParams.topMargin = NativeTheme.dp(context, 8);
-            addView(message, messageParams);
-
-            imageStrip = new ImageStrip(context);
-            LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            stripParams.topMargin = NativeTheme.dp(context, 31);
-            addView(imageStrip, stripParams);
-        }
-
-        void setItem(CommentItem item, ImageAction image) {
-            name.setText(item.user == null || item.user.isEmpty() ? "用户" : item.user);
-            location.setText(CommentRow.normalizeLocation(item.location));
-            location.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                tinted(getContext(), R.drawable.ic_location,
-                    NativeTheme.tertiary(getContext())), null, null, null);
-            likes.setText(" " + NativeTheme.count(item.like));
-            likes.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                tinted(getContext(), R.drawable.ic_heart, NativeTheme.ACCENT),
-                null, null, null);
-            time.setText(NativeTheme.commentTime(item.time));
-            time.setTextColor(NativeTheme.freshnessColor(item.time));
-            time.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                tinted(getContext(), R.drawable.ic_clock,
-                    NativeTheme.freshnessColor(item.time)), null, null, null);
-            message.setText(item.message == null ? "" : item.message);
-            imageStrip.setImages(item.images, item.imageRatios, true, image);
-            if (item.avatar == null || item.avatar.isEmpty()) {
-                avatar.setImageResource(android.R.drawable.sym_def_app_icon);
-            } else {
-                Glide.with(this).load(item.avatar).transform(new CircleCrop()).into(avatar);
-            }
+        MoreHolder(MoreRow row) {
+            super(row);
+            this.row = row;
         }
     }
 
-    private static final class MoreRow extends LinearLayout {
-        private final TextView button;
+    private static final class ReplyHolder extends RecyclerView.ViewHolder {
+        final ReplyRow row;
 
-        MoreRow(Context context) {
-            super(context);
-            setOrientation(VERTICAL);
-            setPadding(NativeTheme.dp(context, 14),
-                NativeTheme.dp(context, 31), NativeTheme.dp(context, 14), 0);
-            button = new TextView(context);
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            button.setTypeface(NativeTheme.titleTypeface());
-            button.setGravity(Gravity.CENTER);
-            addView(button, new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 48)));
-        }
-
-        void setItem(CommentItem root, ReplyState state, RunnableAction loadMore) {
-            boolean showMore = state != null && state.hasMore;
-            boolean loading = state != null && state.loading;
-            button.setText(loading ? "加载中…" : "加载更多回复");
-            int accent = NativeTheme.navBlue(getContext());
-            int base = Color.argb(158,
-                Color.red(accent), Color.green(accent), Color.blue(accent));
-            button.setTextColor(base);
-            int border = Color.argb(87,
-                Color.red(accent), Color.green(accent), Color.blue(accent));
-            GradientDrawable outline = new GradientDrawable();
-            outline.setColor(Color.TRANSPARENT);
-            outline.setCornerRadius(NativeTheme.dp(getContext(), 3.5f));
-            outline.setStroke(Math.max(1, NativeTheme.dp(getContext(), 1)), border);
-            button.setBackground(outline);
-            button.setEnabled(showMore && !loading);
-            button.setOnClickListener(v -> {
-                if (!showMore || loading) return;
-                if (loadMore != null) loadMore.run();
-            });
+        ReplyHolder(ReplyRow row) {
+            super(row);
+            this.row = row;
         }
     }
 
-    static android.graphics.drawable.Drawable tinted(Context context, int resource, int color) {
-        android.graphics.drawable.Drawable drawable = context.getDrawable(resource);
-        if (drawable == null) return null;
-        int size = NativeTheme.dp(context, 9.5f);
-        drawable = drawable.mutate();
-        drawable.setTint(color);
-        drawable.setBounds(0, 0, size, size);
-        Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
-        drawable.draw(canvas);
-        return new android.graphics.drawable.BitmapDrawable(context.getResources(), bitmap);
-    }
+    private static final class CommentHolder extends RecyclerView.ViewHolder {
+        final CommentRow row;
 
-    /**
-     * Fixed-height, aspect-ratio picture flow. Tiles keep the picture's own
-     * width/height ratio, wrap only when the next tile would not fit, and are
-     * never stretched to fill an equal-width column.
-     */
-    private static final class ImageStrip extends ViewGroup {
-        private final List<ImageView> tiles = new ArrayList<>();
-        private final List<String> urls = new ArrayList<>();
-        private final List<Float> ratios = new ArrayList<>();
-        private ImageAction action;
-        private int tileHeight;
-        private int gap;
-        private int[] childX = new int[0];
-        private int[] childY = new int[0];
-        private int[] childW = new int[0];
-        private int plannedHeight = 0;
-
-        ImageStrip(Context context) {
-            super(context);
-            gap = NativeTheme.dp(context, 6);
-            setVisibility(GONE);
-        }
-
-        void setImages(List<String> values, List<Float> sourceRatios,
-                       boolean compact, ImageAction imageAction) {
-            removeAllViews();
-            tiles.clear();
-            urls.clear();
-            ratios.clear();
-            action = imageAction;
-            if (values != null) {
-                for (int i = 0; i < values.size(); i++) {
-                    String url = values.get(i);
-                    if (url == null || url.isEmpty()) continue;
-                    float ratio = sourceRatios != null && i < sourceRatios.size()
-                        ? sourceRatios.get(i) : 0f;
-                    if (!Float.isFinite(ratio) || ratio <= 0.05f) ratio = 4f / 3f;
-                    ratio = Math.max(0.2f, Math.min(5f, ratio));
-                    urls.add(url);
-                    ratios.add(ratio);
-                }
-            }
-            if (urls.isEmpty()) {
-                setVisibility(GONE);
-                plannedHeight = 0;
-                requestLayout();
-                return;
-            }
-            setVisibility(VISIBLE);
-            tileHeight = NativeTheme.dp(getContext(), compact ? 92 : 136);
-            for (int i = 0; i < urls.size(); i++) {
-                ImageView image = new ImageView(getContext());
-                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                image.setBackground(NativeTheme.rounded(0xFFEEEEEE,
-                    NativeTheme.dp(getContext(), 9)));
-                image.setClipToOutline(true);
-                final int index = i;
-                image.setOnClickListener(v -> {
-                    if (action != null) action.open(urls, index);
-                });
-                Glide.with(this).load(urls.get(i)).into(image);
-                addView(image);
-                tiles.add(image);
-            }
-            requestLayout();
-            invalidate();
-        }
-
-        private int tileWidth(int index, int available) {
-            float ratio = index < ratios.size() ? ratios.get(index) : 4f / 3f;
-            float width = Math.max(1f, tileHeight * ratio);
-            return Math.max(1, Math.min(available, Math.round(width)));
-        }
-
-        private void plan(int width) {
-            int count = tiles.size();
-            childX = new int[count];
-            childY = new int[count];
-            childW = new int[count];
-            int x = 0;
-            int y = 0;
-            for (int i = 0; i < count; i++) {
-                int w = tileWidth(i, Math.max(1, width));
-                if (x > 0 && x + gap + w > width) {
-                    x = 0;
-                    y += tileHeight + gap;
-                }
-                childX[i] = x;
-                childY[i] = y;
-                childW[i] = w;
-                x += w + gap;
-            }
-            plannedHeight = count == 0 ? 0 : y + tileHeight;
-        }
-
-        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int width = MeasureSpec.getSize(widthMeasureSpec);
-            if (width <= 0) width = getSuggestedMinimumWidth();
-            plan(width);
-            for (int i = 0; i < getChildCount(); i++) {
-                getChildAt(i).measure(
-                    MeasureSpec.makeMeasureSpec(childW[i], MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(tileHeight, MeasureSpec.EXACTLY));
-            }
-            setMeasuredDimension(width, plannedHeight);
-        }
-
-        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            plan(Math.max(1, r - l));
-            for (int i = 0; i < getChildCount(); i++) {
-                View child = getChildAt(i);
-                child.layout(childX[i], childY[i],
-                    childX[i] + childW[i], childY[i] + tileHeight);
-            }
+        CommentHolder(CommentRow row) {
+            super(row);
+            this.row = row;
         }
     }
 
-    /** Full-screen zoomable pager for comment pictures. */
-    static final class CommentImageViewer {
-        static void show(Context context, List<String> urls, int start) {
-            if (urls == null || urls.isEmpty()) return;
-            Dialog dialog = new SideLyingDialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-            dialog.setCancelable(true);
-            if (dialog.getWindow() != null) {
-                dialog.getWindow().setBackgroundDrawable(
-                    new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-                dialog.getWindow().setDimAmount(0f);
-                dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            }
-            DismissRoot root = new DismissRoot(context);
-            root.setBackgroundColor(Color.BLACK);
+    /* JADX INFO: Access modifiers changed from: private */
+    static final class Row {
+        final CommentItem item;
+        final long root;
+        final int type;
 
-            ViewPager2 pager = new ViewPager2(context);
-            pager.setBackgroundColor(Color.BLACK);
-            root.addView(pager, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-            TextView counter = new TextView(context);
-            counter.setTextColor(Color.WHITE);
-            counter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            counter.setTypeface(NativeTheme.numberTypeface());
-            counter.setPadding(NativeTheme.dp(context, 10), NativeTheme.dp(context, 4),
-                NativeTheme.dp(context, 10), NativeTheme.dp(context, 4));
-            counter.setBackground(NativeTheme.rounded(0x66000000, NativeTheme.dp(context, 12)));
-            FrameLayout.LayoutParams counterParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-            counterParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            counterParams.bottomMargin = NativeTheme.dp(context, 36);
-            root.addView(counter, counterParams);
-
-            TextView close = new TextView(context);
-            close.setText("关闭");
-            close.setTextColor(Color.WHITE);
-            close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            close.setGravity(Gravity.CENTER);
-            close.setPadding(NativeTheme.dp(context, 14), NativeTheme.dp(context, 8),
-                NativeTheme.dp(context, 14), NativeTheme.dp(context, 8));
-            close.setBackground(NativeTheme.rounded(0x66000000, NativeTheme.dp(context, 16)));
-            FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-            closeParams.gravity = Gravity.TOP | Gravity.END;
-            closeParams.topMargin = NativeTheme.dp(context, 32);
-            closeParams.rightMargin = NativeTheme.dp(context, 16);
-            close.setOnClickListener(v -> dialog.dismiss());
-            root.addView(close, closeParams);
-
-            List<ZoomImageView> pages = new ArrayList<>();
-            final int initial = Math.max(0, Math.min(start, urls.size() - 1));
-            pager.setAdapter(new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-                @NonNull @Override
-                public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-                    FrameLayout holder = new FrameLayout(parent.getContext());
-                    holder.setLayoutParams(new ViewPager2.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                    ZoomImageView image = new ZoomImageView(parent.getContext());
-                    holder.addView(image, new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT));
-                    pages.add(image);
-                    return new RecyclerView.ViewHolder(holder) {};
-                }
-
-                @Override public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-                    ZoomImageView image = (ZoomImageView) ((ViewGroup) holder.itemView).getChildAt(0);
-                    Glide.with(image).asBitmap().load(urls.get(position))
-                        .into(new CustomTarget<Bitmap>() {
-                            @Override public void onResourceReady(@NonNull Bitmap resource,
-                                @Nullable Transition<? super Bitmap> transition) {
-                                image.setBitmap(resource);
-                            }
-
-                            @Override public void onLoadCleared(@Nullable android.graphics.drawable.Drawable placeholder) {
-                            }
-                        });
-                }
-
-                @Override public int getItemCount() {
-                    return urls.size();
-                }
-            });
-            pager.setCurrentItem(initial, false);
-            counter.setText((initial + 1) + " / " + urls.size());
-            pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
-                @Override public void onPageSelected(int position) {
-                    counter.setText((position + 1) + " / " + urls.size());
-                }
-            });
-            root.setHost(new DismissRoot.Host() {
-                @Override public boolean canDismiss() {
-                    int index = pager.getCurrentItem();
-                    return index < 0 || index >= pages.size() || !pages.get(index).isZoomed();
-                }
-
-                @Override public void dismiss() {
-                    dialog.dismiss();
-                }
-            });
-            dialog.setContentView(root);
-            dialog.setOnDismissListener(d -> {
-                for (ZoomImageView page : pages) page.release();
-            });
-            dialog.show();
-        }
-    }
-
-    /** Pinch / double-tap zoom image. */
-    static final class ZoomImageView extends ImageView {
-        private final Matrix matrix = new Matrix();
-        private final ScaleGestureDetector scaleDetector;
-        private final GestureDetector tapDetector;
-        private float scale = 1f;
-        private float baseScale = 1f;
-        private float tx = 0f;
-        private float ty = 0f;
-        private Bitmap bitmap;
-
-        ZoomImageView(Context context) {
-            super(context);
-            setScaleType(ScaleType.MATRIX);
-            setBackgroundColor(Color.BLACK);
-            scaleDetector = new ScaleGestureDetector(context,
-                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                    @Override public boolean onScale(ScaleGestureDetector detector) {
-                        float next = Math.max(1f, Math.min(4f, scale * detector.getScaleFactor()));
-                        float factor = next / scale;
-                        scale = next;
-                        matrix.postScale(factor, factor, detector.getFocusX(), detector.getFocusY());
-                        tx = 0;
-                        ty = 0;
-                        clamp();
-                        setImageMatrix(matrix);
-                        return true;
-                    }
-                });
-            tapDetector = new GestureDetector(context,
-                new GestureDetector.SimpleOnGestureListener() {
-                    @Override public boolean onDoubleTap(MotionEvent e) {
-                        if (scale > 1.01f) {
-                            resetMatrix();
-                        } else {
-                            scale = 2.5f;
-                            matrix.postScale(2.5f, 2.5f, e.getX(), e.getY());
-                            clamp();
-                            setImageMatrix(matrix);
-                        }
-                        return true;
-                    }
-
-                    @Override public boolean onScroll(MotionEvent e1, MotionEvent e2,
-                        float distanceX, float distanceY) {
-                        if (scale <= 1.01f) return false;
-                        matrix.postTranslate(-distanceX, -distanceY);
-                        clamp();
-                        setImageMatrix(matrix);
-                        return true;
-                    }
-                });
+        Row(int type, CommentItem item, long root) {
+            this.type = type;
+            this.item = item;
+            this.root = root;
         }
 
-        void setBitmap(Bitmap value) {
-            bitmap = value;
-            setImageBitmap(value);
-            resetMatrix();
+        static Row comment(CommentItem item) {
+            return new Row(0, item, item.rpid);
         }
 
-        void release() {
-            bitmap = null;
-            setImageDrawable(null);
+        static Row reply(CommentItem item, long root) {
+            return new Row(1, item, root);
         }
 
-        boolean isZoomed() {
-            return scale > 1.01f;
-        }
-
-        private void resetMatrix() {
-            if (bitmap == null || getWidth() <= 0 || getHeight() <= 0) return;
-            scale = 1f;
-            tx = 0;
-            ty = 0;
-            float sx = getWidth() / (float) bitmap.getWidth();
-            float sy = getHeight() / (float) bitmap.getHeight();
-            baseScale = Math.min(sx, sy);
-            float dx = (getWidth() - bitmap.getWidth() * baseScale) / 2f;
-            float dy = (getHeight() - bitmap.getHeight() * baseScale) / 2f;
-            matrix.reset();
-            matrix.postScale(baseScale, baseScale);
-            matrix.postTranslate(dx, dy);
-            setImageMatrix(matrix);
-        }
-
-        private void clamp() {
-            if (bitmap == null) return;
-            float[] values = new float[9];
-            matrix.getValues(values);
-            RectF rect = new RectF(0, 0, bitmap.getWidth(), bitmap.getHeight());
-            matrix.mapRect(rect);
-            float dx = 0f;
-            float dy = 0f;
-            if (rect.width() <= getWidth()) {
-                dx = (getWidth() - rect.width()) / 2f - rect.left;
-            } else if (rect.left > 0) {
-                dx = -rect.left;
-            } else if (rect.right < getWidth()) {
-                dx = getWidth() - rect.right;
-            }
-            if (rect.height() <= getHeight()) {
-                dy = (getHeight() - rect.height()) / 2f - rect.top;
-            } else if (rect.top > 0) {
-                dy = -rect.top;
-            } else if (rect.bottom < getHeight()) {
-                dy = getHeight() - rect.bottom;
-            }
-            matrix.postTranslate(dx, dy);
-        }
-
-        @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-            super.onSizeChanged(w, h, oldw, oldh);
-            resetMatrix();
-        }
-
-        @Override public boolean onTouchEvent(MotionEvent event) {
-            scaleDetector.onTouchEvent(event);
-            tapDetector.onTouchEvent(event);
-            return true;
-        }
-    }
-
-    /** Full-screen viewer root that can be dragged down to close. */
-    private static final class DismissRoot extends FrameLayout {
-        interface Host {
-            boolean canDismiss();
-            void dismiss();
-        }
-
-        private Host host;
-        private float downX = 0f;
-        private float downY = 0f;
-        private boolean dragging = false;
-        private VelocityTracker tracker;
-        private final int slop;
-        private final float threshold;
-        private final float fling;
-        private final float fadeDistance;
-
-        DismissRoot(Context context) {
-            super(context);
-            slop = ViewConfiguration.get(context).getScaledTouchSlop();
-            threshold = NativeTheme.dp(context, 90);
-            fling = NativeTheme.dp(context, 650);
-            fadeDistance = Math.max(1, NativeTheme.dp(context, 520));
-        }
-
-        void setHost(Host value) {
-            host = value;
-        }
-
-        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    animate().cancel();
-                    setTranslationY(0f);
-                    setScaleX(1f);
-                    setScaleY(1f);
-                    setAlpha(1f);
-                    downX = event.getX();
-                    downY = event.getY();
-                    dragging = false;
-                    recycleTracker();
-                    break;
-                case MotionEvent.ACTION_MOVE:
-                    if (!dragging) {
-                        float dx = event.getX() - downX;
-                        float dy = event.getY() - downY;
-                        if (dy > slop && dy > Math.abs(dx) * 1.15f
-                            && (host == null || host.canDismiss())) {
-                            dragging = true;
-                            tracker = VelocityTracker.obtain();
-                            tracker.addMovement(event);
-                            return true;
-                        }
-                    }
-                    break;
-                default:
-                    break;
-            }
-            return super.onInterceptTouchEvent(event);
-        }
-
-        @Override public boolean onTouchEvent(MotionEvent event) {
-            if (!dragging) return super.onTouchEvent(event);
-            if (tracker != null) tracker.addMovement(event);
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_MOVE: {
-                    float dy = Math.max(0f, event.getY() - downY);
-                    float scale = Math.max(0.72f, 1f - dy / Math.max(1, getHeight()) * 0.55f);
-                    setTranslationY(dy);
-                    setScaleX(scale);
-                    setScaleY(scale);
-                    setAlpha(Math.max(0.25f, 1f - dy / fadeDistance));
-                    return true;
-                }
-                case MotionEvent.ACTION_UP: {
-                    float velocity = 0f;
-                    if (tracker != null) {
-                        tracker.computeCurrentVelocity(1000);
-                        velocity = tracker.getYVelocity();
-                    }
-                    float dy = Math.max(0f, event.getY() - downY);
-                    if (dy > threshold || velocity > fling) {
-                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-                        animate()
-                            .translationY(Math.max(dy, getHeight() * 0.55f))
-                            .scaleX(0.7f)
-                            .scaleY(0.7f)
-                            .alpha(0f)
-                            .setDuration(220)
-                            .withEndAction(() -> {
-                                if (host != null) host.dismiss();
-                            })
-                            .start();
-                    } else {
-                        animate()
-                            .translationY(0f)
-                            .scaleX(1f)
-                            .scaleY(1f)
-                            .alpha(1f)
-                            .setDuration(220)
-                            .start();
-                    }
-                    dragging = false;
-                    recycleTracker();
-                    return true;
-                }
-                case MotionEvent.ACTION_CANCEL: {
-                    animate()
-                        .translationY(0f)
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .alpha(1f)
-                        .setDuration(220)
-                        .start();
-                    dragging = false;
-                    recycleTracker();
-                    return true;
-                }
-                default:
-                    return true;
-            }
-        }
-
-        private void recycleTracker() {
-            if (tracker != null) {
-                tracker.recycle();
-                tracker = null;
-            }
+        static Row more(CommentItem root) {
+            return new Row(2, root, root.rpid);
         }
     }
 }

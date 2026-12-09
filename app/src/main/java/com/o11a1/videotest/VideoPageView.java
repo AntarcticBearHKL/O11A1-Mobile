@@ -1,150 +1,151 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
+import androidx.core.view.GravityCompat;
+import androidx.core.view.ViewCompat;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.resource.bitmap.CircleCrop;
 
+/* JADX INFO: loaded from: classes3.dex */
 final class VideoPageView extends FrameLayout {
-    final FrameLayout mediaHost;
-    private final ImageView cover;
     private final ImageView avatar;
-    private final TextView title;
+    private final ImageView cover;
+    private VideoItem item;
+    final FrameLayout mediaHost;
+    private Runnable onAvatar;
+    private Runnable onOpen;
     private final TextView owner;
     private final TextView play;
     private final TextView time;
-    private VideoItem item;
-    private Runnable onAvatar;
-    private Runnable onOpen;
+    private final TextView title;
 
     VideoPageView(Context context) {
         super(context);
-        setBackgroundColor(Color.BLACK);
+        setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
         setClipChildren(true);
-
-        cover = new ImageView(context);
-        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cover.setBackgroundColor(0xFF141414);
-        addView(cover, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        mediaHost = new FrameLayout(context);
-        mediaHost.setBackgroundColor(Color.TRANSPARENT);
-        addView(mediaHost, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
+        this.cover = new ImageView(context);
+        this.cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        this.cover.setBackgroundColor(-15461356);
+        addView(this.cover, new FrameLayout.LayoutParams(-1, -1));
+        this.mediaHost = new FrameLayout(context);
+        this.mediaHost.setBackgroundColor(0);
+        addView(this.mediaHost, new FrameLayout.LayoutParams(-1, -1));
         View gradient = new View(context);
-        GradientDrawable shade = new GradientDrawable(
-            GradientDrawable.Orientation.BOTTOM_TOP,
-            new int[]{0xDD000000, 0x66000000, 0x00000000}
-        );
+        Drawable shade = new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{-587202560, 1711276032, 0});
         gradient.setBackground(shade);
-        addView(gradient, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        LinearLayout panel = new LinearLayout(context);
-        panel.setOrientation(LinearLayout.VERTICAL);
+        addView(gradient, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout linearLayout = new LinearLayout(context);
+        linearLayout.setOrientation(1);
         GradientDrawable panelBg = new GradientDrawable();
-        panelBg.setColor(0xB3000000);
-        float radius = NativeTheme.dp(context, 18);
-        panelBg.setCornerRadii(new float[]{0, 0, 0, 0, radius, radius, radius, radius});
-        panelBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), 0x22FFFFFF);
-        panel.setBackground(panelBg);
-        panel.setPadding(NativeTheme.dp(context, 16), NativeTheme.dp(context, 14),
-            NativeTheme.dp(context, 16), NativeTheme.dp(context, 14));
-        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        panelParams.gravity = Gravity.BOTTOM;
-        panelParams.bottomMargin = NativeTheme.dp(context, 76);
-        addView(panel, panelParams);
-
+        panelBg.setColor(-1291845632);
+        float radius = NativeTheme.dp(context, 18.0f);
+        panelBg.setCornerRadii(new float[]{0.0f, 0.0f, 0.0f, 0.0f, radius, radius, radius, radius});
+        panelBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), 587202559);
+        linearLayout.setBackground(panelBg);
+        linearLayout.setPadding(NativeTheme.dp(context, 16.0f), NativeTheme.dp(context, 14.0f), NativeTheme.dp(context, 16.0f), NativeTheme.dp(context, 14.0f));
+        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(-1, -2);
+        panelParams.gravity = 80;
+        panelParams.bottomMargin = NativeTheme.dp(context, 76.0f);
+        addView(linearLayout, panelParams);
         LinearLayout header = new LinearLayout(context);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        panel.addView(header, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        avatar = new ImageView(context);
-        avatar.setBackgroundColor(0x22FFFFFF);
-        avatar.setClipToOutline(true);
-        header.addView(avatar, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 50), NativeTheme.dp(context, 50)));
-        avatar.setOnClickListener(v -> {
-            if (onAvatar != null) onAvatar.run();
+        header.setOrientation(0);
+        header.setGravity(16);
+        linearLayout.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        this.avatar = new ImageView(context);
+        this.avatar.setBackground(NativeTheme.circle(587202559));
+        this.avatar.setClipToOutline(true);
+        header.addView(this.avatar, new LinearLayout.LayoutParams(NativeTheme.dp(context, 50.0f), NativeTheme.dp(context, 50.0f)));
+        this.avatar.setOnClickListener(new View.OnClickListener() {
+        final VideoPageView f$0 = VideoPageView.this; // from class: com.o11a1.videotest.VideoPageView$$ExternalSyntheticLambda0
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$0(view);
+            }
         });
-
-        title = new TextView(context);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        title.setTypeface(NativeTheme.titleTypeface());
-        title.setMaxLines(2);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        titleParams.leftMargin = NativeTheme.dp(context, 12);
-        header.addView(title, titleParams);
-
+        this.title = new TextView(context);
+        this.title.setTextColor(-1);
+        this.title.setTextSize(2, 17.0f);
+        this.title.setTypeface(NativeTheme.titleTypeface());
+        this.title.setMaxLines(2);
+        this.title.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        titleParams.leftMargin = NativeTheme.dp(context, 12.0f);
+        header.addView(this.title, titleParams);
         LinearLayout footer = new LinearLayout(context);
-        footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        footerParams.topMargin = NativeTheme.dp(context, 12);
-        panel.addView(footer, footerParams);
-
-        owner = new TextView(context);
-        owner.setTextColor(0xB3FFFFFF);
-        owner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        owner.setSingleLine(true);
-        owner.setEllipsize(TextUtils.TruncateAt.END);
-        footer.addView(owner, new LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        play = new TextView(context);
-        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        play.setTypeface(NativeTheme.numberTypeface());
-        play.setGravity(Gravity.CENTER);
-        footer.addView(play, new LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        time = new TextView(context);
-        time.setTextColor(0xB3FFFFFF);
-        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        time.setTypeface(NativeTheme.numberTypeface());
-        time.setGravity(Gravity.END);
-        footer.addView(time, new LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        setOnClickListener(v -> {
-            if (onOpen != null) onOpen.run();
+        footer.setOrientation(0);
+        footer.setGravity(16);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-1, -2);
+        footerParams.topMargin = NativeTheme.dp(context, 12.0f);
+        linearLayout.addView(footer, footerParams);
+        this.owner = new TextView(context);
+        this.owner.setTextColor(-1275068417);
+        this.owner.setTextSize(2, 12.0f);
+        this.owner.setTypeface(NativeTheme.bodyTypeface());
+        this.owner.setSingleLine(true);
+        this.owner.setEllipsize(TextUtils.TruncateAt.END);
+        footer.addView(this.owner, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.play = new TextView(context);
+        this.play.setTextSize(2, 12.0f);
+        this.play.setTypeface(NativeTheme.numberTypeface());
+        this.play.setGravity(17);
+        footer.addView(this.play, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.time = new TextView(context);
+        this.time.setTextColor(-1275068417);
+        this.time.setTextSize(2, 12.0f);
+        this.time.setTypeface(NativeTheme.numberTypeface());
+        this.time.setGravity(GravityCompat.END);
+        footer.addView(this.time, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        setOnClickListener(new View.OnClickListener() {
+        final VideoPageView f$0 = VideoPageView.this; // from class: com.o11a1.videotest.VideoPageView$$ExternalSyntheticLambda1
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$1(view);
+            }
         });
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0(View v) {
+        final VideoPageView f$0 = VideoPageView.this;
+        if (this.onAvatar != null) {
+            this.onAvatar.run();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$1(View v) {
+        final VideoPageView f$0 = VideoPageView.this;
+        if (this.onOpen != null) {
+            this.onOpen.run();
+        }
+    }
+
     void setItem(VideoItem value, Runnable avatarAction, Runnable openAction) {
-        item = value;
-        onAvatar = avatarAction;
-        onOpen = openAction;
-        title.setText(value.title);
-        owner.setText(value.owner);
-        play.setText(value.playText);
-        play.setTextColor(NativeTheme.playColor(value.play));
-        time.setText(value.duration);
-        Glide.with(this).load(value.pic).centerCrop().into(cover);
+        this.item = value;
+        this.onAvatar = avatarAction;
+        this.onOpen = openAction;
+        this.title.setText(value.title);
+        this.owner.setText(value.owner);
+        this.play.setText(value.playText);
+        this.play.setTextColor(NativeTheme.playColor(getContext(), value.play));
+        this.time.setText(value.duration);
+        Glide.with(this).load(value.pic).centerCrop().into(this.cover);
         if (value.ownerFace == null || value.ownerFace.isEmpty()) {
-            avatar.setImageResource(android.R.drawable.sym_def_app_icon);
+            this.avatar.setImageResource(android.R.drawable.sym_def_app_icon);
         } else {
-            Glide.with(this).load(value.ownerFace).transform(new CircleCrop()).into(avatar);
+            Glide.with(this).load(value.ownerFace).transform(new CircleCrop()).into(this.avatar);
         }
     }
 
     VideoItem item() {
-        return item;
+        return this.item;
     }
 }

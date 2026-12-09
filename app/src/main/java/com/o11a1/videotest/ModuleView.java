@@ -1,73 +1,93 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.TypedValue;
-import android.view.Gravity;
+import android.text.TextUtils;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-
+import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-
+/* JADX INFO: loaded from: classes3.dex */
 final class ModuleView extends FrameLayout {
-    enum Type { HOT, RANK, BANGUMI, MOVIE, LIVE, ZONE, FAVORITES, HISTORY, FOLLOWING, DYNAMIC, MESSAGES, SEASON, SPACE }
-
-    interface Listener {
-        void onItem(ModuleItem item);
-        void onLogin();
-        void onClose();
-    }
-
-    private final Context context;
-    private final BiliApi api;
-    private final BiliExtras extras;
-    private final Type type;
-    private final long targetId;
-    private final String initialTitle;
-    private final Listener listener;
-    private final boolean embedded;
-    private final ExecutorService pool = Executors.newSingleThreadExecutor();
-    private final Handler main = new Handler(Looper.getMainLooper());
     private final ModuleAdapter adapter;
-    private final RecyclerView list;
-    private final TextView status;
-    private final TextView titleView;
-    private final LinearLayout filters;
+    private final BiliApi api;
+    private boolean barHidden;
+    private final Context context;
+    private String cursor;
+    private String dynamicOffset;
+    private final boolean embedded;
+    private final BiliExtras extras;
+    private int filterIndex;
     private final String[] filterLabels;
     private final int[] filterValues;
-    private int filterIndex = 0;
-    private boolean barHidden = false;
-    private long lastBarChange = 0;
-    private int page = 1;
-    private String cursor = "";
-    private String dynamicOffset = "";
-    private boolean loading = false;
-    private boolean hasMore = true;
+    private final LinearLayout filters;
+    private boolean hasMore;
+    private final String initialTitle;
+    private long lastBarChange;
+    private final RecyclerView list;
+    private final Listener listener;
+    private boolean loading;
+    private final Handler main;
+    private int page;
+    private final ExecutorService pool;
+    private final TextView status;
+    private final long targetId;
+    private final TextView titleView;
+    private final Type type;
 
-    ModuleView(Context context, BiliApi api, BiliExtras extras, Type type, long targetId,
-               String title, Listener listener) {
+    interface Listener {
+        void onClose();
+
+        void onItem(ModuleItem moduleItem);
+
+        void onLogin();
+    }
+
+    enum Type {
+        HOT,
+        RANK,
+        BANGUMI,
+        MOVIE,
+        LIVE,
+        ZONE,
+        FAVORITES,
+        HISTORY,
+        FOLLOWING,
+        DYNAMIC,
+        MESSAGES,
+        SEASON,
+        SPACE
+    }
+
+    ModuleView(Context context, BiliApi api, BiliExtras extras, Type type, long targetId, String title, Listener listener) {
         this(context, api, extras, type, targetId, title, listener, false);
     }
 
-    ModuleView(Context context, BiliApi api, BiliExtras extras, Type type, long targetId,
-               String title, Listener listener, boolean embedded) {
+    ModuleView(Context context, BiliApi api, BiliExtras extras, Type type, long targetId, String title, final Listener listener, boolean embedded) {
         super(context);
+        String[] stringArray;
+        int[] nArray;
+        this.pool = Executors.newSingleThreadExecutor();
+        this.main = new Handler(Looper.getMainLooper());
+        this.filterIndex = 0;
+        this.barHidden = false;
+        this.lastBarChange = 0L;
+        this.page = 1;
+        this.cursor = "";
+        this.dynamicOffset = "";
+        this.loading = false;
+        this.hasMore = true;
         this.context = context;
         this.api = api;
         this.extras = extras;
@@ -78,226 +98,354 @@ final class ModuleView extends FrameLayout {
         this.embedded = embedded;
         setBackgroundColor(NativeTheme.background(context));
         setClickable(true);
-
-        LinearLayout top = new LinearLayout(context);
-        top.setOrientation(LinearLayout.VERTICAL);
-        top.setPadding(NativeTheme.dp(context, 8),
-            embedded ? NativeTheme.dp(context, 8) : statusBar() + NativeTheme.dp(context, 6),
-            NativeTheme.dp(context, 8), 0);
-        addView(top, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
+        LinearLayout linearLayout = new LinearLayout(context);
+        linearLayout.setOrientation(1);
+        linearLayout.setBackground(NativeTheme.glassHeader(context));
+        linearLayout.setPadding(NativeTheme.dp(context, 8.0f), embedded ? NativeTheme.dp(context, 8.0f) : TopBlur.insetTop(this) + NativeTheme.dp(context, 6.0f), NativeTheme.dp(context, 8.0f), 0);
+        addView(linearLayout, new FrameLayout.LayoutParams(-1, -2));
         LinearLayout titleRow = new LinearLayout(context);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(titleRow, new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 48)));
-
+        titleRow.setOrientation(0);
+        titleRow.setGravity(16);
+        linearLayout.addView(titleRow, new LinearLayout.LayoutParams(-1, NativeTheme.dp(context, 48.0f)));
         ImageButton back = new ImageButton(context);
         back.setImageResource(R.drawable.ic_back);
-        back.setBackgroundColor(Color.TRANSPARENT);
+        back.setBackgroundColor(0);
         back.setColorFilter(NativeTheme.foreground(context));
-        back.setOnClickListener(v -> {
-            if (listener != null) listener.onClose();
-        });
-        if (embedded) back.setVisibility(GONE);
-        titleRow.addView(back, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 44), NativeTheme.dp(context, 44)));
-
-        titleView = new TextView(context);
-        titleView.setText(initialTitle);
-        titleView.setTextColor(NativeTheme.foreground(context));
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        titleView.setTypeface(NativeTheme.titleTypeface());
-        titleView.setSingleLine(true);
-        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-            0, LayoutParams.WRAP_CONTENT, 1f);
-        titleParams.leftMargin = NativeTheme.dp(context, 4);
-        titleRow.addView(titleView, titleParams);
-
-        if (type == Type.BANGUMI || type == Type.MOVIE) {
-            filterLabels = type == Type.BANGUMI
-                ? new String[]{"番剧", "国创", "电影"}
-                : new String[]{"电影", "纪录片", "电视剧"};
-            filterValues = type == Type.BANGUMI
-                ? new int[]{1, 4, 2}
-                : new int[]{2, 3, 5};
-        } else if (type == Type.ZONE) {
-            filterLabels = new String[]{"动画", "音乐", "游戏", "科技"};
-            filterValues = new int[]{1, 3, 4, 36};
-        } else if (type == Type.MESSAGES) {
-            filterLabels = new String[]{"回复", "@我", "点赞"};
-            filterValues = new int[]{0, 1, 2};
-        } else {
-            filterLabels = new String[0];
-            filterValues = new int[0];
-        }
-
-        filters = new LinearLayout(context);
-        filters.setOrientation(LinearLayout.HORIZONTAL);
-        filters.setGravity(Gravity.CENTER_VERTICAL);
-        filters.setPadding(0, 0, 0, NativeTheme.dp(context, 4));
-        HorizontalScrollView filterScroll = new HorizontalScrollView(context);
-        filterScroll.setHorizontalScrollBarEnabled(false);
-        filterScroll.addView(filters, new HorizontalScrollView.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        top.addView(filterScroll, new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        buildFilters();
-
-        list = new RecyclerView(context);
-        list.setLayoutManager(new LinearLayoutManager(context));
-        list.setClipToPadding(false);
-        if (type == Type.HISTORY) {
-            list.setVerticalScrollBarEnabled(false);
-            list.setHorizontalScrollBarEnabled(false);
-        }
-        int rowPadding = NativeTheme.dp(context, type == Type.HISTORY ? 10 : 16);
-        adapter = new ModuleAdapter(context, rowPadding, (item, source) -> {
-            if (listener != null) listener.onItem(item);
-        });
-        list.setAdapter(adapter);
-        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
-                updateToolbar(dy, recyclerView.computeVerticalScrollOffset());
-                if (!recyclerView.canScrollVertically(1)) load(false);
+        back.setOnClickListener(new View.OnClickListener() {
+        final ModuleView f$0 = ModuleView.this; // from class: com.o11a1.videotest.ModuleView$$ExternalSyntheticLambda4
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                ModuleView.lambda$new$0(listener, view);
             }
         });
-        LayoutParams listParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
-        listParams.topMargin = embedded
-            ? NativeTheme.dp(context, 56)
-                + (filterLabels.length > 0 ? NativeTheme.dp(context, 40) : 0)
-            : statusBar() + NativeTheme.dp(context, 58)
-                + (filterLabels.length > 0 ? NativeTheme.dp(context, 40) : 0);
-        list.setPadding(0, 0, 0, embedded ? NativeTheme.dp(context, 120) : 0);
-        addView(list, listParams);
-
-        status = new TextView(context);
-        status.setTextColor(NativeTheme.secondary(context));
-        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        status.setGravity(Gravity.CENTER);
-        status.setVisibility(GONE);
-        LayoutParams statusParams = new LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        statusParams.gravity = Gravity.CENTER;
-        addView(status, statusParams);
-
+        if (embedded) {
+            back.setVisibility(8);
+        }
+        titleRow.addView(back, new LinearLayout.LayoutParams(NativeTheme.dp(context, 44.0f), NativeTheme.dp(context, 44.0f)));
+        this.titleView = new TextView(context);
+        this.titleView.setText(this.initialTitle);
+        if (type == Type.HISTORY) {
+            this.titleView.setVisibility(8);
+        }
+        this.titleView.setTextColor(NativeTheme.foreground(context));
+        this.titleView.setTextSize(2, 20.0f);
+        this.titleView.setTypeface(NativeTheme.titleTypeface());
+        this.titleView.setSingleLine(true);
+        this.titleView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        titleParams.leftMargin = NativeTheme.dp(context, 4.0f);
+        titleRow.addView(this.titleView, titleParams);
+        if (type == Type.BANGUMI || type == Type.MOVIE) {
+            if (type == Type.BANGUMI) {
+                String[] stringArray2 = {"番剧", "国创", "电影"};
+                stringArray = stringArray2;
+            } else {
+                String[] stringArray3 = {"电影", "纪录片", "电视剧"};
+                stringArray = stringArray3;
+            }
+            this.filterLabels = stringArray;
+            if (type == Type.BANGUMI) {
+                int[] nArray2 = {1, 4, 2};
+                nArray = nArray2;
+            } else {
+                int[] nArray3 = {2, 3, 5};
+                nArray = nArray3;
+            }
+            this.filterValues = nArray;
+        } else if (type == Type.ZONE) {
+            this.filterLabels = new String[]{"动画", "音乐", "游戏", "科技"};
+            this.filterValues = new int[]{1, 3, 4, 36};
+        } else if (type == Type.MESSAGES) {
+            this.filterLabels = new String[]{"回复", "@我", "点赞"};
+            this.filterValues = new int[]{0, 1, 2};
+        } else {
+            this.filterLabels = new String[0];
+            this.filterValues = new int[0];
+        }
+        this.filters = new LinearLayout(context);
+        this.filters.setOrientation(0);
+        this.filters.setGravity(16);
+        this.filters.setPadding(0, 0, 0, NativeTheme.dp(context, 4.0f));
+        HorizontalScrollView filterScroll = new HorizontalScrollView(context);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        filterScroll.addView(this.filters, new FrameLayout.LayoutParams(-2, -2));
+        linearLayout.addView(filterScroll, new LinearLayout.LayoutParams(-1, -2));
+        buildFilters();
+        this.list = new RecyclerView(context);
+        this.list.setLayoutManager(new LinearLayoutManager(context));
+        this.list.setClipToPadding(false);
+        if (type == Type.HISTORY) {
+            this.list.setVerticalScrollBarEnabled(false);
+            this.list.setHorizontalScrollBarEnabled(false);
+        }
+        int rowPadding = NativeTheme.dp(context, type == Type.HISTORY ? 10.0f : 16.0f);
+        this.adapter = new ModuleAdapter(context, rowPadding, new ModuleAdapter.OnClick() {
+        final ModuleView f$0 = ModuleView.this; // from class: com.o11a1.videotest.ModuleView$$ExternalSyntheticLambda5
+            @Override // com.o11a1.videotest.ModuleAdapter.OnClick
+            public final void onClick(ModuleItem moduleItem, View view) {
+                ModuleView.lambda$new$1(listener, moduleItem, view);
+            }
+        });
+        this.list.setAdapter(this.adapter);
+        this.list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+        final ModuleView f$0 = ModuleView.this; // from class: com.o11a1.videotest.ModuleView.1
+            @Override // androidx.recyclerview.widget.RecyclerView.OnScrollListener
+            public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
+                ModuleView.this.updateToolbar(dy, recyclerView.computeVerticalScrollOffset());
+                if (!recyclerView.canScrollVertically(1)) {
+                    ModuleView.this.load(false);
+                }
+            }
+        });
+        FrameLayout.LayoutParams listParams = new FrameLayout.LayoutParams(-1, -1);
+        int filterHeight = this.filterLabels.length > 0 ? NativeTheme.dp(context, 40.0f) : 0;
+        int headerHeight = embedded ? NativeTheme.dp(context, 56.0f) + filterHeight : TopBlur.insetTop(this) + NativeTheme.dp(context, 58.0f) + filterHeight;
+        listParams.topMargin = 0;
+        this.list.setClipToPadding(false);
+        this.list.setPadding(0, type == Type.HISTORY ? NativeTheme.dp(context, 8.0f) + headerHeight : headerHeight, 0, embedded ? NativeTheme.dp(context, 96.0f) : 0);
+        FrameLayout contentHost = new FrameLayout(context);
+        contentHost.setBackgroundColor(NativeTheme.background(context));
+        contentHost.addView(this.list, listParams);
+        addView(contentHost, new FrameLayout.LayoutParams(-1, -1));
+        FrostedBackdropView headerBlur = new FrostedBackdropView(context);
+        headerBlur.setSource(contentHost);
+        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(-1, headerHeight);
+        headerBlurParams.gravity = 48;
+        addView(headerBlur, headerBlurParams);
+        if (!embedded) {
+            TopBlur.install(this, headerBlur, (this.filterLabels.length > 0 ? 40 : 0) + 58);
+        } else {
+            headerBlur.setFadeBottom(true);
+            headerBlur.setGpuBlurEnabled(false);
+            headerBlur.setBlurRadiusDp(44.0f);
+            headerBlur.setTint(NativeTheme.glassBarColor(context));
+            headerBlur.setFadeStops(0.0f, 1.0f);
+        }
+        linearLayout.bringToFront();
+        this.status = new TextView(context);
+        this.status.setTextColor(NativeTheme.secondary(context));
+        this.status.setTextSize(2, 11.0f);
+        this.status.setGravity(17);
+        this.status.setVisibility(8);
+        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(-2, -2);
+        statusParams.gravity = 17;
+        addView(this.status, statusParams);
         load(true);
     }
 
-    private void updateToolbar(int dy, int position) {
-        if (Math.abs(dy) < 3) return;
-        boolean hide = dy > 0 && position > NativeTheme.dp(context, 20);
-        if (position <= 8) hide = false;
+    static /* synthetic */ void lambda$new$0(Listener listener, View v) {
+        if (listener != null) {
+            listener.onClose();
+        }
+    }
+
+    static /* synthetic */ void lambda$new$1(Listener listener, ModuleItem item, View source) {
+        if (listener != null) {
+            listener.onItem(item);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateToolbar(int dy, int position) {
+        if (Math.abs(dy) < 3) {
+            return;
+        }
+        boolean hide = dy > 0 && position > NativeTheme.dp(this.context, 20.0f);
+        if (position <= 8) {
+            hide = false;
+        }
         long now = System.currentTimeMillis();
-        if (hide == barHidden && dy >= 0) return;
-        if (hide && now - lastBarChange < 120) return;
-        barHidden = hide;
-        lastBarChange = now;
-        if (context instanceof MainActivity) {
-            ((MainActivity) context).setBottomBarHidden(hide);
+        if (hide == this.barHidden && dy >= 0) {
+            return;
+        }
+        if (hide && now - this.lastBarChange < 120) {
+            return;
+        }
+        this.barHidden = hide;
+        this.lastBarChange = now;
+        if (this.context instanceof MainActivity) {
+            ((MainActivity) this.context).setBottomBarHidden(hide);
         }
     }
 
     private int statusBar() {
         int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
-        return id > 0 ? getResources().getDimensionPixelSize(id) : NativeTheme.dp(context, 24);
+        return id > 0 ? getResources().getDimensionPixelSize(id) : NativeTheme.dp(this.context, 24.0f);
     }
 
     private void buildFilters() {
-        filters.removeAllViews();
-        for (int i = 0; i < filterLabels.length; i++) {
+        this.filters.removeAllViews();
+        int i = 0;
+        while (i < this.filterLabels.length) {
             final int index = i;
-            TextView chip = new TextView(context);
-            chip.setText(filterLabels[i]);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(NativeTheme.dp(context, 14), NativeTheme.dp(context, 6),
-                NativeTheme.dp(context, 14), NativeTheme.dp(context, 6));
-            chip.setOnClickListener(v -> {
-                if (filterIndex == index) return;
-                filterIndex = index;
-                page = 1;
-                cursor = "";
-                hasMore = true;
-                adapter.setItems(new ArrayList<>());
-                buildFilters();
-                load(true);
+            TextView chip = new TextView(this.context);
+            chip.setText(this.filterLabels[i]);
+            chip.setTextSize(2, 12.0f);
+            chip.setGravity(17);
+            chip.setPadding(NativeTheme.dp(this.context, 14.0f), NativeTheme.dp(this.context, 6.0f), NativeTheme.dp(this.context, 14.0f), NativeTheme.dp(this.context, 6.0f));
+            chip.setOnClickListener(new View.OnClickListener() {
+        final ModuleView f$0 = ModuleView.this; // from class: com.o11a1.videotest.ModuleView$$ExternalSyntheticLambda2
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$buildFilters$2(index, view);
+                }
             });
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            params.rightMargin = NativeTheme.dp(context, 8);
-            filters.addView(chip, params);
-            styleChip(chip, i == filterIndex);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+            params.rightMargin = NativeTheme.dp(this.context, 8.0f);
+            this.filters.addView(chip, params);
+            styleChip(chip, i == this.filterIndex);
+            i++;
         }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildFilters$2(int index, View v) {
+        if (this.filterIndex == index) {
+            return;
+        }
+        Haptics.tap(v);
+        this.filterIndex = index;
+        this.page = 1;
+        this.cursor = "";
+        this.hasMore = true;
+        this.adapter.setItems(new ArrayList());
+        buildFilters();
+        load(true);
     }
 
     private void styleChip(TextView chip, boolean active) {
-        chip.setTextColor(active ? Color.WHITE : NativeTheme.secondary(context));
-        chip.setBackground(NativeTheme.rounded(
-            active ? NativeTheme.ACCENT : (NativeTheme.isDark(context) ? 0x22FFFFFF : 0x0D000000),
-            NativeTheme.dp(context, 18)));
+        int i;
+        chip.setTextColor(active ? -1 : NativeTheme.secondary(this.context));
+        if (active) {
+            i = -41867;
+        } else {
+            i = NativeTheme.isDark(this.context) ? 587202559 : 218103808;
+        }
+        chip.setBackground(NativeTheme.rounded(i, NativeTheme.dp(this.context, 18.0f)));
     }
 
-    private void load(boolean reset) {
-        if (loading || (!hasMore && !reset)) return;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void load(final boolean reset) {
+        String str;
+        if (this.loading) {
+            return;
+        }
+        if (!this.hasMore && !reset) {
+            return;
+        }
         if (reset) {
-            page = 1;
-            cursor = "";
-            dynamicOffset = "";
-            hasMore = true;
+            this.page = 1;
+            this.cursor = "";
+            this.dynamicOffset = "";
+            this.hasMore = true;
         }
-        loading = true;
-        if (adapter.itemCount() == 0) {
-            status.setText("正在加载…");
-            status.setVisibility(VISIBLE);
+        this.loading = true;
+        if (this.adapter.itemCount() == 0) {
+            this.status.setText("正在加载…");
+            this.status.setVisibility(0);
         }
-        final int requestPage = page;
-        final String requestCursor = cursor;
-        final String requestDynamicOffset = dynamicOffset;
-        final int seasonType = filterValues.length > 0 ? filterValues[filterIndex] : 0;
-        final String messageFilter = type == Type.MESSAGES
-            ? (filterIndex == 1 ? "at" : (filterIndex == 2 ? "like" : "reply")) : "all";
-        pool.execute(() -> {
-            JSONObject result;
-            switch (type) {
-                case HOT: result = api.popular(requestPage, 20); break;
-                case RANK: result = extras.ranking(requestPage); break;
-                case BANGUMI:
-                case MOVIE: result = extras.bangumi(requestPage, seasonType); break;
-                case LIVE: result = extras.live(requestPage); break;
-                case ZONE: result = extras.zone(seasonType, requestPage); break;
-                case FAVORITES: result = extras.favorites(requestPage); break;
-                case HISTORY: result = extras.history(requestPage, requestCursor); break;
-                case FOLLOWING: result = extras.following(requestPage); break;
-                case DYNAMIC: result = extras.dynamicFeed(requestDynamicOffset, "all"); break;
-                case MESSAGES: result = extras.messages(requestPage, messageFilter); break;
-                case SEASON: result = extras.season(targetId); break;
-                case SPACE:
-                default: result = extras.space(targetId, requestPage, "pubdate"); break;
+        final int requestPage = this.page;
+        final String requestCursor = this.cursor;
+        final String requestDynamicOffset = this.dynamicOffset;
+        final int seasonType = this.filterValues.length > 0 ? this.filterValues[this.filterIndex] : 0;
+        if (this.type != Type.MESSAGES) {
+            str = "";
+        } else if (this.filterIndex == 1) {
+            str = "at";
+        } else {
+            str = this.filterIndex == 2 ? "like" : "reply";
+        }
+        final String messageFilter = str;
+        this.pool.execute(new Runnable() {
+        final ModuleView f$0 = ModuleView.this; // from class: com.o11a1.videotest.ModuleView$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                try {
+                    this.f$0.lambda$load$4(requestPage, seasonType, requestCursor, requestDynamicOffset, messageFilter, reset);
+                } catch (Exception ignored) {
+                }
             }
-            final JSONObject value = result;
-            main.post(() -> apply(value, reset));
         });
     }
 
-    private void apply(JSONObject value, boolean reset) {
-        loading = false;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$load$4(int requestPage, int seasonType, String requestCursor, String requestDynamicOffset, String messageFilter, final boolean reset) throws Exception {
+        final JSONObject value;
+        switch (this.type) {
+            case HOT:
+                value = this.api.popular(requestPage, 20);
+                break;
+            case RANK:
+                value = this.extras.ranking(requestPage);
+                break;
+            case BANGUMI:
+            case MOVIE:
+                value = this.extras.bangumi(requestPage, seasonType);
+                break;
+            case LIVE:
+                value = this.extras.live(requestPage);
+                break;
+            case ZONE:
+                value = this.extras.zone(seasonType, requestPage);
+                break;
+            case FAVORITES:
+                value = this.extras.favorites(requestPage);
+                break;
+            case HISTORY:
+                value = this.extras.history(requestPage, requestCursor);
+                break;
+            case FOLLOWING:
+                value = this.extras.following(requestPage);
+                break;
+            case DYNAMIC:
+                value = this.extras.dynamicFeed(requestDynamicOffset, "");
+                break;
+            case MESSAGES:
+                value = this.extras.messages(requestPage, messageFilter);
+                break;
+            case SEASON:
+                value = this.extras.season(this.targetId);
+                break;
+            default:
+                value = this.extras.space(this.targetId, requestPage, "pubdate");
+                break;
+        }
+        this.main.post(new Runnable() {
+        final ModuleView f$0 = ModuleView.this; // from class: com.o11a1.videotest.ModuleView$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$load$3(value, reset);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: apply, reason: merged with bridge method [inline-methods] */
+    public void lambda$load$3(JSONObject value, boolean reset) {
+        this.loading = false;
         if (value == null || !value.optBoolean("ok", false)) {
-            String error = value == null ? "加载失败" : value.optString("error", "加载失败");
-            if (adapter.itemCount() == 0) {
-                status.setText(error);
-                status.setVisibility(VISIBLE);
-                if (error.contains("登录") && listener != null) {
-                    status.setOnClickListener(v -> listener.onLogin());
+            String error = value != null ? value.optString("error", "加载失败") : "加载失败";
+            if (this.adapter.itemCount() == 0) {
+                this.status.setText(error);
+                this.status.setVisibility(0);
+                if (error.contains("登录") && this.listener != null) {
+                    this.status.setOnClickListener(new View.OnClickListener() {
+        final ModuleView f$0 = ModuleView.this; // from class: com.o11a1.videotest.ModuleView$$ExternalSyntheticLambda0
+                        @Override // android.view.View.OnClickListener
+                        public final void onClick(View view) {
+                            this.f$0.lambda$apply$5(view);
+                        }
+                    });
+                    return;
                 }
+                return;
             }
             return;
         }
-        List<ModuleItem> rows = new ArrayList<>();
-        if (type == Type.SEASON) {
+        ArrayList<ModuleItem> rows = new ArrayList<>();
+        if (this.type == Type.SEASON) {
             JSONArray episodes = value.optJSONArray("episodes");
-            titleView.setText(value.optString("title", initialTitle));
+            this.titleView.setText(value.optString("title", this.initialTitle));
             if (episodes != null) {
                 for (int i = 0; i < episodes.length(); i++) {
                     JSONObject row = episodes.optJSONObject(i);
@@ -308,54 +456,67 @@ final class ModuleView extends FrameLayout {
                     }
                 }
             }
-            hasMore = false;
+            this.hasMore = false;
         } else {
             JSONArray array = value.optJSONArray("items");
             if (array != null) {
-                for (int i = 0; i < array.length(); i++) {
-                    JSONObject row = array.optJSONObject(i);
-                    if (row == null) continue;
-                    switch (type) {
-                        case BANGUMI:
-                        case MOVIE: rows.add(ModuleItem.fromSeason(row)); break;
-                        case LIVE: rows.add(ModuleItem.fromLive(row)); break;
-                        case MESSAGES: rows.add(ModuleItem.fromMessage(row)); break;
-                        default: rows.add(ModuleItem.fromVideo(row)); break;
+                for (int i2 = 0; i2 < array.length(); i2++) {
+                    JSONObject row2 = array.optJSONObject(i2);
+                    if (row2 != null) {
+                        switch (this.type.ordinal()) {
+                            case 2:
+                            case 3:
+                                rows.add(ModuleItem.fromSeason(row2));
+                                break;
+                            case 4:
+                                rows.add(ModuleItem.fromLive(row2));
+                                break;
+                            case 10:
+                                rows.add(ModuleItem.fromMessage(row2));
+                                break;
+                            default:
+                                rows.add(ModuleItem.fromVideo(row2));
+                                break;
+                        }
                     }
                 }
             }
-            if (type == Type.DYNAMIC) {
+            if (this.type == Type.DYNAMIC) {
                 String nextOffset = value.optString("offset", "");
-                hasMore = value.optBoolean("hasMore", false)
-                    && !nextOffset.isEmpty() && !nextOffset.equals(dynamicOffset);
-                dynamicOffset = nextOffset;
+                this.hasMore = (!value.optBoolean("hasMore", false) || nextOffset.isEmpty() || nextOffset.equals(this.dynamicOffset)) ? false : true;
+                this.dynamicOffset = nextOffset;
             } else {
-                hasMore = value.optBoolean("hasMore", !rows.isEmpty());
-                if (type == Type.HISTORY) {
+                this.hasMore = value.optBoolean("hasMore", !rows.isEmpty());
+                if (this.type == Type.HISTORY) {
                     String next = value.optString("next", "");
-                    cursor = next;
-                    hasMore = !next.isEmpty();
+                    this.cursor = next;
+                    this.hasMore = !next.isEmpty();
                 }
             }
         }
-        adapter.append(rows);
-        page += 1;
-        status.setVisibility(rows.isEmpty() && adapter.itemCount() == 0 ? VISIBLE : GONE);
-        if (rows.isEmpty() && adapter.itemCount() == 0) {
-            status.setText(type == Type.MESSAGES ? "暂无消息" : "暂无内容");
+        this.adapter.append(rows);
+        this.page++;
+        this.status.setVisibility((rows.isEmpty() && this.adapter.itemCount() == 0) ? 0 : 8);
+        if (rows.isEmpty() && this.adapter.itemCount() == 0) {
+            this.status.setText(this.type == Type.MESSAGES ? "暂无消息" : "暂无内容");
         }
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$apply$5(View v) {
+        this.listener.onLogin();
+    }
+
     void destroy() {
-        pool.shutdownNow();
-        main.removeCallbacksAndMessages(null);
+        this.pool.shutdownNow();
+        this.main.removeCallbacksAndMessages(null);
     }
 
     void reload() {
-        adapter.setItems(new ArrayList<>());
-        page = 1;
-        cursor = "";
-        hasMore = true;
+        this.adapter.setItems(new ArrayList());
+        this.page = 1;
+        this.cursor = "";
+        this.hasMore = true;
         load(true);
     }
 }

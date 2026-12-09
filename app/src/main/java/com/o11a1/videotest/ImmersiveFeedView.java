@@ -1,68 +1,111 @@
 package com.o11a1.videotest;
 
+import android.animation.ObjectAnimator;
 import android.content.Context;
-import android.graphics.Color;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
-import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.GestureDetector;
-import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
-
-import androidx.annotation.NonNull;
+import androidx.core.view.GravityCompat;
+import androidx.core.view.ViewCompat;
+import androidx.media3.common.C;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.exoplayer.upstream.CmcdConfiguration;
+import androidx.media3.extractor.metadata.dvbsi.AppInfoTableDecoder;
+import androidx.media3.ui.DefaultTimeBar;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.PagerSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
-
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.resource.bitmap.CircleCrop;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/** Full-page, autoplaying home feed with a TikTok-style pager. */
+/* JADX INFO: loaded from: classes3.dex */
 final class ImmersiveFeedView extends FrameLayout {
+    private static final int MEDIA_PRELOAD_AHEAD = 2;
+    private boolean active;
+    private boolean activeReady;
+    private final Adapter adapter;
+    private final BiliApi api;
+    private final CookieStore cookies;
+    private int[] currentAvailableQn;
+    private long currentCid;
+    private int currentIndex;
+    private int currentQuality;
+    private String currentQualityLabel;
+    private DanmakuView danmaku;
+    private VideoEngine engine;
+    private final BiliExtras extras;
+    private final List<VideoItem> items;
+    private long lastHistoryReportAt;
+    private long lastProgressSaveAt;
+    private final LinearLayoutManager layoutManager;
+    private final RecyclerView list;
+    private final Listener listener;
+    private final Handler main;
+    private boolean moreRequested;
+    private View playerView;
+    private final ExecutorService pool;
+    private Runnable prefetchWork;
+    private final Map<String, JSONObject> prefetched;
+    private final Set<String> preloadInFlightKeys;
+    private final ArrayDeque<PreloadJob> preloadQueue;
+    private int preloadToken;
+    private final Map<String, Preload> preloads;
+    private int preloadsInFlight;
+    private final Set<String> queuedPreloads;
+    private boolean suspended;
+    private int token;
+
     interface Listener {
-        void onOpen(VideoItem item, View source, Handoff handoff);
-        void onProfile(long mid);
         void onNeedMore();
-        void onToolbarHidden(boolean hidden);
+
+        void onOpen(VideoItem videoItem, View view, Handoff handoff);
+
+        void onProfile(long j);
+
+        void onToolbarHidden(boolean z);
     }
 
-    private static final int MEDIA_PRELOAD_AHEAD = 2;
-
-    /** The playing page handed to the full player so the animation is seamless. */
     static final class Handoff {
         VideoEngine engine;
         String bvid = "";
         String qualityLabel = "";
-        int quality = 16;
+        int quality = AppInfoTableDecoder.APPLICATION_INFORMATION_TABLE_ID;
         long cid = 0;
         int[] availableQn = new int[0];
         long positionMs = 0;
         long durationMs = 0;
+
+        Handoff() {
+        }
     }
 
     private static final class Preload {
@@ -75,582 +118,1008 @@ final class ImmersiveFeedView extends FrameLayout {
         }
     }
 
-    private final BiliApi api;
-    private final CookieStore cookies;
-    private final Listener listener;
-    private final RecyclerView list;
-    private final LinearLayoutManager layoutManager;
-    private final Adapter adapter;
-    private final List<VideoItem> items = new ArrayList<>();
-    private final Map<String, JSONObject> prefetched = new ConcurrentHashMap<>();
-    private final Map<String, Preload> preloads = new java.util.LinkedHashMap<>();
-    private final ExecutorService pool = Executors.newSingleThreadExecutor();
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private VideoEngine engine;
-    private View playerView;
-    private DanmakuView danmaku;
-    private long lastProgressSaveAt = 0;
-    private String currentQualityLabel = "";
-    private int currentQuality = 16;
-    private int[] currentAvailableQn = new int[0];
-    private long currentCid = 0;
-    private int currentIndex = -1;
-    private int token = 0;
-    private boolean active = false;
-    private boolean suspended = false;
-    private boolean moreRequested = false;
+    private static final class PreloadJob {
+        final VideoItem item;
+        final String key;
+        final JSONObject source;
 
-    ImmersiveFeedView(Context context, BiliApi api, CookieStore cookies,
-                      Listener listener) {
+        PreloadJob(VideoItem item, JSONObject source, String key) {
+            this.item = item;
+            this.source = source;
+            this.key = key;
+        }
+    }
+
+    ImmersiveFeedView(Context context, BiliApi api, CookieStore cookies, Listener listener) {
         super(context);
+        this.items = new ArrayList();
+        this.prefetched = new ConcurrentHashMap();
+        this.preloads = new LinkedHashMap();
+        this.preloadQueue = new ArrayDeque<>();
+        this.queuedPreloads = new HashSet();
+        this.pool = Executors.newSingleThreadExecutor();
+        this.main = new Handler(Looper.getMainLooper());
+        this.preloadsInFlight = 0;
+        this.preloadInFlightKeys = new HashSet();
+        this.preloadToken = 0;
+        this.activeReady = false;
+        this.lastProgressSaveAt = 0L;
+        this.lastHistoryReportAt = 0L;
+        this.currentQualityLabel = "";
+        this.currentQuality = AppInfoTableDecoder.APPLICATION_INFORMATION_TABLE_ID;
+        this.currentAvailableQn = new int[0];
+        this.currentCid = 0L;
+        this.currentIndex = -1;
+        this.token = 0;
+        this.active = false;
+        this.suspended = false;
+        this.moreRequested = false;
         this.api = api;
         this.cookies = cookies;
+        this.extras = new BiliExtras(cookies, api);
         this.listener = listener;
-        setBackgroundColor(Color.BLACK);
+        setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
         setClipChildren(true);
-
-        list = new RecyclerView(context);
-        list.setLayoutManager(layoutManager = new LinearLayoutManager(context));
-        list.setHasFixedSize(true);
-        list.setClipToPadding(false);
-        list.setOverScrollMode(OVER_SCROLL_NEVER);
-        list.setItemViewCacheSize(3);
-        adapter = new Adapter();
-        list.setAdapter(adapter);
-        new PagerSnapHelper().attachToRecyclerView(list);
-        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                // Douyin mode keeps the home toolbar fixed; vertical swipes only
-                // change the playing page and never hide/show the toolbar.
-                maybeNeedMore();
+        this.list = new RecyclerView(context);
+        RecyclerView recyclerView = this.list;
+        LinearLayoutManager linearLayoutManager = new LinearLayoutManager(context);
+        this.layoutManager = linearLayoutManager;
+        recyclerView.setLayoutManager(linearLayoutManager);
+        this.list.setHasFixedSize(true);
+        this.list.setClipToPadding(false);
+        this.list.setOverScrollMode(2);
+        this.list.setItemViewCacheSize(3);
+        this.adapter = new Adapter();
+        this.list.setAdapter(this.adapter);
+        new PagerSnapHelper().attachToRecyclerView(this.list);
+        this.list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView.1
+            @Override // androidx.recyclerview.widget.RecyclerView.OnScrollListener
+            public void onScrolled(RecyclerView recyclerView2, int dx, int dy) {
+                ImmersiveFeedView.this.maybeNeedMore();
             }
 
-            @Override public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int state) {
-                if (state == RecyclerView.SCROLL_STATE_DRAGGING) {
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                } else if (state == RecyclerView.SCROLL_STATE_IDLE) {
-                    activate(currentPosition());
+            @Override // androidx.recyclerview.widget.RecyclerView.OnScrollListener
+            public void onScrollStateChanged(RecyclerView recyclerView2, int state) {
+                if (state == 1) {
+                    ImmersiveFeedView.this.suspendPreloading();
+                    ImmersiveFeedView.this.performHapticFeedback(4);
+                } else if (state == 0) {
+                    ImmersiveFeedView.this.lambda$start$1(ImmersiveFeedView.this.currentPosition());
                 }
             }
         });
-        addView(list, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        addView(this.list, new FrameLayout.LayoutParams(-1, -1));
     }
 
     void setItems(List<VideoItem> values) {
         List<VideoItem> next = values == null ? new ArrayList<>() : values;
-        int old = items.size();
+        int old = this.items.size();
         boolean reset = old == 0 || next.size() < old || firstChanged(next);
-        items.clear();
-        items.addAll(next);
+        this.items.clear();
+        this.items.addAll(next);
         if (reset) {
-            token += 1;
-            if (engine != null) engine.pause();
+            this.token++;
+            if (this.engine != null) {
+                this.engine.pause();
+            }
             releasePreloads();
             removePlayer();
-            currentIndex = -1;
-            adapter.notifyDataSetChanged();
-            list.scrollToPosition(0);
-        } else if (items.size() > old) {
-            for (int i = 0; i < old; i += 1) adapter.notifyItemChanged(i);
-            adapter.notifyItemRangeInserted(old, items.size() - old);
+            this.currentIndex = -1;
+            this.adapter.notifyDataSetChanged();
+            this.list.scrollToPosition(0);
+        } else if (this.items.size() > old) {
+            for (int i = 0; i < old; i++) {
+                this.adapter.notifyItemChanged(i);
+            }
+            this.adapter.notifyItemRangeInserted(old, this.items.size() - old);
         } else {
-            for (int i = 0; i < old; i += 1) adapter.notifyItemChanged(i);
+            for (int i2 = 0; i2 < old; i2++) {
+                this.adapter.notifyItemChanged(i2);
+            }
         }
-        moreRequested = false;
-        if (active && !items.isEmpty() && currentIndex < 0) {
-            post(() -> activate(0));
+        this.moreRequested = false;
+        if (this.active && !this.items.isEmpty() && this.currentIndex < 0) {
+            post(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda4
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$setItems$0();
+                }
+            });
         }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setItems$0() {
+        lambda$start$1(0);
     }
 
     private boolean firstChanged(List<VideoItem> next) {
-        if (items.isEmpty() || next.isEmpty()) return true;
-        return !items.get(0).bvid.equals(next.get(0).bvid);
+        if (this.items.isEmpty() || next.isEmpty()) {
+            return true;
+        }
+        return !this.items.get(0).bvid.equals(next.get(0).bvid);
     }
 
     void start() {
-        active = true;
-        suspended = false;
-        if (!items.isEmpty()) {
-            int index = currentIndex >= 0 ? currentIndex : 0;
-            post(() -> activate(index));
+        this.active = true;
+        this.suspended = false;
+        if (!this.items.isEmpty()) {
+            final int index = this.currentIndex >= 0 ? this.currentIndex : 0;
+            post(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda3
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$start$1(index);
+                }
+            });
         }
     }
 
     void pause() {
-        suspended = true;
+        this.suspended = true;
         saveCurrentProgress();
-        if (engine != null) engine.pause();
-        if (danmaku != null) danmaku.setPlaying(false, 0);
+        if (this.engine != null) {
+            this.engine.pause();
+        }
+        if (this.danmaku != null) {
+            this.danmaku.setPlaying(false, 0L);
+        }
     }
 
     void resume() {
-        if (!active) return;
-        suspended = false;
-        if (engine != null && currentIndex >= 0 && playerView != null
-            && playerView.getParent() != null) {
-            engine.play();
-        } else if (!items.isEmpty()) {
-            post(() -> activate(currentIndex >= 0 ? currentIndex : 0));
+        if (this.active) {
+            this.suspended = false;
+            if (this.engine != null && this.currentIndex >= 0 && this.playerView != null && this.playerView.getParent() != null) {
+                this.engine.play();
+            } else if (!this.items.isEmpty()) {
+                post(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda13
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$resume$2();
+                    }
+                });
+            }
         }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$resume$2() {
+        lambda$start$1(this.currentIndex >= 0 ? this.currentIndex : 0);
     }
 
     void stop() {
         saveCurrentProgress();
-        suspended = true;
-        currentIndex = -1;
-        token += 1;
-        if (engine != null) engine.pause();
+        this.suspended = true;
+        this.currentIndex = -1;
+        this.token++;
+        if (this.engine != null) {
+            this.engine.pause();
+        }
         releasePreloads();
         removePlayer();
-        if (list != null) list.scrollToPosition(0);
+        if (this.list != null) {
+            this.list.scrollToPosition(0);
+        }
     }
 
     boolean isScrolling() {
-        return list != null && list.getScrollState() != RecyclerView.SCROLL_STATE_IDLE;
+        return (this.list == null || this.list.getScrollState() == 0) ? false : true;
     }
 
     void destroy() {
         saveCurrentProgress();
-        token += 1;
-        main.removeCallbacksAndMessages(null);
-        pool.shutdownNow();
+        this.token++;
+        this.main.removeCallbacksAndMessages(null);
+        this.pool.shutdownNow();
         releasePreloads();
-        if (engine != null) {
-            engine.release();
-            engine = null;
+        if (this.engine != null) {
+            this.engine.release();
+            this.engine = null;
         }
-        if (danmaku != null) {
-            if (danmaku.getParent() instanceof ViewGroup) {
-                ((ViewGroup) danmaku.getParent()).removeView(danmaku);
+        if (this.danmaku != null) {
+            if (this.danmaku.getParent() instanceof ViewGroup) {
+                ((ViewGroup) this.danmaku.getParent()).removeView(this.danmaku);
             }
-            danmaku.destroy();
-            danmaku = null;
+            this.danmaku.destroy();
+            this.danmaku = null;
         }
-        playerView = null;
+        this.playerView = null;
     }
 
-    private int currentPosition() {
-        int first = layoutManager.findFirstVisibleItemPosition();
-        if (first == RecyclerView.NO_POSITION) return currentIndex;
-        View child = layoutManager.findViewByPosition(first);
-        if (child == null) return first;
+    /* JADX INFO: Access modifiers changed from: private */
+    public int currentPosition() {
+        int first = this.layoutManager.findFirstVisibleItemPosition();
+        if (first == -1) {
+            return this.currentIndex;
+        }
+        View child = this.layoutManager.findViewByPosition(first);
+        if (child == null) {
+            return first;
+        }
         int top = child.getTop();
         int height = Math.max(1, child.getHeight());
-        if (top < -height / 2) return Math.min(items.size() - 1, first + 1);
-        return first;
+        return top < (-height) / 2 ? Math.min(this.items.size() - 1, first + 1) : first;
     }
 
-    private void maybeNeedMore() {
-        if (moreRequested || items.isEmpty()) return;
-        int index = currentPosition();
-        if (index >= items.size() - 3) {
-            moreRequested = true;
-            if (listener != null) listener.onNeedMore();
-        }
-    }
-
-    private void togglePlayback() {
-        if (engine == null) return;
-        if (engine.isPlaying()) engine.pause(); else engine.play();
-        if (danmaku != null) {
-            danmaku.setPlaying(
-                engine.isPlaying(), engine.player().getCurrentPosition());
-        }
-        View child = layoutManager.findViewByPosition(currentIndex);
-        if (child instanceof ImmersivePageView) {
-            ((ImmersivePageView) child).setPaused(!engine.isPlaying());
-        }
-        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-    }
-
-    private void activate(int index) {
-        if (!active || suspended || index < 0 || index >= items.size()) return;
-        if (index == currentIndex && engine != null && engine.isPlaying()) return;
-        saveCurrentProgress();
-        currentIndex = index;
-        token += 1;
-        final int requestToken = token;
-        if (engine != null) engine.pause();
-        removePlayer();
-
-        View child = layoutManager.findViewByPosition(index);
-        if (!(child instanceof ImmersivePageView)) return;
-        final ImmersivePageView page = (ImmersivePageView) child;
-        final VideoItem item = items.get(index);
-        page.setPaused(false);
-        page.showLoading();
-        page.prepareActions();
-
-        String key = prefetchKey(item);
-        JSONObject cached = prefetched.remove(key);
-        if (cached != null) {
-            play(page, item, cached);
-            prefetch(index + 1, 3);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void maybeNeedMore() {
+        if (this.moreRequested || this.items.isEmpty()) {
             return;
         }
-        pool.execute(() -> {
-            JSONObject value = item.bvid.isEmpty() ? null
-                : api.playQuality(item.bvid, item.cid,
-                    NativeTheme.previewQuality(getContext()));
-            main.post(() -> {
-                if (requestToken != token) return;
-                if (value == null || !value.optBoolean("ok", false)
-                    || value.optString("url", "").isEmpty()) {
-                    page.hideLoading();
-                    return;
-                }
-                play(page, item, value);
-                prefetch(index + 1, 3);
-            });
+        int index = currentPosition();
+        if (index >= this.items.size() - 3) {
+            this.moreRequested = true;
+            if (this.listener != null) {
+                this.listener.onNeedMore();
+            }
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void togglePlayback() {
+        if (this.engine == null) {
+            return;
+        }
+        if (this.engine.isPlaying()) {
+            this.engine.pause();
+        } else {
+            this.engine.play();
+        }
+        if (this.danmaku != null) {
+            this.danmaku.setPlaying(this.engine.isPlaying(), this.engine.player().getCurrentPosition());
+        }
+        View child = this.layoutManager.findViewByPosition(this.currentIndex);
+        if (child instanceof ImmersivePageView) {
+            ((ImmersivePageView) child).setPaused(!this.engine.isPlaying());
+        }
+        performHapticFeedback(4);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: activate, reason: merged with bridge method [inline-methods] */
+    public void lambda$start$1(int index) {
+        if (!this.active || this.suspended || index < 0 || index >= this.items.size()) {
+            return;
+        }
+        if (index == this.currentIndex && this.engine != null && this.engine.isPlaying()) {
+            return;
+        }
+        saveCurrentProgress();
+        this.currentIndex = index;
+        this.token++;
+        this.activeReady = false;
+        final int requestToken = this.token;
+        suspendPreloading();
+        if (this.engine != null) {
+            this.engine.pause();
+        }
+        removePlayer();
+        View child = this.layoutManager.findViewByPosition(index);
+        if (child instanceof ImmersivePageView) {
+            final ImmersivePageView page = (ImmersivePageView) child;
+            final VideoItem item = this.items.get(index);
+            page.setPaused(false);
+            page.showLoading();
+            page.prepareActions();
+            String key = prefetchKey(item);
+            JSONObject cached = this.prefetched.remove(key);
+            if (cached != null) {
+                play(page, item, cached);
+            } else {
+                this.pool.execute(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda5
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$activate$4(item, requestToken, page);
+                    }
+                });
+            }
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$activate$4(final VideoItem item, final int requestToken, final ImmersivePageView page) {
+        final JSONObject value = item.bvid.isEmpty() ? null : this.api.playQuality(item.bvid, item.cid, NativeTheme.previewQuality(getContext()));
+        this.main.post(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$activate$3(requestToken, value, page, item);
+            }
         });
     }
 
-    private Handoff takeHandoff(ImmersivePageView page) {
-        if (engine == null || playerView == null) return null;
-        if (playerView.getParent() != page.mediaHost()) return null;
-        if (currentIndex < 0 || currentIndex >= items.size()) return null;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$activate$3(int requestToken, JSONObject value, ImmersivePageView page, VideoItem item) {
+        if (requestToken != this.token) {
+            return;
+        }
+        if (value == null || !value.optBoolean("ok", false) || value.optString("url", "").isEmpty()) {
+            page.hideLoading();
+        } else {
+            play(page, item, value);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public Handoff takeHandoff(ImmersivePageView page) {
+        if (this.engine == null || this.playerView == null || this.playerView.getParent() != page.mediaHost() || this.currentIndex < 0 || this.currentIndex >= this.items.size()) {
+            return null;
+        }
         saveCurrentProgress();
         Handoff handoff = new Handoff();
-        handoff.engine = engine;
-        handoff.bvid = items.get(currentIndex).bvid;
-        handoff.qualityLabel = currentQualityLabel;
-        handoff.quality = currentQuality;
-        handoff.availableQn = currentAvailableQn;
-        handoff.cid = currentCid > 0 ? currentCid
-            : items.get(currentIndex).cid;
-        handoff.positionMs = Math.max(0, engine.player().getCurrentPosition());
-        handoff.durationMs = Math.max(0, engine.player().getDuration());
-        if (playerView.getParent() instanceof ViewGroup) {
-            ((ViewGroup) playerView.getParent()).removeView(playerView);
+        handoff.engine = this.engine;
+        handoff.bvid = this.items.get(this.currentIndex).bvid;
+        handoff.qualityLabel = this.currentQualityLabel;
+        handoff.quality = this.currentQuality;
+        handoff.availableQn = this.currentAvailableQn;
+        handoff.cid = this.currentCid > 0 ? this.currentCid : this.items.get(this.currentIndex).cid;
+        handoff.positionMs = Math.max(0L, this.engine.player().getCurrentPosition());
+        handoff.durationMs = Math.max(0L, this.engine.player().getDuration());
+        page.setLiveVideoSource(null);
+        if (this.playerView.getParent() instanceof ViewGroup) {
+            ((ViewGroup) this.playerView.getParent()).removeView(this.playerView);
         }
-        if (danmaku != null) {
-            danmaku.setPlaying(false, 0);
-            if (danmaku.getParent() instanceof ViewGroup) {
-                ((ViewGroup) danmaku.getParent()).removeView(danmaku);
+        if (this.danmaku != null) {
+            this.danmaku.setPlaying(false, 0L);
+            if (this.danmaku.getParent() instanceof ViewGroup) {
+                ((ViewGroup) this.danmaku.getParent()).removeView(this.danmaku);
             }
         }
-        engine.setListener(null);
-        engine.adoptAsPlayer();
-        engine = null;
-        playerView = null;
+        this.engine.setListener(null);
+        this.engine.adoptAsPlayer();
+        this.engine = null;
+        this.playerView = null;
         return handoff;
     }
 
     boolean isCurrentBvid(String bvid) {
         VideoItem item = currentItem();
-        return item != null && item.bvid != null && item.bvid.equals(bvid);
+        return (item == null || item.bvid == null || !item.bvid.equals(bvid)) ? false : true;
     }
 
     void adoptPlayerHandback(Handoff handoff) {
-        if (handoff == null || handoff.engine == null) return;
-        if (!active || !isCurrentBvid(handoff.bvid)) {
+        if (handoff == null || handoff.engine == null) {
+            return;
+        }
+        if (!this.active || !isCurrentBvid(handoff.bvid)) {
             handoff.engine.release();
             return;
         }
-        suspended = false;
-        engine = handoff.engine;
-        VideoItem item = items.get(currentIndex);
-        currentCid = handoff.cid > 0 ? handoff.cid : item.cid;
-        if (currentCid > 0) item.cid = currentCid;
-        currentQualityLabel = handoff.qualityLabel;
-        currentQuality = handoff.quality;
+        this.suspended = false;
+        this.engine = handoff.engine;
+        VideoItem item = this.items.get(this.currentIndex);
+        this.currentCid = handoff.cid > 0 ? handoff.cid : item.cid;
+        if (this.currentCid > 0) {
+            item.cid = this.currentCid;
+        }
+        this.currentQualityLabel = handoff.qualityLabel;
+        this.currentQuality = handoff.quality;
         ensureDanmaku();
-        playerView = engine.view();
-        playerView.setClickable(false);
-        playerView.setFocusable(false);
-        engine.setFitMode();
-        engine.player().setRepeatMode(
-            androidx.media3.common.Player.REPEAT_MODE_ONE);
-        bindEngine(engine);
-
-        View child = layoutManager.findViewByPosition(currentIndex);
+        this.playerView = this.engine.view();
+        this.playerView.setClickable(false);
+        this.playerView.setFocusable(false);
+        this.engine.setFitMode();
+        this.engine.player().setRepeatMode(1);
+        bindEngine(this.engine);
+        View child = this.layoutManager.findViewByPosition(this.currentIndex);
         if (!(child instanceof ImmersivePageView)) {
-            engine.release();
+            this.engine.release();
             return;
         }
         ImmersivePageView page = (ImmersivePageView) child;
-        if (playerView.getParent() instanceof ViewGroup) {
-            ((ViewGroup) playerView.getParent()).removeView(playerView);
+        if (this.playerView.getParent() instanceof ViewGroup) {
+            ((ViewGroup) this.playerView.getParent()).removeView(this.playerView);
         }
-        page.mediaHost().addView(playerView, feedVideoParams(page));
-        playerView.setAlpha(1f);
-        playerView.setVisibility(View.VISIBLE);
-
-        if (danmaku.getParent() instanceof ViewGroup) {
-            ((ViewGroup) danmaku.getParent()).removeView(danmaku);
+        page.mediaHost().addView(this.playerView, feedVideoParams(page));
+        this.playerView.setAlpha(1.0f);
+        this.playerView.setVisibility(0);
+        page.setLiveVideoSource(this.playerView);
+        if (this.danmaku.getParent() instanceof ViewGroup) {
+            ((ViewGroup) this.danmaku.getParent()).removeView(this.danmaku);
         }
-        page.mediaHost().addView(danmaku, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        danmaku.bringToFront();
-        loadFeedDanmaku(item, currentCid);
-        danmaku.setPlaying(true, engine.player().getCurrentPosition());
-
-        engine.play();
+        page.mediaHost().addView(this.danmaku, new FrameLayout.LayoutParams(-1, -1));
+        this.danmaku.bringToFront();
+        loadFeedDanmaku(item, this.currentCid);
+        this.danmaku.setPlaying(true, this.engine.player().getCurrentPosition());
+        this.engine.play();
         page.hideLoading();
         page.setPaused(false);
         page.prepareActions();
-        lastProgressSaveAt = System.currentTimeMillis();
+        this.lastProgressSaveAt = System.currentTimeMillis();
     }
 
-    /** Center the video at its natural 16:9 frame so the blurred poster shows
-     *  around it instead of the player's black letterbox. */
     private FrameLayout.LayoutParams feedVideoParams(ImmersivePageView page) {
         int width = page.getWidth();
-        if (width <= 0) width = getWidth();
-        if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
-        int height = Math.max(1, Math.round(width * 9f / 16f));
-        return new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, height, Gravity.CENTER);
+        if (width <= 0) {
+            width = getWidth();
+        }
+        if (width <= 0) {
+            width = getResources().getDisplayMetrics().widthPixels;
+        }
+        int maxHeight = page.getHeight();
+        if (maxHeight <= 0) {
+            maxHeight = getHeight();
+        }
+        if (maxHeight <= 0) {
+            maxHeight = getResources().getDisplayMetrics().heightPixels;
+        }
+        int height = videoHeightForWidth(width, maxHeight);
+        return new FrameLayout.LayoutParams(-1, height, 17);
     }
 
-    private void play(ImmersivePageView page, VideoItem item, JSONObject value) {
+    private int videoHeightForWidth(int width, int maxHeight) {
+        float aspect = this.engine == null ? 0.0f : this.engine.videoAspect();
+        if (aspect <= 0.15f || aspect >= 8.0f) {
+            aspect = 1.7777778f;
+        }
+        int height = Math.round(Math.max(1, width) / aspect);
+        if (maxHeight > 0) {
+            height = Math.min(height, maxHeight);
+        }
+        return Math.max(1, height);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateActiveVideoHeight() {
+        if (this.playerView == null || this.engine == null || !(this.playerView.getParent() instanceof ViewGroup)) {
+            return;
+        }
+        ViewGroup parent = (ViewGroup) this.playerView.getParent();
+        int width = parent.getWidth();
+        if (width <= 0) {
+            width = getWidth();
+        }
+        int maxHeight = parent.getHeight();
+        if (maxHeight <= 0) {
+            maxHeight = getHeight();
+        }
+        int height = videoHeightForWidth(width, maxHeight);
+        ViewGroup.LayoutParams params = this.playerView.getLayoutParams();
+        if (params == null || params.height != height) {
+            this.playerView.setLayoutParams(new FrameLayout.LayoutParams(-1, height, 17));
+        }
+    }
+
+    private void play(final ImmersivePageView page, VideoItem item, JSONObject value) {
         String url = value.optString("url", "");
         String backup = value.optString("backup", "");
         if (url.isEmpty()) {
             page.hideLoading();
             return;
         }
-        String audio = value.optString("audio", "");
+        String audio = value.optString(MimeTypes.BASE_TYPE_AUDIO, "");
         String audioBackup = value.optString("audioBackup", "");
-        currentQualityLabel = value.optString("qualityLabel", "");
-        currentQuality = value.optInt("quality", currentQuality);
-        if (currentQuality > 0) NativeTheme.setEffectiveQuality(currentQuality);
+        this.currentQualityLabel = value.optString("qualityLabel", "");
+        this.currentQuality = NativeTheme.clampQuality(value.optInt("quality", this.currentQuality));
         JSONArray qnRows = value.optJSONArray("availableQn");
         if (qnRows != null && qnRows.length() > 0) {
-            currentAvailableQn = new int[qnRows.length()];
-            for (int i = 0; i < qnRows.length(); i += 1) {
-                currentAvailableQn[i] = qnRows.optInt(i, 0);
+            this.currentAvailableQn = new int[qnRows.length()];
+            for (int i = 0; i < qnRows.length(); i++) {
+                this.currentAvailableQn[i] = qnRows.optInt(i, 0);
             }
         }
-        currentCid = value.optLong("cid", item.cid);
-        if (currentCid > 0) item.cid = currentCid;
+        this.currentCid = value.optLong(CmcdConfiguration.KEY_CONTENT_ID, item.cid);
+        if (this.currentCid > 0) {
+            item.cid = this.currentCid;
+        }
         Preload preloaded = takePreload(item);
         if (preloaded != null) {
-            if (engine != null && engine != preloaded.engine) {
-                engine.setListener(null);
-                engine.pause();
-                engine.release();
+            if (this.engine != null && this.engine != preloaded.engine) {
+                this.engine.setListener(null);
+                this.engine.pause();
+                this.engine.release();
             }
-            engine = preloaded.engine;
-            playerView = engine.view();
-            engine.setFitMode();
-            engine.setMuted(false);
-            bindEngine(engine);
+            this.engine = preloaded.engine;
+            this.playerView = this.engine.view();
+            this.engine.setFitMode();
+            this.engine.setMuted(false);
+            bindEngine(this.engine);
         } else {
             ensureEngine();
         }
-        if (playerView.getParent() instanceof ViewGroup) {
-            ((ViewGroup) playerView.getParent()).removeView(playerView);
+        if (this.playerView.getParent() instanceof ViewGroup) {
+            ((ViewGroup) this.playerView.getParent()).removeView(this.playerView);
         }
-        page.mediaHost().addView(playerView, feedVideoParams(page));
-        playerView.setAlpha(0f);
-        playerView.setVisibility(View.INVISIBLE);
-        page.attachPlayer(playerView);
+        page.mediaHost().addView(this.playerView, feedVideoParams(page));
+        this.playerView.setAlpha(0.0f);
+        this.playerView.setVisibility(4);
+        page.setLiveVideoSource(this.playerView);
+        page.attachPlayer(this.playerView);
+        page.bindLoading(this.engine);
         ensureDanmaku();
-        if (danmaku.getParent() instanceof ViewGroup) {
-            ((ViewGroup) danmaku.getParent()).removeView(danmaku);
+        if (this.danmaku.getParent() instanceof ViewGroup) {
+            ((ViewGroup) this.danmaku.getParent()).removeView(this.danmaku);
         }
-        page.mediaHost().addView(danmaku, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        danmaku.bringToFront();
-        loadFeedDanmaku(item, currentCid);
+        page.mediaHost().addView(this.danmaku, new FrameLayout.LayoutParams(-1, -1));
+        this.danmaku.bringToFront();
+        loadFeedDanmaku(item, this.currentCid);
         if (preloaded != null) {
-            engine.play();
-            // A preloaded player may have rendered its first frame before
-            // the listener was attached. Reveal it even without a new
-            // onFirstFrame callback.
-            final VideoEngine adopted = engine;
-            main.postDelayed(() -> {
-                if (engine == adopted && playerView != null
-                    && playerView.getAlpha() < 1f) {
-                    playerView.setAlpha(1f);
-                    playerView.setVisibility(View.VISIBLE);
-                    page.hideLoading();
+            this.engine.play();
+            markActiveReady();
+            final VideoEngine adopted = this.engine;
+            this.main.postDelayed(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda2
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$play$5(adopted, page);
                 }
             }, 160L);
-        } else {
-            engine.load(url, backup, audio, audioBackup, true, false, true,
-                resumeStartMs(item));
+            return;
+        }
+        this.engine.load(url, backup, audio, audioBackup, true, false, true, resumeStartMs(item), value);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$play$5(VideoEngine adopted, ImmersivePageView page) {
+        if (this.engine == adopted && this.playerView != null && this.playerView.getAlpha() < 1.0f) {
+            this.playerView.setAlpha(1.0f);
+            this.playerView.setVisibility(0);
+            page.hideLoading();
         }
     }
 
     private void ensureEngine() {
-        if (engine != null) return;
-        engine = new VideoEngine(getContext(), cookies, true);
-        engine.setFitMode();
-        playerView = engine.view();
-        playerView.setClickable(false);
-        playerView.setFocusable(false);
-        bindEngine(engine);
+        if (this.engine != null) {
+            return;
+        }
+        this.engine = new VideoEngine(getContext(), this.cookies, true);
+        this.engine.setFitMode();
+        this.playerView = this.engine.view();
+        this.playerView.setClickable(false);
+        this.playerView.setFocusable(false);
+        bindEngine(this.engine);
     }
 
-    private void bindEngine(VideoEngine value) {
-        value.setListener(new VideoEngine.Listener() {
-            @Override public void onProgress(long positionMs, long durationMs, boolean playing) {
-                if (danmaku != null) danmaku.setPlaying(playing, positionMs);
-                if (playing && positionMs >= 3000) {
-                    long now = System.currentTimeMillis();
-                    if (now - lastProgressSaveAt >= 5000) {
-                        lastProgressSaveAt = now;
-                        VideoItem item = currentItem();
-                        if (item != null && !item.bvid.isEmpty()) {
-                            WatchStore.save(item.bvid, positionMs, durationMs);
+    /* JADX INFO: renamed from: com.o11a1.videotest.ImmersiveFeedView$2, reason: invalid class name */
+    class AnonymousClass2 implements VideoEngine.Listener {
+        final /* synthetic */ VideoEngine val$value;
+
+        AnonymousClass2(VideoEngine videoEngine) {
+            this.val$value = videoEngine;
+        }
+
+        @Override // com.o11a1.videotest.VideoEngine.Listener
+        public void onProgress(long positionMs, long durationMs, boolean playing) {
+            if (ImmersiveFeedView.this.engine == this.val$value) {
+                View child = ImmersiveFeedView.this.layoutManager.findViewByPosition(ImmersiveFeedView.this.currentIndex);
+                if (child instanceof ImmersivePageView) {
+                    ImmersivePageView page = (ImmersivePageView) child;
+                    if (this.val$value.player().getPlaybackState() == 2) {
+                        page.bindLoading(this.val$value);
+                        page.showBuffering();
+                    } else if (this.val$value.hasRenderedFirstFrame()) {
+                        page.hideLoading();
+                    }
+                }
+            }
+            if (ImmersiveFeedView.this.danmaku != null) {
+                ImmersiveFeedView.this.danmaku.setPlaying(playing, positionMs);
+            }
+            if (playing && positionMs >= C.DEFAULT_MAX_SEEK_TO_PREVIOUS_POSITION_MS) {
+                long now = System.currentTimeMillis();
+                if (now - ImmersiveFeedView.this.lastProgressSaveAt >= 5000) {
+                    ImmersiveFeedView.this.lastProgressSaveAt = now;
+                    VideoItem item = ImmersiveFeedView.this.currentItem();
+                    if (item != null && !item.bvid.isEmpty()) {
+                        WatchStore.save(item.bvid, item.cid, positionMs, durationMs);
+                        if (now - ImmersiveFeedView.this.lastHistoryReportAt >= C.DEFAULT_SEEK_FORWARD_INCREMENT_MS) {
+                            ImmersiveFeedView.this.lastHistoryReportAt = now;
+                            ImmersiveFeedView.this.reportWatchHistory(item, positionMs);
                         }
                     }
                 }
             }
+        }
 
-            @Override public void onReady() {}
-
-            @Override public void onFirstFrame() {
-                if (playerView == null) return;
-                playerView.setAlpha(1f);
-                playerView.setVisibility(View.VISIBLE);
-                View child = layoutManager.findViewByPosition(currentIndex);
-                if (child instanceof ImmersivePageView) {
-                    ((ImmersivePageView) child).hideLoading();
-                }
+        @Override // com.o11a1.videotest.VideoEngine.Listener
+        public void onReady() {
+            if (ImmersiveFeedView.this.engine == this.val$value) {
+                ImmersiveFeedView.this.markActiveReady();
             }
+        }
 
-            @Override public void onError(String message) {
-                if (danmaku != null) danmaku.setPlaying(false, 0);
-                if (playerView == null) return;
-                playerView.setAlpha(0f);
-                playerView.setVisibility(View.INVISIBLE);
-                View child = layoutManager.findViewByPosition(currentIndex);
-                if (child instanceof ImmersivePageView) {
-                    ((ImmersivePageView) child).hideLoading();
-                }
+        @Override // com.o11a1.videotest.VideoEngine.Listener
+        public void onFirstFrame() {
+            if (ImmersiveFeedView.this.playerView == null) {
+                return;
             }
-        });
+            ImmersiveFeedView.this.playerView.setAlpha(1.0f);
+            ImmersiveFeedView.this.playerView.setVisibility(0);
+            View child = ImmersiveFeedView.this.layoutManager.findViewByPosition(ImmersiveFeedView.this.currentIndex);
+            if (child instanceof ImmersivePageView) {
+                ((ImmersivePageView) child).hideLoading();
+            }
+            if (ImmersiveFeedView.this.engine == this.val$value) {
+                ImmersiveFeedView.this.markActiveReady();
+            }
+        }
+
+        @Override // com.o11a1.videotest.VideoEngine.Listener
+        public void onVideoSizeChanged(float aspect) {
+            if (ImmersiveFeedView.this.engine != this.val$value) {
+                return;
+            }
+            Handler handler = ImmersiveFeedView.this.main;
+            final ImmersiveFeedView immersiveFeedView = ImmersiveFeedView.this;
+            handler.post(new Runnable() {
+        final AnonymousClass2 f$0 = AnonymousClass2.this; // from class: com.o11a1.videotest.ImmersiveFeedView$2$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    immersiveFeedView.updateActiveVideoHeight();
+                }
+            });
+        }
+
+        @Override // com.o11a1.videotest.VideoEngine.Listener
+        public void onError(String message) {
+            if (ImmersiveFeedView.this.danmaku != null) {
+                ImmersiveFeedView.this.danmaku.setPlaying(false, 0L);
+            }
+            if (ImmersiveFeedView.this.playerView == null) {
+                return;
+            }
+            ImmersiveFeedView.this.playerView.setAlpha(0.0f);
+            ImmersiveFeedView.this.playerView.setVisibility(4);
+            View child = ImmersiveFeedView.this.layoutManager.findViewByPosition(ImmersiveFeedView.this.currentIndex);
+            if (child instanceof ImmersivePageView) {
+                ((ImmersivePageView) child).hideLoading();
+            }
+        }
+    }
+
+    private void bindEngine(VideoEngine value) {
+        value.setListener(new AnonymousClass2(value));
     }
 
     private void removePlayer() {
-        if (playerView != null && playerView.getParent() instanceof ViewGroup) {
-            ((ViewGroup) playerView.getParent()).removeView(playerView);
-        }
-        if (danmaku != null) {
-            danmaku.setPlaying(false, 0);
-            if (danmaku.getParent() instanceof ViewGroup) {
-                ((ViewGroup) danmaku.getParent()).removeView(danmaku);
+        this.activeReady = false;
+        if (this.playerView != null && (this.playerView.getParent() instanceof ViewGroup)) {
+            ViewGroup parent = (ViewGroup) this.playerView.getParent();
+            if (parent.getParent() instanceof ImmersivePageView) {
+                ((ImmersivePageView) parent.getParent()).setLiveVideoSource(null);
             }
-            danmaku.load(0);
+            parent.removeView(this.playerView);
+        }
+        if (this.danmaku != null) {
+            this.danmaku.setPlaying(false, 0L);
+            if (this.danmaku.getParent() instanceof ViewGroup) {
+                ((ViewGroup) this.danmaku.getParent()).removeView(this.danmaku);
+            }
+            this.danmaku.load(0L);
         }
     }
 
     private void ensureDanmaku() {
-        if (danmaku != null) return;
-        danmaku = new DanmakuView(getContext(), api, new BiliExtras(cookies, api));
+        if (this.danmaku != null) {
+            return;
+        }
+        this.danmaku = new DanmakuView(getContext(), this.api, this.extras);
     }
 
-    private VideoItem currentItem() {
-        return currentIndex >= 0 && currentIndex < items.size()
-            ? items.get(currentIndex) : null;
+    /* JADX INFO: Access modifiers changed from: private */
+    public VideoItem currentItem() {
+        if (this.currentIndex < 0 || this.currentIndex >= this.items.size()) {
+            return null;
+        }
+        return this.items.get(this.currentIndex);
     }
 
     private long resumeStartMs(VideoItem item) {
-        long seconds = Math.max(WatchStore.position(item.bvid), item.progressSec);
-        if (item.durationSec > 0 && seconds >= item.durationSec - 3) return 0;
-        return Math.max(0, seconds) * 1000L;
+        long seconds = Math.max(WatchStore.position(item.bvid, item.cid), item.progressSec);
+        if (item.durationSec <= 0 || seconds < item.durationSec - 3) {
+            return Math.max(0L, seconds) * 1000;
+        }
+        return 0L;
     }
 
     private void saveCurrentProgress() {
-        if (engine == null) return;
-        VideoItem item = currentItem();
-        if (item == null || item.bvid.isEmpty()) return;
-        long position = engine.player().getCurrentPosition();
-        long duration = engine.player().getDuration();
-        if (position >= 3000) WatchStore.save(item.bvid, position, duration);
+        VideoItem item;
+        if (this.engine == null || (item = currentItem()) == null || item.bvid.isEmpty()) {
+            return;
+        }
+        long position = this.engine.player().getCurrentPosition();
+        long duration = this.engine.player().getDuration();
+        if (position >= C.DEFAULT_MAX_SEEK_TO_PREVIOUS_POSITION_MS) {
+            WatchStore.save(item.bvid, item.cid, position, duration);
+            reportWatchHistory(item, position);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void reportWatchHistory(VideoItem item, long positionMs) {
+        if (item == null || item.roomId > 0 || item.aid <= 0 || item.cid <= 0) {
+            return;
+        }
+        if (positionMs < 1000) {
+            return;
+        }
+        final long aid = item.aid;
+        final long cid = item.cid;
+        final int seconds = (int) (positionMs / 1000);
+        try {
+            this.pool.execute(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda12
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$reportWatchHistory$6(aid, cid, seconds);
+                }
+            });
+        } catch (Throwable th) {
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$reportWatchHistory$6(long aid, long cid, int seconds) {
+        this.extras.reportHistory(aid, cid, seconds);
     }
 
     private void loadFeedDanmaku(VideoItem item, long cid) {
         ensureDanmaku();
         if (cid > 0) {
-            danmaku.load(cid);
+            this.danmaku.load(cid);
             return;
         }
         final String bvid = item.bvid == null ? "" : item.bvid;
-        if (bvid.isEmpty()) return;
-        final int index = currentIndex;
-        pool.execute(() -> {
-            long resolved = api.resolveCid(bvid);
-            main.post(() -> {
-                if (destroyedOrStale(index, bvid) || resolved <= 0) return;
-                if (currentIndex >= 0 && currentIndex < items.size()) {
-                    items.get(currentIndex).cid = resolved;
-                }
-                if (danmaku != null) danmaku.load(resolved);
-            });
+        if (bvid.isEmpty()) {
+            return;
+        }
+        final int index = this.currentIndex;
+        this.pool.execute(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda7
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadFeedDanmaku$8(bvid, index);
+            }
         });
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadFeedDanmaku$8(final String bvid, final int index) {
+        final long resolved = this.api.resolveCid(bvid);
+        this.main.post(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadFeedDanmaku$7(index, bvid, resolved);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadFeedDanmaku$7(int index, String bvid, long resolved) {
+        if (destroyedOrStale(index, bvid) || resolved <= 0) {
+            return;
+        }
+        if (this.currentIndex >= 0 && this.currentIndex < this.items.size()) {
+            this.items.get(this.currentIndex).cid = resolved;
+        }
+        if (this.danmaku != null) {
+            this.danmaku.load(resolved);
+        }
+    }
+
     private boolean destroyedOrStale(int index, String bvid) {
-        if (index != currentIndex || currentIndex < 0
-            || currentIndex >= items.size()) return true;
-        VideoItem item = items.get(currentIndex);
+        if (index != this.currentIndex || this.currentIndex < 0 || this.currentIndex >= this.items.size()) {
+            return true;
+        }
+        VideoItem item = this.items.get(this.currentIndex);
         return item.bvid == null || !item.bvid.equals(bvid);
     }
 
     private void prefetch(int start, int count) {
-        for (int i = start; i < Math.min(items.size(), start + count); i += 1) {
-            VideoItem item = items.get(i);
+        for (int i = start; i < Math.min(this.items.size(), start + count); i++) {
+            final VideoItem item = this.items.get(i);
             if (!item.pic.isEmpty()) {
                 Glide.with(this).load(item.pic).preload();
             }
-            String key = prefetchKey(item);
-            if (item.bvid.isEmpty()) continue;
-            final boolean media = i - start < MEDIA_PRELOAD_AHEAD;
-            JSONObject cached = prefetched.get(key);
-            if (cached != null) {
-                if (media) main.post(() -> preloadMedia(item, cached));
-                continue;
+            final String key = prefetchKey(item);
+            if (!item.bvid.isEmpty() && !this.preloads.containsKey(key) && !this.queuedPreloads.contains(key) && !this.preloadInFlightKeys.contains(key)) {
+                JSONObject cached = this.prefetched.get(key);
+                if (cached != null) {
+                    lambda$prefetch$9(item, cached, key);
+                } else {
+                    final int preferredQn = NativeTheme.previewQuality(getContext());
+                    this.pool.execute(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda11
+                        @Override // java.lang.Runnable
+                        public final void run() {
+                            this.f$0.lambda$prefetch$10(item, preferredQn, key);
+                        }
+                    });
+                }
             }
-            final int preferredQn = NativeTheme.previewQuality(getContext());
-            pool.execute(() -> {
-                JSONObject value = api.playQuality(item.bvid, item.cid, preferredQn);
-                if (value != null && value.optBoolean("ok", false)
-                    && !value.optString("url", "").isEmpty()) {
-                    prefetched.put(key, value);
-                    if (media) main.post(() -> preloadMedia(item, value));
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$prefetch$10(final VideoItem item, int preferredQn, final String key) {
+        final JSONObject value = this.api.playQuality(item.bvid, item.cid, preferredQn);
+        if (value != null && value.optBoolean("ok", false) && !value.optString("url", "").isEmpty()) {
+            this.prefetched.put(key, value);
+            this.main.post(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$prefetch$9(item, value, key);
                 }
             });
         }
     }
 
-    /** Prepare the next couple of pages so a swipe starts from a warm player. */
-    private void preloadMedia(VideoItem item, JSONObject value) {
-        if (!active || suspended || item.bvid.isEmpty()) return;
-        int index = items.indexOf(item);
-        if (index <= currentIndex || index > currentIndex + MEDIA_PRELOAD_AHEAD) return;
-        String key = prefetchKey(item);
-        if (preloads.containsKey(key)) return;
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: enqueuePreload, reason: merged with bridge method [inline-methods] */
+    public void lambda$prefetch$9(VideoItem item, JSONObject value, String key) {
+        int index;
+        if (!this.active || this.suspended || item.bvid.isEmpty() || this.preloads.containsKey(key) || this.queuedPreloads.contains(key) || this.preloadInFlightKeys.contains(key) || (index = this.items.indexOf(item)) <= this.currentIndex || index > this.currentIndex + 2) {
+            return;
+        }
+        this.preloadQueue.addLast(new PreloadJob(item, value, key));
+        this.queuedPreloads.add(key);
+        startNextPreload();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void startNextPreload() {
+        if (this.preloadsInFlight >= 2 || this.preloadQueue.isEmpty() || !this.active || this.suspended || !this.activeReady || isScrolling()) {
+            return;
+        }
+        PreloadJob chosen = null;
+        int chosenIndex = Integer.MAX_VALUE;
+        for (PreloadJob job : this.preloadQueue) {
+            int index = this.items.indexOf(job.item);
+            if (index > this.currentIndex && index <= this.currentIndex + 2 && index < chosenIndex) {
+                chosen = job;
+                chosenIndex = index;
+            }
+        }
+        if (chosen == null) {
+            this.preloadQueue.clear();
+            this.queuedPreloads.clear();
+            return;
+        }
+        this.preloadQueue.remove(chosen);
+        this.queuedPreloads.remove(chosen.key);
+        final String key = chosen.key;
+        JSONObject value = chosen.source;
         String url = value.optString("url", "");
-        if (url.isEmpty()) return;
-        VideoEngine preload = new VideoEngine(getContext(), cookies, true);
+        if (url.isEmpty() || this.preloads.containsKey(key)) {
+            startNextPreload();
+            return;
+        }
+        final int token = this.preloadToken;
+        this.preloadsInFlight++;
+        this.preloadInFlightKeys.add(key);
+        VideoEngine preload = new VideoEngine(getContext(), this.cookies, true);
         preload.setFitMode();
-        preload.load(
-            url,
-            value.optString("backup", ""),
-            value.optString("audio", ""),
-            value.optString("audioBackup", ""),
-            false,
-            true,
-            true,
-            resumeStartMs(item));
-        preloads.put(key, new Preload(preload, value));
+        preload.setListener(new VideoEngine.Listener() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView.3
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onProgress(long positionMs, long durationMs, boolean playing) {
+            }
+
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onReady() {
+                ImmersiveFeedView.this.finishPreload(token, key, true);
+            }
+
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onFirstFrame() {
+            }
+
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onError(String message) {
+                ImmersiveFeedView.this.finishPreload(token, key, false);
+            }
+        });
+        this.preloads.put(key, new Preload(preload, value));
+        preload.load(url, value.optString("backup", ""), value.optString(MimeTypes.BASE_TYPE_AUDIO, ""), value.optString("audioBackup", ""), false, true, false, resumeStartMs(chosen.item), value);
         trimPreloads();
+        this.main.postDelayed(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda8
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$startNextPreload$11(token, key);
+            }
+        }, 12000L);
+        this.main.post(new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda9
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.startNextPreload();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startNextPreload$11(int token, String key) {
+        if (token == this.preloadToken && this.preloadInFlightKeys.contains(key)) {
+            finishPreload(token, key, false);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void finishPreload(int token, String key, boolean keep) {
+        Preload preload;
+        boolean current = token == this.preloadToken;
+        this.preloadsInFlight = Math.max(0, this.preloadsInFlight - 1);
+        this.preloadInFlightKeys.remove(key);
+        if ((!keep || !current) && (preload = this.preloads.remove(key)) != null) {
+            preload.engine.release();
+        }
+        startNextPreload();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void markActiveReady() {
+        if (!this.active || this.suspended) {
+            return;
+        }
+        this.activeReady = true;
+        schedulePrefetch();
+    }
+
+    private void schedulePrefetch() {
+        if (this.prefetchWork != null) {
+            this.main.removeCallbacks(this.prefetchWork);
+        }
+        this.prefetchWork = new Runnable() {
+        final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$$ExternalSyntheticLambda10
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$schedulePrefetch$12();
+            }
+        };
+        this.main.postDelayed(this.prefetchWork, 300L);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$schedulePrefetch$12() {
+        this.prefetchWork = null;
+        if (!this.active || this.suspended || !this.activeReady || isScrolling()) {
+            return;
+        }
+        prefetch(this.currentIndex + 1, 2);
+        startNextPreload();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void suspendPreloading() {
+        if (this.prefetchWork != null) {
+            this.main.removeCallbacks(this.prefetchWork);
+            this.prefetchWork = null;
+        }
+        this.preloadQueue.clear();
+        this.queuedPreloads.clear();
+        this.preloadToken++;
+        for (String key : new ArrayList<String>(this.preloadInFlightKeys)) {
+            Preload slow = this.preloads.remove(key);
+            if (slow != null) {
+                slow.engine.release();
+            }
+        }
+        this.preloadInFlightKeys.clear();
+        this.preloadsInFlight = 0;
     }
 
     private void trimPreloads() {
-        if (preloads.size() <= MEDIA_PRELOAD_AHEAD) return;
-        java.util.Set<String> keep = new java.util.HashSet<>();
-        for (int i = currentIndex + 1;
-             i <= currentIndex + MEDIA_PRELOAD_AHEAD && i < items.size(); i += 1) {
-            keep.add(prefetchKey(items.get(i)));
+        if (this.preloads.size() <= 2) {
+            return;
         }
-        java.util.Iterator<Map.Entry<String, Preload>> iterator =
-            preloads.entrySet().iterator();
+        Set<String> keep = new HashSet<>();
+        int i = this.currentIndex;
+        while (true) {
+            i++;
+            if (i > this.currentIndex + 2 || i >= this.items.size()) {
+                break;
+            } else {
+                keep.add(prefetchKey(this.items.get(i)));
+            }
+        }
+        Iterator<Map.Entry<String, Preload>> iterator = this.preloads.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<String, Preload> entry = iterator.next();
             if (!keep.contains(entry.getKey())) {
@@ -661,16 +1130,18 @@ final class ImmersiveFeedView extends FrameLayout {
     }
 
     private void releasePreloads() {
-        for (Preload preload : preloads.values()) {
+        suspendPreloading();
+        for (Preload preload : this.preloads.values()) {
             preload.engine.release();
         }
-        preloads.clear();
+        this.preloads.clear();
     }
 
     private Preload takePreload(VideoItem item) {
-        if (item == null) return null;
-        Preload preload = preloads.remove(prefetchKey(item));
-        if (preload == null) return null;
+        Preload preload;
+        if (item == null || (preload = this.preloads.remove(prefetchKey(item))) == null) {
+            return null;
+        }
         if (preload.engine.player().getPlayerError() != null) {
             preload.engine.release();
             return null;
@@ -686,34 +1157,70 @@ final class ImmersiveFeedView extends FrameLayout {
         return key(item) + ":" + NativeTheme.previewQuality(getContext());
     }
 
-    private final class Adapter extends RecyclerView.Adapter<Adapter.Holder> {
-        @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            ImmersivePageView page =
-                new ImmersivePageView(parent.getContext(), api, cookies);
-            page.setLayoutParams(new RecyclerView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    /* JADX INFO: Access modifiers changed from: private */
+    final class Adapter extends RecyclerView.Adapter<Adapter.Holder> {
+        private Adapter() {
+        }
+
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public Holder onCreateViewHolder(ViewGroup parent, int viewType) {
+            ImmersivePageView page = new ImmersivePageView(parent.getContext(), ImmersiveFeedView.this.api, ImmersiveFeedView.this.cookies);
+            page.setLayoutParams(new RecyclerView.LayoutParams(-1, -1));
             return new Holder(page);
         }
 
-        @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
-            VideoItem item = items.get(position);
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public void onBindViewHolder(final Holder holder, int position) {
+            final VideoItem item = (VideoItem) ImmersiveFeedView.this.items.get(position);
             holder.page.bind(item);
-            holder.page.setPageTapActions(() -> {
-                if (listener != null) {
-                    listener.onOpen(item, holder.page, takeHandoff(holder.page));
+            ImmersivePageView immersivePageView = holder.page;
+            Runnable runnable = new Runnable() {
+        final Adapter f$0 = Adapter.this; // from class: com.o11a1.videotest.ImmersiveFeedView$Adapter$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$onBindViewHolder$0(item, holder);
                 }
-            }, ImmersiveFeedView.this::togglePlayback);
-            holder.page.avatarView().setOnClickListener(v -> {
-                if (item.mid > 0 && listener != null) listener.onProfile(item.mid);
+            };
+            final ImmersiveFeedView immersiveFeedView = ImmersiveFeedView.this;
+            immersivePageView.setPageTapActions(runnable, new Runnable() {
+        final Adapter f$0 = Adapter.this; // from class: com.o11a1.videotest.ImmersiveFeedView$Adapter$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    immersiveFeedView.togglePlayback();
+                }
+            });
+            holder.page.avatarView().setOnClickListener(new View.OnClickListener() {
+        final Adapter f$0 = Adapter.this; // from class: com.o11a1.videotest.ImmersiveFeedView$Adapter$$ExternalSyntheticLambda2
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$onBindViewHolder$1(item, view);
+                }
             });
         }
 
-        @Override public int getItemCount() {
-            return items.size();
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onBindViewHolder$0(VideoItem item, Holder holder) {
+            if (ImmersiveFeedView.this.listener != null) {
+                ImmersiveFeedView.this.listener.onOpen(item, holder.page, ImmersiveFeedView.this.takeHandoff(holder.page));
+            }
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onBindViewHolder$1(VideoItem item, View v) {
+            if (item.mid <= 0 || ImmersiveFeedView.this.listener == null) {
+                return;
+            }
+            ImmersiveFeedView.this.listener.onProfile(item.mid);
+        }
+
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public int getItemCount() {
+            return ImmersiveFeedView.this.items.size();
         }
 
         final class Holder extends RecyclerView.ViewHolder {
             final ImmersivePageView page;
+
             Holder(ImmersivePageView page) {
                 super(page);
                 this.page = page;
@@ -721,439 +1228,510 @@ final class ImmersiveFeedView extends FrameLayout {
         }
     }
 
-    /** One full-screen video page with the right-side creator rail. */
-    static final class ImmersivePageView extends FrameLayout
-        implements FavoriteFolderDrawer.Host {
+    static final class ImmersivePageView extends FrameLayout implements FavoriteFolderDrawer.Host {
+        private long actionAid;
+        private int actionRevision;
+        private boolean actionStateLoaded;
+        private boolean actionStateLoading;
         private final BiliApi api;
-        private final BiliExtras extras;
-        private final Handler main = new Handler(Looper.getMainLooper());
+        private final ImageView avatar;
+        private final FrameLayout avatarBox;
         private final ImageView backdrop;
         private final View backdropScrim;
-        private final ImageView cover;
-        private final FrameLayout mediaHost;
-        private final ProgressBar loading;
-        private final TextView title;
-        private final TextView playCount;
-        private final FrameLayout avatarBox;
-        private final ImageView avatar;
-        private final TextView owner;
-        private final LinearLayout rail;
-        private final ImageView likeIcon;
-        private final CoinStateView coinIcon;
-        private final ImageView favoriteIcon;
-        private final TextView likeValue;
-        private final TextView coinValue;
-        private final TextView favoriteValue;
-        private final ImageView pauseGlyph;
-        private final GestureDetector pageGestureDetector;
-        private Runnable onPageTap;
-        private Runnable onPageDoubleTap;
-        private LinearLayout likeGroup;
+        private long coinCount;
         private LinearLayout coinGroup;
-        private LinearLayout favoriteGroup;
+        private final CoinStateView coinIcon;
+        private boolean coinRequesting;
+        private final TextView coinValue;
+        private final ImageView cover;
         private VideoItem currentItem;
-        private long actionAid = 0;
-        private boolean liked = false;
-        private boolean faved = false;
-        private int userCoins = 0;
-        private long likeCount = 0;
-        private long coinCount = 0;
-        private long favoriteCount = 0;
-        private boolean likeRequesting = false;
-        private boolean coinRequesting = false;
-        private boolean actionStateLoading = false;
-        private boolean actionStateLoaded = false;
-        private int actionRevision = 0;
+        private final BiliExtras extras;
+        private boolean faved;
+        private long favoriteCount;
         private FavoriteFolderDrawer favoriteDrawer;
-        private final List<FavoriteFolder> favoriteFolders = new ArrayList<>();
+        private final List<FavoriteFolder> favoriteFolders;
+        private LinearLayout favoriteGroup;
+        private final ImageView favoriteIcon;
+        private final TextView favoriteValue;
+        private long likeCount;
+        private LinearLayout likeGroup;
+        private final ImageView likeIcon;
+        private boolean likeRequesting;
+        private final TextView likeValue;
+        private boolean liked;
+        private final LiveVideoBackdropView liveBackdrop;
+        private final LoadingStatusView loading;
+        private final Handler main;
+        private final FrameLayout mediaHost;
+        private Runnable onPageDoubleTap;
+        private Runnable onPageTap;
+        private final TextView owner;
+        private final GestureDetector pageGestureDetector;
+        private final FrostedGlyphView pauseGlyph;
+        private final TextView playCount;
+        private final LinearLayout rail;
+        private final TextView title;
+        private int userCoins;
 
         ImmersivePageView(Context context, BiliApi api, CookieStore cookies) {
             super(context);
+            this.main = new Handler(Looper.getMainLooper());
+            this.actionAid = 0L;
+            this.liked = false;
+            this.faved = false;
+            this.userCoins = 0;
+            this.likeCount = 0L;
+            this.coinCount = 0L;
+            this.favoriteCount = 0L;
+            this.likeRequesting = false;
+            this.coinRequesting = false;
+            this.actionStateLoading = false;
+            this.actionStateLoaded = false;
+            this.actionRevision = 0;
+            this.favoriteFolders = new ArrayList();
             this.api = api;
             this.extras = new BiliExtras(cookies, api);
-            setBackgroundColor(Color.BLACK);
+            setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
             setClickable(true);
-            pageGestureDetector = new GestureDetector(context,
-                new GestureDetector.SimpleOnGestureListener() {
-                    @Override public boolean onSingleTapConfirmed(MotionEvent e) {
-                        if (onPageTap != null) onPageTap.run();
+            this.pageGestureDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView.ImmersivePageView.1
+                @Override // android.view.GestureDetector.SimpleOnGestureListener, android.view.GestureDetector.OnDoubleTapListener
+                public boolean onSingleTapConfirmed(MotionEvent e) {
+                    if (ImmersivePageView.this.onPageTap != null) {
+                        ImmersivePageView.this.onPageTap.run();
                         return true;
                     }
+                    return true;
+                }
 
-                    @Override public boolean onDoubleTap(MotionEvent e) {
-                        if (onPageDoubleTap != null) onPageDoubleTap.run();
+                @Override // android.view.GestureDetector.SimpleOnGestureListener, android.view.GestureDetector.OnDoubleTapListener
+                public boolean onDoubleTap(MotionEvent e) {
+                    if (ImmersivePageView.this.onPageDoubleTap != null) {
+                        ImmersivePageView.this.onPageDoubleTap.run();
                         return true;
                     }
-                });
-            setOnTouchListener((v, event) -> {
-                pageGestureDetector.onTouchEvent(event);
-                return true;
+                    return true;
+                }
+            });
+            setOnTouchListener(new View.OnTouchListener() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda14
+                @Override // android.view.View.OnTouchListener
+                public final boolean onTouch(View view, MotionEvent motionEvent) {
+                    return this.f$0.lambda$new$0(view, motionEvent);
+                }
             });
             int nav = navigationBar(context);
-
-            backdrop = new ImageView(context);
-            backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            this.backdrop = new ImageView(context);
+            this.backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
             if (Build.VERSION.SDK_INT >= 31) {
-                backdrop.setRenderEffect(RenderEffect.createBlurEffect(
-                    NativeTheme.dp(context, 28), NativeTheme.dp(context, 28),
-                    Shader.TileMode.CLAMP));
+                this.backdrop.setRenderEffect(RenderEffect.createBlurEffect(NativeTheme.dp(context, 28.0f), NativeTheme.dp(context, 28.0f), Shader.TileMode.CLAMP));
             }
-            addView(backdrop, new LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-            backdropScrim = new View(context);
-            backdropScrim.setBackgroundColor(0x66000000);
-            addView(backdropScrim, new LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-            cover = new ImageView(context);
-            cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            addView(cover, new LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-            mediaHost = new FrameLayout(context);
-            addView(mediaHost, new LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
+            addView(this.backdrop, new FrameLayout.LayoutParams(-1, -1));
+            this.backdropScrim = new View(context);
+            this.backdropScrim.setBackgroundColor(1711276032);
+            addView(this.backdropScrim, new FrameLayout.LayoutParams(-1, -1));
+            this.liveBackdrop = new LiveVideoBackdropView(context);
+            this.liveBackdrop.setOpaqueFallback(false);
+            addView(this.liveBackdrop, new FrameLayout.LayoutParams(-1, -1));
+            this.cover = new ImageView(context);
+            this.cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            addView(this.cover, new FrameLayout.LayoutParams(-1, -1));
+            this.mediaHost = new FrameLayout(context);
+            addView(this.mediaHost, new FrameLayout.LayoutParams(-1, -1));
             View topShade = new View(context);
-            topShade.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x66000000, 0x00000000}));
-            addView(topShade, new LayoutParams(
-                LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 160)));
-
+            topShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{1711276032, 0}));
+            addView(topShade, new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 160.0f)));
             View bottomShade = new View(context);
-            GradientDrawable shade = new GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{0xD9000000, 0x00000000});
+            Drawable shade = new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{-654311424, 0});
             bottomShade.setBackground(shade);
-            LayoutParams shadeParams = new LayoutParams(
-                LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 360));
-            shadeParams.gravity = Gravity.BOTTOM;
+            FrameLayout.LayoutParams shadeParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 360.0f));
+            shadeParams.gravity = 80;
             addView(bottomShade, shadeParams);
-
-            loading = new ProgressBar(context);
-            loading.setIndeterminate(true);
-            LayoutParams loadingParams = new LayoutParams(
-                NativeTheme.dp(context, 36), NativeTheme.dp(context, 36));
-            loadingParams.gravity = Gravity.CENTER;
-            addView(loading, loadingParams);
-
-            title = new TextView(context);
-            title.setTextColor(Color.WHITE);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-            title.setTypeface(NativeTheme.titleTypeface());
-            title.setMaxLines(2);
-            title.setEllipsize(TextUtils.TruncateAt.END);
-            title.setLineSpacing(0, 1.08f);
-            title.setShadowLayer(NativeTheme.dp(context, 6), 0, 1, 0xB3000000);
-            LayoutParams titleParams = new LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            titleParams.gravity = Gravity.BOTTOM;
-            titleParams.leftMargin = NativeTheme.dp(context, 16);
-            titleParams.rightMargin = NativeTheme.dp(context, 16);
-            titleParams.bottomMargin = NativeTheme.dp(context, 146) + nav;
-            addView(title, titleParams);
-
-            playCount = new TextView(context);
-            playCount.setTextColor(0xE6FFFFFF);
-            playCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            playCount.setTypeface(NativeTheme.numberTypeface());
-            playCount.setShadowLayer(NativeTheme.dp(context, 4), 0, 1, 0xB3000000);
-            LayoutParams metaParams = new LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            metaParams.gravity = Gravity.BOTTOM;
-            metaParams.leftMargin = NativeTheme.dp(context, 16);
-            metaParams.bottomMargin = NativeTheme.dp(context, 122) + nav;
-            addView(playCount, metaParams);
-
-            owner = new TextView(context);
-            owner.setTextColor(Color.WHITE);
-            owner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            owner.setTypeface(NativeTheme.titleTypeface());
-            owner.setGravity(Gravity.START);
-            owner.setSingleLine(true);
-            owner.setEllipsize(TextUtils.TruncateAt.END);
-            owner.setShadowLayer(NativeTheme.dp(context, 4), 0, 1, 0xB3000000);
-            LayoutParams ownerPageParams = new LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            ownerPageParams.gravity = Gravity.BOTTOM;
-            ownerPageParams.leftMargin = NativeTheme.dp(context, 16);
-            ownerPageParams.rightMargin = NativeTheme.dp(context, 94);
-            ownerPageParams.bottomMargin = NativeTheme.dp(context, 146) + nav;
-            addView(owner, ownerPageParams);
-
-            rail = new LinearLayout(context);
-            rail.setOrientation(LinearLayout.VERTICAL);
-            rail.setGravity(Gravity.CENTER_HORIZONTAL);
-            LayoutParams railParams = new LayoutParams(
-                NativeTheme.dp(context, 74), LayoutParams.MATCH_PARENT);
-            railParams.gravity = Gravity.TOP | Gravity.END;
-            railParams.rightMargin = NativeTheme.dp(context, 10);
-            addView(rail, railParams);
-
-            avatarBox = new FrameLayout(context);
-            rail.addView(avatarBox, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 50), NativeTheme.dp(context, 50)));
-
-            avatar = new ImageView(context);
-            avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            avatar.setClipToOutline(true);
-            avatar.setBackground(NativeTheme.rounded(0x33FFFFFF, NativeTheme.dp(context, 23)));
-            avatarBox.addView(avatar, new FrameLayout.LayoutParams(
-                NativeTheme.dp(context, 46), NativeTheme.dp(context, 46), Gravity.CENTER));
-
+            this.loading = new LoadingStatusView(context);
+            FrameLayout.LayoutParams loadingParams = new FrameLayout.LayoutParams(-2, -2);
+            loadingParams.gravity = 17;
+            addView(this.loading, loadingParams);
+            this.title = new TextView(context);
+            this.title.setTextColor(-1);
+            this.title.setTextSize(2, 16.0f);
+            this.title.setTypeface(NativeTheme.boldTypeface());
+            this.title.setMaxLines(2);
+            this.title.setEllipsize(TextUtils.TruncateAt.END);
+            NativeTheme.applyIosLineHeight(this.title, 19.0f);
+            this.title.setShadowLayer(NativeTheme.dp(context, 6.0f), 0.0f, 1.0f, -1291845632);
+            FrameLayout.LayoutParams titleParams = new FrameLayout.LayoutParams(-1, -2);
+            titleParams.gravity = 80;
+            titleParams.leftMargin = NativeTheme.dp(context, 16.0f);
+            titleParams.rightMargin = NativeTheme.dp(context, 16.0f);
+            titleParams.bottomMargin = NativeTheme.dp(context, 146.0f) + nav;
+            addView(this.title, titleParams);
+            this.playCount = new TextView(context);
+            this.playCount.setTextColor(-419430401);
+            this.playCount.setTextSize(2, 11.0f);
+            this.playCount.setTypeface(NativeTheme.bodyTypeface());
+            this.playCount.setShadowLayer(NativeTheme.dp(context, 4.0f), 0.0f, 1.0f, -1291845632);
+            FrameLayout.LayoutParams metaParams = new FrameLayout.LayoutParams(-2, -2);
+            metaParams.gravity = 80;
+            metaParams.leftMargin = NativeTheme.dp(context, 16.0f);
+            metaParams.bottomMargin = NativeTheme.dp(context, 122.0f) + nav;
+            addView(this.playCount, metaParams);
+            this.owner = new TextView(context);
+            this.owner.setTextColor(-1);
+            this.owner.setTextSize(2, 11.0f);
+            this.owner.setTypeface(NativeTheme.bodyTypeface());
+            this.owner.setGravity(GravityCompat.START);
+            this.owner.setSingleLine(true);
+            this.owner.setEllipsize(TextUtils.TruncateAt.END);
+            this.owner.setShadowLayer(NativeTheme.dp(context, 4.0f), 0.0f, 1.0f, -1291845632);
+            FrameLayout.LayoutParams ownerPageParams = new FrameLayout.LayoutParams(-1, -2);
+            ownerPageParams.gravity = 80;
+            ownerPageParams.leftMargin = NativeTheme.dp(context, 16.0f);
+            ownerPageParams.rightMargin = NativeTheme.dp(context, 94.0f);
+            ownerPageParams.bottomMargin = NativeTheme.dp(context, 146.0f) + nav;
+            addView(this.owner, ownerPageParams);
+            this.rail = new LinearLayout(context);
+            this.rail.setOrientation(1);
+            this.rail.setGravity(1);
+            FrameLayout.LayoutParams railParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 74.0f), -1);
+            railParams.gravity = 8388661;
+            railParams.rightMargin = NativeTheme.dp(context, 10.0f);
+            addView(this.rail, railParams);
+            this.avatarBox = new FrameLayout(context);
+            this.rail.addView(this.avatarBox, new LinearLayout.LayoutParams(NativeTheme.dp(context, 50.0f), NativeTheme.dp(context, 50.0f)));
+            this.avatar = new ImageView(context);
+            this.avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            this.avatar.setClipToOutline(true);
+            this.avatar.setBackground(NativeTheme.rounded(DefaultTimeBar.DEFAULT_UNPLAYED_COLOR, NativeTheme.dp(context, 23.0f)));
+            this.avatarBox.addView(this.avatar, new FrameLayout.LayoutParams(NativeTheme.dp(context, 46.0f), NativeTheme.dp(context, 46.0f), 17));
             View avatarRing = new View(context);
             GradientDrawable ringBg = new GradientDrawable();
-            ringBg.setShape(GradientDrawable.OVAL);
-            ringBg.setColor(Color.TRANSPARENT);
-            ringBg.setStroke(Math.max(1, Math.round(NativeTheme.dp(context, 1.5f))),
-                0xE6FFFFFF);
+            ringBg.setShape(1);
+            ringBg.setColor(0);
+            ringBg.setStroke(Math.max(1, Math.round(NativeTheme.dp(context, 1.5f))), -419430401);
             avatarRing.setBackground(ringBg);
             avatarRing.setClickable(false);
-            avatarBox.addView(avatarRing, new FrameLayout.LayoutParams(
-                NativeTheme.dp(context, 50), NativeTheme.dp(context, 50)));
-
-            likeIcon = actionIcon(R.drawable.ic_heart, 0xFFF99FB7);
-            coinIcon = new CoinStateView(context);
-            favoriteIcon = actionIcon(R.drawable.ic_star, 0xFFFAB080);
-            likeValue = actionValue();
-            coinValue = actionValue();
-            favoriteValue = actionValue();
-            LinearLayout likeGroup = actionGroup(likeIcon, likeValue, 30);
-            LinearLayout coinGroup = actionGroup(coinIcon, coinValue, 24);
-            LinearLayout favGroup = actionGroup(favoriteIcon, favoriteValue, 30);
+            this.avatarBox.addView(avatarRing, new FrameLayout.LayoutParams(NativeTheme.dp(context, 50.0f), NativeTheme.dp(context, 50.0f)));
+            this.likeIcon = actionIcon(R.drawable.ic_thumb_up, -417865);
+            this.coinIcon = new CoinStateView(context);
+            this.favoriteIcon = actionIcon(R.drawable.ic_star, -348800);
+            this.likeValue = actionValue();
+            this.coinValue = actionValue();
+            this.favoriteValue = actionValue();
+            LinearLayout likeGroup = actionGroup(this.likeIcon, this.likeValue, 30);
+            LinearLayout coinGroup = actionGroup(this.coinIcon, this.coinValue, 24);
+            LinearLayout favGroup = actionGroup(this.favoriteIcon, this.favoriteValue, 30);
             this.likeGroup = likeGroup;
             this.coinGroup = coinGroup;
             this.favoriteGroup = favGroup;
-            likeGroup.setOnClickListener(v -> toggleLike());
-            coinGroup.setOnClickListener(v -> addCoin());
-            favGroup.setOnClickListener(v -> toggleFavorite());
-            rail.addView(likeGroup, statParams());
-            rail.addView(coinGroup, statParams());
-            rail.addView(favGroup, statParams());
+            likeGroup.setOnClickListener(new View.OnClickListener() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda15
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$new$1(view);
+                }
+            });
+            coinGroup.setOnClickListener(new View.OnClickListener() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda16
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$new$2(view);
+                }
+            });
+            favGroup.setOnClickListener(new View.OnClickListener() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda1
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$new$3(view);
+                }
+            });
+            this.rail.addView(likeGroup, statParams());
+            this.rail.addView(coinGroup, statParams());
+            this.rail.addView(favGroup, statParams());
+            this.pauseGlyph = new FrostedGlyphView(context);
+            this.pauseGlyph.setFrameSource(this.liveBackdrop);
+            this.pauseGlyph.setVisibility(8);
+            FrameLayout.LayoutParams glyphParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 68.0f), NativeTheme.dp(context, 68.0f));
+            glyphParams.gravity = 17;
+            addView(this.pauseGlyph, glyphParams);
+        }
 
-            pauseGlyph = new ImageView(context);
-            pauseGlyph.setImageResource(R.drawable.ic_pause_filled);
-            pauseGlyph.setColorFilter(Color.WHITE);
-            pauseGlyph.setBackground(NativeTheme.rounded(0x4D000000,
-                NativeTheme.dp(context, 32)));
-            pauseGlyph.setPadding(NativeTheme.dp(context, 18), NativeTheme.dp(context, 18),
-                NativeTheme.dp(context, 18), NativeTheme.dp(context, 18));
-            pauseGlyph.setVisibility(GONE);
-            LayoutParams glyphParams = new LayoutParams(
-                NativeTheme.dp(context, 64), NativeTheme.dp(context, 64));
-            glyphParams.gravity = Gravity.CENTER;
-            addView(pauseGlyph, glyphParams);
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ boolean lambda$new$0(View v, MotionEvent event) {
+        final ImmersivePageView f$0 = ImmersivePageView.this;
+            this.pageGestureDetector.onTouchEvent(event);
+            return true;
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$new$1(View v) {
+        final ImmersivePageView f$0 = ImmersivePageView.this;
+            toggleLike();
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$new$2(View v) {
+        final ImmersivePageView f$0 = ImmersivePageView.this;
+            addCoin();
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$new$3(View v) {
+        final ImmersivePageView f$0 = ImmersivePageView.this;
+            toggleFavorite();
         }
 
         private ImageView actionIcon(int resource, int tint) {
             ImageView icon = new ImageView(getContext());
             icon.setImageResource(resource);
             icon.setColorFilter(tint);
-            icon.setLayoutParams(new LinearLayout.LayoutParams(
-                NativeTheme.dp(getContext(), 30), NativeTheme.dp(getContext(), 30)));
+            icon.setLayoutParams(new LinearLayout.LayoutParams(NativeTheme.dp(getContext(), 30.0f), NativeTheme.dp(getContext(), 30.0f)));
             return icon;
         }
 
         private TextView actionValue() {
             TextView value = new TextView(getContext());
-            value.setTextColor(Color.WHITE);
-            value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            value.setTextColor(-1);
+            value.setTextSize(2, 11.0f);
             value.setTypeface(NativeTheme.numberTypeface());
-            value.setGravity(Gravity.CENTER);
-            value.setShadowLayer(NativeTheme.dp(getContext(), 4), 0, 1, 0xB3000000);
+            value.setGravity(17);
+            value.setShadowLayer(NativeTheme.dp(getContext(), 4.0f), 0.0f, 1.0f, -1291845632);
             return value;
         }
 
         private LinearLayout actionGroup(View icon, TextView value, int side) {
             LinearLayout row = new LinearLayout(getContext());
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setGravity(Gravity.CENTER_HORIZONTAL);
+            row.setOrientation(1);
+            row.setGravity(1);
             row.setClickable(true);
-            row.addView(icon, new LinearLayout.LayoutParams(
-                NativeTheme.dp(getContext(), side), NativeTheme.dp(getContext(), side)));
-            row.addView(value, new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            row.addView(icon, new LinearLayout.LayoutParams(NativeTheme.dp(getContext(), side), NativeTheme.dp(getContext(), side)));
+            row.addView(value, new LinearLayout.LayoutParams(-2, -2));
             return row;
         }
 
         private static int navigationBar(Context context) {
             int id = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-            return id > 0 ? context.getResources().getDimensionPixelSize(id) : 0;
-        }
-
-        @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-            super.onSizeChanged(w, h, oldw, oldh);
-            rail.post(this::positionRail);
-        }
-
-        private void positionRail() {
-            int height = getHeight();
-            if (height <= 0) return;
-            int lift = Math.round(height * 0.06f);
-            // Slightly wider gaps: only the avatar moves up, while the
-            // favorite button stays anchored above the title.
-            int spacingBoost = Math.round(height * 0.03f);
-            int avatarCenterY = height / 2 - lift - spacingBoost;
-            int titleTop = title.getTop();
-            int titleHeight = title.getHeight();
-            if (titleHeight <= 0) {
-                titleHeight = Math.max(NativeTheme.dp(getContext(), 24),
-                    title.getMeasuredHeight());
-                titleTop = height - navigationBar(getContext())
-                    - NativeTheme.dp(getContext(), 146) - titleHeight;
+            if (id > 0) {
+                return context.getResources().getDimensionPixelSize(id);
             }
+            return 0;
+        }
 
-            // The rail sits above the full-width title instead of covering its
-            // right edge. The whole column is lifted together and every
-            // element shares the same horizontal center.
-            int favoriteCenterY = titleTop - NativeTheme.dp(getContext(), 10)
-                - favoriteGroup.getHeight() / 2 - lift;
+        @Override // android.view.View
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            this.rail.post(new ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda13(this));
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public void positionRail() {
+            int height = getHeight();
+            if (height <= 0) {
+                return;
+            }
+            int lift = Math.round(height * 0.06f);
+            int spacingBoost = Math.round(height * 0.03f);
+            int avatarCenterY = ((height / 2) - lift) - spacingBoost;
+            int titleTop = this.title.getTop();
+            int titleHeight = this.title.getHeight();
+            if (titleHeight <= 0) {
+                int titleHeight2 = Math.max(NativeTheme.dp(getContext(), 24.0f), this.title.getMeasuredHeight());
+                titleTop = ((height - navigationBar(getContext())) - NativeTheme.dp(getContext(), 146.0f)) - titleHeight2;
+            }
+            int favoriteCenterY = ((titleTop - NativeTheme.dp(getContext(), 10.0f)) - (this.favoriteGroup.getHeight() / 2)) - lift;
             int gap = Math.max(0, (favoriteCenterY - avatarCenterY) / 3);
-            placeCenter(avatarBox, avatarCenterY);
-            placeCenter(likeGroup, avatarCenterY + gap);
-            placeCenter(coinGroup, avatarCenterY + gap * 2);
-            placeCenter(favoriteGroup, favoriteCenterY);
-
-            // Username sits just above the title, bottom-left, like Douyin.
-            LayoutParams ownerParams = (LayoutParams) owner.getLayoutParams();
-            int ownerBottom = height - titleTop + NativeTheme.dp(getContext(), 4);
+            placeCenter(this.avatarBox, avatarCenterY);
+            placeCenter(this.likeGroup, avatarCenterY + gap);
+            placeCenter(this.coinGroup, (gap * 2) + avatarCenterY);
+            placeCenter(this.favoriteGroup, favoriteCenterY);
+            FrameLayout.LayoutParams ownerParams = (FrameLayout.LayoutParams) this.owner.getLayoutParams();
+            int ownerBottom = (height - titleTop) + NativeTheme.dp(getContext(), 4.0f);
             if (ownerParams.bottomMargin != ownerBottom) {
                 ownerParams.bottomMargin = ownerBottom;
-                owner.setLayoutParams(ownerParams);
+                this.owner.setLayoutParams(ownerParams);
             }
         }
 
         private void placeCenter(View child, int centerY) {
-            int laidOutCenter = child.getTop() + child.getHeight() / 2;
+            int laidOutCenter = child.getTop() + (child.getHeight() / 2);
             child.setTranslationY(centerY - laidOutCenter);
         }
 
         FrameLayout mediaHost() {
-            return mediaHost;
+            return this.mediaHost;
         }
 
         ImageView avatarView() {
-            return avatar;
+            return this.avatar;
         }
 
         void setPageTapActions(Runnable open, Runnable toggle) {
-            onPageTap = open;
-            onPageDoubleTap = toggle;
+            this.onPageTap = open;
+            this.onPageDoubleTap = toggle;
         }
 
         void attachPlayer(View view) {
-            view.setAlpha(0f);
-            view.setVisibility(View.INVISIBLE);
+            view.setAlpha(0.0f);
+            view.setVisibility(4);
+        }
+
+        void setLiveVideoSource(View view) {
+            if (this.liveBackdrop != null) {
+                this.liveBackdrop.setSourceView(view);
+            }
         }
 
         void showLoading() {
-            loading.setVisibility(VISIBLE);
+            this.loading.showStep(LoadingStatusView.STEP_RESOLVE);
+        }
+
+        void showBuffering() {
+            this.loading.show();
+        }
+
+        void bindLoading(VideoEngine engine) {
+            this.loading.bind(engine);
         }
 
         void hideLoading() {
-            loading.setVisibility(GONE);
+            this.loading.hide();
         }
 
         void setPaused(boolean paused) {
-            if (pauseGlyph != null) {
-                pauseGlyph.setVisibility(paused ? VISIBLE : GONE);
+            if (this.pauseGlyph != null) {
+                this.pauseGlyph.setVisibility(paused ? 0 : 8);
             }
         }
 
         void bind(VideoItem item) {
-            boolean changed = currentItem == null
-                || !currentItem.bvid.equals(item.bvid);
+            boolean changed = this.currentItem == null || !this.currentItem.bvid.equals(item.bvid);
             if (changed) {
-                currentItem = item;
-                actionAid = item.aid;
-                liked = false;
-                faved = false;
-                userCoins = 0;
-                likeCount = item.like;
-                coinCount = item.coin;
-                favoriteCount = item.favorite;
-                actionStateLoaded = false;
-                actionStateLoading = false;
-                actionRevision += 1;
-                likeRequesting = false;
-                coinRequesting = false;
-                favoriteFolders.clear();
-            } else if (!actionStateLoaded) {
-                likeCount = item.like;
-                coinCount = item.coin;
-                favoriteCount = item.favorite;
+                this.loading.hide();
+                this.loading.bind(null);
+                this.currentItem = item;
+                this.actionAid = item.aid;
+                this.liked = false;
+                this.faved = false;
+                this.userCoins = 0;
+                this.likeCount = item.like;
+                this.coinCount = item.coin;
+                this.favoriteCount = item.favorite;
+                this.actionStateLoaded = false;
+                this.actionStateLoading = false;
+                this.actionRevision++;
+                this.likeRequesting = false;
+                this.coinRequesting = false;
+                this.favoriteFolders.clear();
+            } else if (!this.actionStateLoaded) {
+                this.likeCount = item.like;
+                this.coinCount = item.coin;
+                this.favoriteCount = item.favorite;
             }
-            title.setText(item.title);
-            String count = item.playText == null || item.playText.isEmpty()
-                ? NativeTheme.count(item.play) : item.playText;
-            playCount.setText(count + " 播放");
-            owner.setText(item.owner);
-            owner.setVisibility(item.owner == null || item.owner.isEmpty()
-                ? INVISIBLE : VISIBLE);
-            cover.setImageDrawable(null);
-            backdrop.setImageDrawable(null);
+            this.title.setText(item.title);
+            String count = (item.playText == null || item.playText.isEmpty()) ? NativeTheme.count(item.play) : item.playText;
+            this.playCount.setText(count + " 播放");
+            this.owner.setText(item.owner);
+            this.owner.setVisibility((item.owner == null || item.owner.isEmpty()) ? 4 : 0);
+            this.cover.setImageDrawable(null);
+            this.backdrop.setImageDrawable(null);
             if (!item.pic.isEmpty()) {
-                Glide.with(this).load(item.pic).fitCenter().into(cover);
-                Glide.with(this).load(item.pic).centerCrop().into(backdrop);
+                Glide.with(this).load(item.pic).fitCenter().into(this.cover);
+                Glide.with(this).load(item.pic).centerCrop().into(this.backdrop);
             }
             if (item.ownerFace.isEmpty()) {
-                Glide.with(this).clear(avatar);
-                avatar.setImageDrawable(null);
+                Glide.with(this).clear(this.avatar);
+                this.avatar.setImageDrawable(null);
             } else {
-                Glide.with(this).load(item.ownerFace)
-                    .transform(new CircleCrop()).into(avatar);
+                Glide.with(this).load(item.ownerFace).transform(new CircleCrop()).into(this.avatar);
             }
             updateActionUI();
-            rail.post(this::positionRail);
+            this.rail.post(new ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda13(this));
         }
 
         void prepareActions() {
-            if (currentItem == null || actionStateLoaded || actionStateLoading
-                || currentItem.bvid == null || currentItem.bvid.isEmpty()) return;
-            actionStateLoading = true;
-            final String bvid = currentItem.bvid;
-            final int revision = actionRevision;
-            new Thread(() -> {
-                JSONObject info = extras.videoInfo(bvid);
-                main.post(() -> {
-                    actionStateLoading = false;
-                    if (currentItem == null || !bvid.equals(currentItem.bvid)
-                        || revision != actionRevision) return;
-                    if (info == null || !info.optBoolean("ok", false)) return;
-                    long aid = info.optLong("aid", 0);
-                    if (aid > 0) actionAid = aid;
-                    JSONObject stat = info.optJSONObject("stat");
-                    if (stat != null) {
-                        likeCount = stat.optLong("like", likeCount);
-                        coinCount = stat.optLong("coin", coinCount);
-                        favoriteCount = stat.optLong("favorite", favoriteCount);
-                    }
-                    liked = info.optBoolean("liked", false);
-                    faved = info.optBoolean("faved", false);
-                    userCoins = Math.max(0, Math.min(2, info.optInt("coined", 0)));
-                    favoriteFolders.clear();
-                    JSONArray rows = info.optJSONArray("favoriteFolders");
-                    if (rows != null) {
-                        for (int i = 0; i < rows.length(); i += 1) {
-                            JSONObject row = rows.optJSONObject(i);
-                            if (row == null) continue;
+            if (this.currentItem == null || this.actionStateLoaded || this.actionStateLoading || this.currentItem.bvid == null || this.currentItem.bvid.isEmpty()) {
+                return;
+            }
+            this.actionStateLoading = true;
+            final String bvid = this.currentItem.bvid;
+            final int revision = this.actionRevision;
+            new Thread(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda5
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$prepareActions$5(bvid, revision);
+                }
+            }, "immersive-actions").start();
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$prepareActions$5(final String bvid, final int revision) {
+            final JSONObject info = this.extras.videoInfo(bvid);
+            this.main.post(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda2
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$prepareActions$4(bvid, revision, info);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$prepareActions$4(String bvid, int revision, JSONObject info) {
+            boolean z;
+            JSONObject stat;
+            this.actionStateLoading = false;
+            if (this.currentItem != null && bvid.equals(this.currentItem.bvid)) {
+                if (revision != this.actionRevision || info == null || !info.optBoolean("ok", false)) {
+                    return;
+                }
+                long aid = info.optLong("aid", 0L);
+                if (aid > 0) {
+                    this.actionAid = aid;
+                }
+                JSONObject stat2 = info.optJSONObject("stat");
+                if (stat2 != null) {
+                    this.likeCount = stat2.optLong("like", this.likeCount);
+                    this.coinCount = stat2.optLong("coin", this.coinCount);
+                    this.favoriteCount = stat2.optLong("favorite", this.favoriteCount);
+                }
+                this.liked = info.optBoolean("liked", false);
+                this.faved = info.optBoolean("faved", false);
+                this.userCoins = Math.max(0, Math.min(2, info.optInt("coined", 0)));
+                this.favoriteFolders.clear();
+                JSONArray rows = info.optJSONArray("favoriteFolders");
+                if (rows != null) {
+                    int i = 0;
+                    while (i < rows.length()) {
+                        JSONObject row = rows.optJSONObject(i);
+                        if (row == null) {
+                            stat = stat2;
+                        } else {
                             FavoriteFolder folder = new FavoriteFolder();
-                            folder.id = row.optLong("id", 0);
+                            stat = stat2;
+                            folder.id = row.optLong("id", 0L);
                             folder.title = row.optString("title", "收藏夹");
                             folder.count = row.optInt("count", 0);
                             folder.faved = row.optBoolean("faved", false);
-                            if (folder.id > 0) favoriteFolders.add(folder);
+                            if (folder.id > 0) {
+                                this.favoriteFolders.add(folder);
+                            }
                         }
-                        for (FavoriteFolder folder : favoriteFolders) {
-                            if (folder.faved) faved = true;
+                        i++;
+                        stat2 = stat;
+                    }
+                    Iterator<FavoriteFolder> it = this.favoriteFolders.iterator();
+                    while (it.hasNext()) {
+                        if (it.next().faved) {
+                            this.faved = true;
                         }
                     }
-                    actionStateLoaded = true;
-                    updateActionUI();
-                });
-            }, "immersive-actions").start();
+                    z = true;
+                } else {
+                    z = true;
+                }
+                this.actionStateLoaded = z;
+                updateActionUI();
+            }
         }
 
         private void updateActionUI() {
@@ -1161,251 +1739,326 @@ final class ImmersiveFeedView extends FrameLayout {
         }
 
         private void updateActionUI(boolean animatedCoin) {
-            likeIcon.setColorFilter(liked ? 0xFFE9638D : 0xFFF99FB7);
-            coinIcon.setCoins(userCoins, animatedCoin);
-            favoriteIcon.setColorFilter(faved ? 0xFFE87F4F : 0xFFFAB080);
-            likeValue.setText(NativeTheme.count(likeCount));
-            coinValue.setText(NativeTheme.count(coinCount));
-            favoriteValue.setText(NativeTheme.count(favoriteCount));
+            this.likeIcon.setImageResource(this.liked ? R.drawable.ic_thumb_up_filled : R.drawable.ic_thumb_up);
+            this.likeIcon.setColorFilter(this.liked ? -1219699 : -417865);
+            this.coinIcon.setCoins(this.userCoins, animatedCoin);
+            this.favoriteIcon.setImageResource(this.faved ? R.drawable.ic_star_filled : R.drawable.ic_star);
+            this.favoriteIcon.setColorFilter(this.faved ? -1540273 : -348800);
+            this.likeValue.setText(NativeTheme.count(this.likeCount));
+            this.coinValue.setText(NativeTheme.count(this.coinCount));
+            this.favoriteValue.setText(NativeTheme.count(this.favoriteCount));
         }
 
         private void toggleLike() {
-            if (likeRequesting || actionAid <= 0 || currentItem == null) return;
-            final boolean next = !liked;
-            final long aid = actionAid;
-            final String bvid = currentItem.bvid;
-            likeRequesting = true;
-            new Thread(() -> {
-                JSONObject value = extras.like(aid, next);
-                main.post(() -> {
-                    likeRequesting = false;
-                    if (currentItem == null || !bvid.equals(currentItem.bvid)) return;
-                    if (value != null && value.optBoolean("ok", false)) {
-                        liked = next;
-                        likeCount = Math.max(0, likeCount + (next ? 1 : -1));
-                        actionRevision += 1;
-                        updateActionUI();
-                        animateLike(next);
-                    }
-                });
+            if (this.likeRequesting || this.actionAid <= 0 || this.currentItem == null) {
+                return;
+            }
+            final boolean next = !this.liked;
+            final long aid = this.actionAid;
+            final String bvid = this.currentItem.bvid;
+            this.likeRequesting = true;
+            new Thread(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda7
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$toggleLike$7(aid, next, bvid);
+                }
             }, "immersive-like").start();
         }
 
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$toggleLike$7(long aid, final boolean next, final String bvid) {
+            final JSONObject value = this.extras.like(aid, next);
+            this.main.post(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda10
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$toggleLike$6(bvid, value, next);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$toggleLike$6(String bvid, JSONObject value, boolean next) {
+            this.likeRequesting = false;
+            if (this.currentItem != null && bvid.equals(this.currentItem.bvid) && value != null && value.optBoolean("ok", false)) {
+                this.liked = next;
+                this.likeCount = Math.max(0L, this.likeCount + ((long) (next ? 1 : -1)));
+                this.actionRevision++;
+                updateActionUI();
+                animateLike(next);
+                Haptics.tap(this);
+            }
+        }
+
         private void addCoin() {
-            if (coinRequesting || actionAid <= 0 || currentItem == null) return;
-            if (userCoins >= 2) {
-                Toast.makeText(getContext(), "最多投 2 个币", Toast.LENGTH_SHORT).show();
-                shake(coinIcon);
+            if (this.coinRequesting || this.actionAid <= 0 || this.currentItem == null) {
                 return;
             }
-            final long aid = actionAid;
-            final String bvid = currentItem.bvid;
-            coinRequesting = true;
-            new Thread(() -> {
-                JSONObject value = extras.coin(aid, 1, false);
-                main.post(() -> {
-                    coinRequesting = false;
-                    if (currentItem == null || !bvid.equals(currentItem.bvid)) return;
-                    if (value == null || !value.optBoolean("ok", false)) {
-                        Toast.makeText(getContext(), value == null ? "投币失败"
-                            : value.optString("error", "投币失败"),
-                            Toast.LENGTH_SHORT).show();
-                        return;
+            if (this.userCoins >= 2) {
+                Haptics.warning(this);
+                Toast.makeText(getContext(), "最多投 2 个币", 0).show();
+                shake(this.coinIcon);
+            } else {
+                final long aid = this.actionAid;
+                final String bvid = this.currentItem.bvid;
+                this.coinRequesting = true;
+                new Thread(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda4
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$addCoin$9(aid, bvid);
                     }
-                    userCoins = Math.min(2, userCoins + 1);
-                    coinCount += 1;
-                    actionRevision += 1;
-                    updateActionUI(true);
-                    playCoinAnimation();
-                });
-            }, "immersive-coin").start();
+                }, "immersive-coin").start();
+            }
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$addCoin$9(long aid, final String bvid) {
+            final JSONObject value = this.extras.coin(aid, 1, false);
+            this.main.post(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda9
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$addCoin$8(bvid, value);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$addCoin$8(String bvid, JSONObject value) {
+            this.coinRequesting = false;
+            if (this.currentItem == null || !bvid.equals(this.currentItem.bvid)) {
+                return;
+            }
+            if (value == null || !value.optBoolean("ok", false)) {
+                Toast.makeText(getContext(), value != null ? value.optString("error", "投币失败") : "投币失败", 0).show();
+                return;
+            }
+            this.userCoins = Math.min(2, this.userCoins + 1);
+            this.coinCount++;
+            this.actionRevision++;
+            updateActionUI(true);
+            playCoinAnimation();
+            Haptics.medium(this);
         }
 
         private void toggleFavorite() {
-            if (actionAid <= 0) return;
-            if (favoriteDrawer != null && favoriteDrawer.isShowing()) return;
-            favoriteDrawer = new FavoriteFolderDrawer(getContext(), this, favoriteFolders);
-            favoriteDrawer.show();
+            if (this.actionAid <= 0) {
+                return;
+            }
+            if (this.favoriteDrawer == null || !this.favoriteDrawer.isShowing()) {
+                Haptics.tap(this);
+                this.favoriteDrawer = new FavoriteFolderDrawer(getContext(), this, this.favoriteFolders);
+                this.favoriteDrawer.show();
+            }
         }
 
         private void animateLike(boolean on) {
-            likeIcon.animate().cancel();
-            likeIcon.setScaleX(on ? 0.7f : 1.18f);
-            likeIcon.setScaleY(on ? 0.7f : 1.18f);
-            likeIcon.animate().scaleX(1f).scaleY(1f)
-                .setDuration(on ? 280 : 180)
-                .setInterpolator(new android.view.animation.OvershootInterpolator(3f))
-                .start();
-            if (on) {
-                int[] icon = new int[2];
-                int[] root = new int[2];
-                likeIcon.getLocationInWindow(icon);
-                getLocationInWindow(root);
-                int centerX = icon[0] - root[0] + likeIcon.getWidth() / 2;
-                int centerY = icon[1] - root[1] + likeIcon.getHeight() / 2;
-                int size = NativeTheme.dp(getContext(), 24);
-                View ripple = new View(getContext());
-                GradientDrawable ring = new GradientDrawable();
-                ring.setShape(GradientDrawable.OVAL);
-                ring.setColor(Color.TRANSPARENT);
-                ring.setStroke(Math.max(1, NativeTheme.dp(getContext(), 1.5f)), 0xB3E9638D);
-                ripple.setBackground(ring);
-                LayoutParams params = new LayoutParams(size, size);
-                params.leftMargin = centerX - size / 2;
-                params.topMargin = centerY - size / 2;
-                addView(ripple, params);
-                ripple.animate().scaleX(1.9f).scaleY(1.9f).alpha(0f)
-                    .setDuration(420).withEndAction(() -> removeView(ripple)).start();
-            }
+            this.likeIcon.animate().cancel();
+            this.likeIcon.setScaleX(on ? 0.7f : 1.18f);
+            this.likeIcon.setScaleY(on ? 0.7f : 1.18f);
+            this.likeIcon.animate().scaleX(1.0f).scaleY(1.0f).setDuration(on ? 280L : 180L).setInterpolator(new OvershootInterpolator(3.0f)).start();
         }
 
         private void playCoinAnimation() {
-            coinValue.animate().cancel();
-            coinValue.setScaleX(0.72f);
-            coinValue.setScaleY(0.72f);
-            coinValue.animate()
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(300)
-                .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f))
-                .start();
+            this.coinValue.animate().cancel();
+            this.coinValue.setScaleX(0.72f);
+            this.coinValue.setScaleY(0.72f);
+            this.coinValue.animate().scaleX(1.0f).scaleY(1.0f).setDuration(300L).setInterpolator(new OvershootInterpolator(2.6f)).start();
         }
 
         private void shake(View view) {
-            android.animation.ObjectAnimator animator = android.animation.ObjectAnimator.ofFloat(
-                view, "translationX", 0f, -4f, 4f, -3f, 3f, 0f);
-            animator.setDuration(250);
+            ObjectAnimator animator = ObjectAnimator.ofFloat(view, "translationX", 0.0f, -4.0f, 4.0f, -3.0f, 3.0f, 0.0f);
+            animator.setDuration(250L);
             animator.start();
         }
 
-        @Override public void loadFolders(FavoriteFolderDrawer.LoadCallback done) {
-            if (actionAid <= 0) {
+        @Override // com.o11a1.videotest.FavoriteFolderDrawer.Host
+        public void loadFolders(final FavoriteFolderDrawer.LoadCallback done) {
+            if (this.actionAid <= 0) {
                 done.done(null, "视频信息未加载");
-                return;
+            } else {
+                new Thread(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda8
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$loadFolders$11(done);
+                    }
+                }, "immersive-folders").start();
             }
-            new Thread(() -> {
-                JSONObject value = extras.favoriteFolders(actionAid);
-                main.post(() -> {
-                    if (value == null || !value.optBoolean("ok", false)) {
-                        done.done(null, value == null ? "收藏夹加载失败"
-                            : value.optString("error", "收藏夹加载失败"));
-                        return;
-                    }
-                    List<FavoriteFolder> list = parseFolders(value.optJSONArray("folders"));
-                    boolean wasFaved = faved;
-                    favoriteFolders.clear();
-                    favoriteFolders.addAll(list);
-                    faved = anyFaved();
-                    if (faved != wasFaved) {
-                        favoriteCount = Math.max(0, favoriteCount + (faved ? 1 : -1));
-                    }
-                    updateActionUI();
-                    done.done(list, null);
-                });
-            }, "immersive-folders").start();
         }
 
-        @Override public void toggleFolder(FavoriteFolder folder, boolean on,
-                                           FavoriteFolderDrawer.ToggleCallback done) {
-            if (actionAid <= 0 || folder == null || folder.id <= 0) {
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$loadFolders$11(final FavoriteFolderDrawer.LoadCallback done) {
+            final JSONObject value = this.extras.favoriteFolders(this.actionAid);
+            this.main.post(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda3
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$loadFolders$10(value, done);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$loadFolders$10(JSONObject value, FavoriteFolderDrawer.LoadCallback done) {
+            if (value == null || !value.optBoolean("ok", false)) {
+                done.done(null, value != null ? value.optString("error", "收藏夹加载失败") : "收藏夹加载失败");
+                return;
+            }
+            List<FavoriteFolder> list = parseFolders(value.optJSONArray("folders"));
+            boolean wasFaved = this.faved;
+            this.favoriteFolders.clear();
+            this.favoriteFolders.addAll(list);
+            this.faved = anyFaved();
+            if (this.faved != wasFaved) {
+                this.favoriteCount = Math.max(0L, this.favoriteCount + ((long) (this.faved ? 1 : -1)));
+            }
+            updateActionUI();
+            done.done(list, null);
+        }
+
+        @Override // com.o11a1.videotest.FavoriteFolderDrawer.Host
+        public void toggleFolder(final FavoriteFolder folder, final boolean on, final FavoriteFolderDrawer.ToggleCallback done) {
+            if (this.actionAid <= 0 || folder == null || folder.id <= 0) {
                 done.done(false);
-                return;
-            }
-            new Thread(() -> {
-                JSONObject value = extras.favorite(actionAid, folder.id, on);
-                main.post(() -> {
-                    boolean ok = value != null && value.optBoolean("ok", false);
-                    if (ok) {
-                        int index = -1;
-                        for (int i = 0; i < favoriteFolders.size(); i += 1) {
-                            if (favoriteFolders.get(i).id == folder.id) {
-                                index = i;
-                                break;
-                            }
-                        }
-                        if (index >= 0) {
-                            FavoriteFolder existing = favoriteFolders.get(index);
-                            existing.faved = on;
-                            existing.count = Math.max(0, existing.count + (on ? 1 : -1));
-                        } else if (on) {
-                            FavoriteFolder created = new FavoriteFolder();
-                            created.id = folder.id;
-                            created.title = folder.title;
-                            created.count = Math.max(1, folder.count);
-                            created.faved = true;
-                            favoriteFolders.add(created);
-                        }
-                        boolean wasFaved = faved;
-                        faved = anyFaved();
-                        if (faved != wasFaved) {
-                            favoriteCount = Math.max(0,
-                                favoriteCount + (faved ? 1 : -1));
-                        }
-                        actionRevision += 1;
-                        updateActionUI();
-                        animateFavorite();
+            } else {
+                new Thread(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda12
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$toggleFolder$13(folder, on, done);
                     }
-                    done.done(ok);
-                });
-            }, "immersive-favorite").start();
+                }, "immersive-favorite").start();
+            }
         }
 
-        @Override public void createFolder(String name, FavoriteFolderDrawer.CreateCallback done) {
-            new Thread(() -> {
-                JSONObject value = extras.createFavoriteFolder(name);
-                main.post(() -> {
-                    if (value == null || !value.optBoolean("ok", false)) {
-                        done.done(null, value == null ? "创建失败"
-                            : value.optString("error", "创建失败"));
-                        return;
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$toggleFolder$13(final FavoriteFolder folder, final boolean on, final FavoriteFolderDrawer.ToggleCallback done) {
+            final JSONObject value = this.extras.favorite(this.actionAid, folder.id, on);
+            this.main.post(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda6
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$toggleFolder$12(value, folder, on, done);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$toggleFolder$12(JSONObject value, FavoriteFolder folder, boolean on, FavoriteFolderDrawer.ToggleCallback done) {
+            boolean ok = value != null && value.optBoolean("ok", false);
+            if (ok) {
+                int index = -1;
+                for (int i = 0; i < this.favoriteFolders.size(); i++) {
+                    if (this.favoriteFolders.get(i).id == folder.id) {
+                        index = i;
+                        break;
                     }
-                    FavoriteFolder folder = new FavoriteFolder();
-                    folder.id = value.optLong("id", 0);
-                    folder.title = value.optString("title", name);
-                    folder.count = value.optInt("count", 0);
-                    folder.faved = false;
-                    // Drawer adds newly created folders itself.
-                    done.done(folder, null);
-                });
+                }
+                if (index >= 0) {
+                    FavoriteFolder existing = this.favoriteFolders.get(index);
+                    existing.faved = on;
+                    existing.count = Math.max(0, existing.count + (on ? 1 : -1));
+                } else if (on) {
+                    FavoriteFolder created = new FavoriteFolder();
+                    created.id = folder.id;
+                    created.title = folder.title;
+                    created.count = Math.max(1, folder.count);
+                    created.faved = true;
+                    this.favoriteFolders.add(created);
+                }
+                boolean wasFaved = this.faved;
+                this.faved = anyFaved();
+                if (this.faved != wasFaved) {
+                    long j = this.favoriteCount;
+                    int i2 = this.faved ? 1 : -1;
+                    this.favoriteCount = Math.max(0L, j + ((long) i2));
+                }
+                this.actionRevision++;
+                updateActionUI();
+                animateFavorite();
+            }
+            done.done(ok);
+        }
+
+        @Override // com.o11a1.videotest.FavoriteFolderDrawer.Host
+        public void createFolder(final String name, final FavoriteFolderDrawer.CreateCallback done) {
+            new Thread(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$createFolder$15(name, done);
+                }
             }, "immersive-folder-create").start();
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$createFolder$15(final String name, final FavoriteFolderDrawer.CreateCallback done) {
+            final JSONObject value = this.extras.createFavoriteFolder(name);
+            this.main.post(new Runnable() {
+        final ImmersivePageView f$0 = ImmersivePageView.this; // from class: com.o11a1.videotest.ImmersiveFeedView$ImmersivePageView$$ExternalSyntheticLambda11
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ImmersiveFeedView.ImmersivePageView.lambda$createFolder$14(value, done, name);
+                }
+            });
+        }
+
+        static /* synthetic */ void lambda$createFolder$14(JSONObject value, FavoriteFolderDrawer.CreateCallback done, String name) {
+            if (value == null || !value.optBoolean("ok", false)) {
+                done.done(null, value != null ? value.optString("error", "创建失败") : "创建失败");
+                return;
+            }
+            FavoriteFolder folder = new FavoriteFolder();
+            folder.id = value.optLong("id", 0L);
+            folder.title = value.optString("title", name);
+            folder.count = value.optInt("count", 0);
+            folder.faved = false;
+            done.done(folder, null);
         }
 
         private List<FavoriteFolder> parseFolders(JSONArray rows) {
             List<FavoriteFolder> result = new ArrayList<>();
-            if (rows == null) return result;
-            for (int i = 0; i < rows.length(); i += 1) {
+            if (rows == null) {
+                return result;
+            }
+            for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.optJSONObject(i);
-                if (row == null) continue;
-                FavoriteFolder folder = new FavoriteFolder();
-                folder.id = row.optLong("id", 0);
-                folder.title = row.optString("title", "收藏夹");
-                folder.count = row.optInt("count", 0);
-                folder.faved = row.optBoolean("faved", false);
-                if (folder.id > 0) result.add(folder);
+                if (row != null) {
+                    FavoriteFolder folder = new FavoriteFolder();
+                    folder.id = row.optLong("id", 0L);
+                    folder.title = row.optString("title", "收藏夹");
+                    folder.count = row.optInt("count", 0);
+                    folder.faved = row.optBoolean("faved", false);
+                    if (folder.id > 0) {
+                        result.add(folder);
+                    }
+                }
             }
             return result;
         }
 
         private boolean anyFaved() {
-            for (FavoriteFolder folder : favoriteFolders) {
-                if (folder.faved) return true;
+            for (FavoriteFolder folder : this.favoriteFolders) {
+                if (folder.faved) {
+                    return true;
+                }
             }
             return false;
         }
 
         private void animateFavorite() {
-            favoriteIcon.animate().cancel();
-            favoriteIcon.setScaleX(0.72f);
-            favoriteIcon.setScaleY(0.72f);
-            favoriteIcon.animate().scaleX(1f).scaleY(1f).setDuration(280)
-                .setInterpolator(new android.view.animation.OvershootInterpolator(3f))
-                .start();
+            this.favoriteIcon.animate().cancel();
+            this.favoriteIcon.setScaleX(0.72f);
+            this.favoriteIcon.setScaleY(0.72f);
+            this.favoriteIcon.animate().scaleX(1.0f).scaleY(1.0f).setDuration(280L).setInterpolator(new OvershootInterpolator(3.0f)).start();
         }
 
         private LinearLayout.LayoutParams statParams() {
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                NativeTheme.dp(getContext(), 46), LayoutParams.WRAP_CONTENT);
-            params.topMargin = NativeTheme.dp(getContext(), 20);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(NativeTheme.dp(getContext(), 46.0f), -2);
+            params.topMargin = NativeTheme.dp(getContext(), 20.0f);
             return params;
         }
     }

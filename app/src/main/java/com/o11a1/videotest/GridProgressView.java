@@ -7,89 +7,103 @@ import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** The iOS 36-cell block progress: blue cells for played media. */
+/* JADX INFO: loaded from: classes3.dex */
 final class GridProgressView extends View {
-    interface OnScrub {
-        void onScrub(double ratio, boolean finished);
-    }
-
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF rect = new RectF();
-    private double progress = 0;
-    private float lastX = 0;
-    private float startY = 0;
+    private float lastX;
     private OnScrub onScrub;
+    private final Paint paint;
+    private double progress;
+    private final RectF rect;
+    private float startY;
+
+    interface OnScrub {
+        void onScrub(double d, boolean z);
+    }
 
     GridProgressView(Context context) {
         super(context);
+        this.paint = new Paint(1);
+        this.rect = new RectF();
+        this.progress = 0.0d;
+        this.lastX = 0.0f;
+        this.startY = 0.0f;
         setBackgroundColor(0);
     }
 
     void setOnScrub(OnScrub value) {
-        onScrub = value;
+        this.onScrub = value;
     }
 
     void setProgress(long positionMs, long durationMs) {
-        progress = durationMs > 0
-            ? Math.max(0, Math.min(1, positionMs / (double) durationMs))
-            : 0;
+        this.progress = durationMs > 0 ? Math.max(0.0d, Math.min(1.0d, positionMs / durationMs)) : 0.0d;
         invalidate();
     }
 
-    @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec),
-            NativeTheme.dp(getContext(), 18));
+    @Override // android.view.View
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        setMeasuredDimension(View.MeasureSpec.getSize(widthMeasureSpec), NativeTheme.dp(getContext(), 18.0f));
     }
 
-    @Override protected void onDraw(Canvas canvas) {
+    @Override // android.view.View
+    protected void onDraw(Canvas canvas) {
+        GridProgressView gridProgressView = this;
         super.onDraw(canvas);
-        if (getWidth() <= 1) return;
+        if (getWidth() <= 1) {
+            return;
+        }
         boolean light = !NativeTheme.isDark(getContext());
-        int blocks = 36;
-        float gap = NativeTheme.dp(getContext(), 3);
-        float cellWidth = (getWidth() - gap * (blocks - 1)) / blocks;
-        if (cellWidth <= 0) return;
-        float cellHeight = Math.min(NativeTheme.dp(getContext(), 18), getHeight());
-        float y = (getHeight() - cellHeight) / 2f;
-        float fraction = (float) Math.max(0, Math.min(1, progress));
-        int filled = (int) Math.ceil(fraction * blocks - 1e-6);
-        int played = light ? 0xFF2F7CF6 : 0xFF54A7FF;
-        int empty = light ? 0x1F000000 : 0x24FFFFFF;
-        for (int index = 0; index < blocks; index++) {
+        float gap = NativeTheme.dp(getContext(), 3.0f);
+        float cellWidth = (getWidth() - ((36 - 1) * gap)) / 36;
+        if (cellWidth <= 0.0f) {
+            return;
+        }
+        float cellHeight = Math.min(NativeTheme.dp(getContext(), 18.0f), getHeight());
+        float y = (getHeight() - cellHeight) / 2.0f;
+        float fraction = (float) Math.max(0.0d, Math.min(1.0d, gridProgressView.progress));
+        int filled = (int) Math.ceil(((double) (36 * fraction)) - 1.0E-6d);
+        int played = light ? -13665034 : -11229185;
+        int empty = light ? 520093696 : 620756991;
+        int index = 0;
+        while (index < 36) {
             float left = index * (cellWidth + gap);
-            rect.set(left, y, left + cellWidth, y + cellHeight);
-            paint.setColor(index < filled ? played : empty);
-            canvas.drawRoundRect(rect, NativeTheme.dp(getContext(), 2),
-                NativeTheme.dp(getContext(), 2), paint);
+            gridProgressView.rect.set(left, y, left + cellWidth, y + cellHeight);
+            gridProgressView.paint.setColor(index < filled ? played : empty);
+            canvas.drawRoundRect(gridProgressView.rect, NativeTheme.dp(getContext(), 2.0f), NativeTheme.dp(getContext(), 2.0f), gridProgressView.paint);
+            index++;
+            gridProgressView = this;
+            light = light;
         }
     }
 
-    @Override public boolean onTouchEvent(MotionEvent event) {
+    @Override // android.view.View
+    public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                lastX = event.getX();
-                startY = event.getY();
-                progress = Math.max(0, Math.min(1,
-                    event.getX() / Math.max(1f, getWidth())));
+            case 0:
+                this.lastX = event.getX();
+                this.startY = event.getY();
+                this.progress = Math.max(0.0f, Math.min(1.0f, event.getX() / Math.max(1.0f, getWidth())));
                 invalidate();
-                if (onScrub != null) onScrub.onScrub(progress, false);
+                if (this.onScrub != null) {
+                    this.onScrub.onScrub(this.progress, false);
+                }
                 return true;
-            case MotionEvent.ACTION_MOVE:
+            case 1:
+            case 3:
+                if (this.onScrub != null) {
+                    this.onScrub.onScrub(this.progress, true);
+                }
+                return true;
+            case 2:
                 float x = event.getX();
-                float dx = x - lastX;
-                lastX = x;
-                float liftDp = (startY - event.getY())
-                    / getResources().getDisplayMetrics().density;
-                float damping = (float) Math.pow(0.5,
-                    Math.max(0, liftDp - 6) / 80.0);
-                progress = Math.max(0, Math.min(1,
-                    progress + (dx / Math.max(1f, getWidth())) * damping));
+                float dx = x - this.lastX;
+                this.lastX = x;
+                float liftDp = (this.startY - event.getY()) / getResources().getDisplayMetrics().density;
+                float damping = (float) Math.pow(0.5d, ((double) Math.max(0.0f, liftDp - 6.0f)) / 80.0d);
+                this.progress = Math.max(0.0d, Math.min(1.0d, this.progress + ((double) ((dx / Math.max(1.0f, getWidth())) * damping))));
                 invalidate();
-                if (onScrub != null) onScrub.onScrub(progress, false);
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                if (onScrub != null) onScrub.onScrub(progress, true);
+                if (this.onScrub != null) {
+                    this.onScrub.onScrub(this.progress, false);
+                }
                 return true;
             default:
                 return super.onTouchEvent(event);

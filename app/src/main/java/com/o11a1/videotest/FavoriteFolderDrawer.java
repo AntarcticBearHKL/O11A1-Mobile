@@ -3,339 +3,433 @@ package com.o11a1.videotest;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.Typeface;
+import android.content.DialogInterface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.text.InputType;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
-/**
- * Multi-select collection drawer, matching the iOS favorite folder sheet:
- * small top radius, no title/close, tall full-width rows, and a centered
- * name dialog for new folders.
- */
+/* JADX INFO: loaded from: classes3.dex */
 final class FavoriteFolderDrawer {
+    private final LinearLayout body;
+    private final Context context;
+    private AlertDialog createDialog;
+    private Dialog dialog;
+    private final Host host;
+    private String loadError;
+    private final int maxHeight;
+    private final ScrollView scroll;
+    private final List<FavoriteFolder> folders = new ArrayList();
+    private final Set<Long> busy = new HashSet();
+    private boolean loading = false;
+
+    interface CreateCallback {
+        void done(FavoriteFolder favoriteFolder, String str);
+    }
+
     interface Host {
-        void loadFolders(LoadCallback done);
-        void toggleFolder(FavoriteFolder folder, boolean on, ToggleCallback done);
-        void createFolder(String name, CreateCallback done);
+        void createFolder(String str, CreateCallback createCallback);
+
+        void loadFolders(LoadCallback loadCallback);
+
+        void toggleFolder(FavoriteFolder favoriteFolder, boolean z, ToggleCallback toggleCallback);
     }
 
     interface LoadCallback {
-        void done(List<FavoriteFolder> folders, String error);
+        void done(List<FavoriteFolder> list, String str);
     }
 
     interface ToggleCallback {
-        void done(boolean ok);
+        void done(boolean z);
     }
-
-    interface CreateCallback {
-        void done(FavoriteFolder folder, String error);
-    }
-
-    private final Context context;
-    private final Host host;
-    private final List<FavoriteFolder> folders = new ArrayList<>();
-    private final Set<Long> busy = new HashSet<>();
-    private final LinearLayout body;
-    private final ScrollView scroll;
-    private final int maxHeight;
-    private Dialog dialog;
-    private AlertDialog createDialog;
-    private boolean loading = false;
-    private String loadError;
 
     FavoriteFolderDrawer(Context context, Host host, List<FavoriteFolder> initial) {
         this.context = context;
         this.host = host;
-        if (initial != null) folders.addAll(initial);
-        maxHeight = Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.62f);
-
-        body = new LinearLayout(context);
-        body.setOrientation(LinearLayout.VERTICAL);
-
-        scroll = new ScrollView(context) {
-            @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                int capped = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST);
+        if (initial != null) {
+            this.folders.addAll(initial);
+        }
+        this.maxHeight = Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.62f);
+        this.body = new LinearLayout(context);
+        this.body.setOrientation(1);
+        this.scroll = new ScrollView(context) {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer.1
+            @Override // android.widget.ScrollView, android.widget.FrameLayout, android.view.View
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int capped = View.MeasureSpec.makeMeasureSpec(FavoriteFolderDrawer.this.maxHeight, Integer.MIN_VALUE);
                 super.onMeasure(widthMeasureSpec, capped);
             }
         };
-        scroll.setClipToPadding(false);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.addView(body, new ScrollView.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        this.scroll.setClipToPadding(false);
+        this.scroll.setVerticalScrollBarEnabled(false);
+        this.scroll.addView(this.body, new FrameLayout.LayoutParams(-1, -2));
     }
 
     boolean isShowing() {
-        return dialog != null && dialog.isShowing();
+        return this.dialog != null && this.dialog.isShowing();
     }
 
     void dismiss() {
-        if (createDialog != null) {
-            createDialog.dismiss();
-            createDialog = null;
+        if (this.createDialog != null) {
+            this.createDialog.dismiss();
+            this.createDialog = null;
         }
-        if (dialog != null) {
-            dialog.dismiss();
-            dialog = null;
+        if (this.dialog != null) {
+            this.dialog.dismiss();
+            this.dialog = null;
         }
     }
 
     void show() {
-        if (isShowing()) return;
-        final Dialog value = new SideLyingDialog(context,
-            android.R.style.Theme_Translucent_NoTitleBar);
-        dialog = value;
-
-        LinearLayout sheet = new LinearLayout(context);
-        sheet.setOrientation(LinearLayout.VERTICAL);
+        if (isShowing()) {
+            return;
+        }
+        final SideLyingDialog sideLyingDialog = new SideLyingDialog(this.context, android.R.style.Theme_Translucent_NoTitleBar);
+        this.dialog = sideLyingDialog;
+        final LinearLayout sheet = new LinearLayout(this.context);
+        sheet.setOrientation(1);
         sheet.setClickable(true);
-        sheet.setPadding(dp(12), dp(12), dp(12), dp(12) + navigationBar());
+        sheet.setPadding(dp(12.0f), dp(12.0f), dp(12.0f), dp(12.0f) + navigationBar());
         GradientDrawable background = new GradientDrawable();
-        background.setColor(NativeTheme.isDark(context) ? 0xFF141416 : 0xFFF7F7FA);
-        float radius = dp(8);
-        background.setCornerRadii(new float[]{
-            radius, radius, radius, radius, 0, 0, 0, 0});
+        background.setColor(NativeTheme.isDark(this.context) ? -15461354 : -526342);
+        float radius = dp(8.0f);
+        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0.0f, 0.0f, 0.0f, 0.0f});
         sheet.setBackground(background);
-        sheet.addView(scroll, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        final DrawerRoot root = new DrawerRoot(context, sheet, scroll, value::dismiss);
-        root.setBackgroundColor(0x6B000000);
-        root.setOnClickListener(v -> value.dismiss());
-        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sheetParams.gravity = Gravity.BOTTOM;
+        sheet.addView(this.scroll, new LinearLayout.LayoutParams(-1, -2));
+        Context context = this.context;
+        ScrollView scrollView = this.scroll;
+        Objects.requireNonNull(sideLyingDialog);
+        DrawerRoot root = new DrawerRoot(context, sheet, scrollView, new Runnable() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda10
+            @Override // java.lang.Runnable
+            public final void run() {
+                sideLyingDialog.dismiss();
+            }
+        });
+        root.setBackgroundColor(1795162112);
+        root.setOnClickListener(new View.OnClickListener() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda11
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                sideLyingDialog.dismiss();
+            }
+        });
+        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(-1, -2);
+        sheetParams.gravity = 80;
         root.addView(sheet, sheetParams);
-        sheet.setTranslationY(context.getResources().getDisplayMetrics().heightPixels);
-        value.setContentView(root);
-
-        Window window = value.getWindow();
+        sheet.setTranslationY(this.context.getResources().getDisplayMetrics().heightPixels);
+        sideLyingDialog.setContentView(root);
+        Window window = sideLyingDialog.getWindow();
         if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setDimAmount(0f);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setBackgroundDrawable(new ColorDrawable(0));
+            window.setDimAmount(0.0f);
+            window.setLayout(-1, -1);
         }
-        value.show();
+        sideLyingDialog.show();
         if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setLayout(-1, -1);
         }
-        sheet.post(() -> sheet.animate().translationY(0).setDuration(220).start());
-
+        sheet.post(new Runnable() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                sheet.animate().translationY(0.0f).setDuration(220L).start();
+            }
+        });
         rebuild();
         loadFolders();
     }
 
     private void loadFolders() {
-        if (loading) return;
-        loading = true;
-        host.loadFolders((list, error) -> {
-            loading = false;
-            loadError = error;
-            if (list != null) {
-                folders.clear();
-                folders.addAll(list);
+        if (this.loading) {
+            return;
+        }
+        this.loading = true;
+        this.host.loadFolders(new LoadCallback() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda2
+            @Override // com.o11a1.videotest.FavoriteFolderDrawer.LoadCallback
+            public final void done(List list, String str) {
+                this.f$0.lambda$loadFolders$2(list, str);
             }
-            rebuild();
         });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadFolders$2(List list, String error) {
+        this.loading = false;
+        this.loadError = error;
+        if (list != null) {
+            this.folders.clear();
+            this.folders.addAll(list);
+        }
+        rebuild();
     }
 
     private void rebuild() {
-        if (!isShowing()) return;
-        int offset = scroll.getScrollY();
-        body.removeAllViews();
-        if (folders.isEmpty()) {
-            TextView status = new TextView(context);
-            status.setText(loadError == null ? "还没有收藏夹" : loadError);
-            status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            status.setTextColor(NativeTheme.tertiary(context));
-            status.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
-            params.bottomMargin = dp(6);
-            body.addView(status, params);
-        } else {
-            for (FavoriteFolder folder : folders) {
-                body.addView(folderRow(folder), rowParams(64));
+        if (isShowing()) {
+            int offset = this.scroll.getScrollY();
+            this.body.removeAllViews();
+            if (this.folders.isEmpty()) {
+                TextView status = new TextView(this.context);
+                status.setText(this.loadError == null ? "还没有收藏夹" : this.loadError);
+                status.setTextSize(2, 11.0f);
+                status.setTextColor(NativeTheme.tertiary(this.context));
+                status.setGravity(17);
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(56.0f));
+                params.bottomMargin = dp(6.0f);
+                this.body.addView(status, params);
+            } else {
+                for (FavoriteFolder folder : this.folders) {
+                    this.body.addView(folderRow(folder), rowParams(64));
+                }
             }
+            this.body.addView(newFolderRow(), rowParams(56));
+            this.scroll.setScrollY(offset);
         }
-        body.addView(newFolderRow(), rowParams(56));
-        scroll.setScrollY(offset);
     }
 
-    private View folderRow(FavoriteFolder folder) {
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(10), dp(14), dp(10));
-        row.setBackground(NativeTheme.rounded(folder.faved
-            ? NativeTheme.navSoft(context)
-            : rowColor(), dp(6)));
-
-        LinearLayout copy = new LinearLayout(context);
-        copy.setOrientation(LinearLayout.VERTICAL);
-        TextView title = new TextView(context);
+    private View folderRow(final FavoriteFolder folder) {
+        int iRowColor;
+        LinearLayout linearLayout = new LinearLayout(this.context);
+        linearLayout.setOrientation(0);
+        linearLayout.setGravity(16);
+        linearLayout.setPadding(dp(14.0f), dp(10.0f), dp(14.0f), dp(10.0f));
+        if (folder.faved) {
+            iRowColor = NativeTheme.navSoft(this.context);
+        } else {
+            iRowColor = rowColor();
+        }
+        linearLayout.setBackground(NativeTheme.rounded(iRowColor, dp(6.0f)));
+        LinearLayout copy = new LinearLayout(this.context);
+        copy.setOrientation(1);
+        TextView title = new TextView(this.context);
         title.setText(folder.title);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        title.setTextColor(folder.faved ? NativeTheme.navBlue(context)
-            : NativeTheme.foreground(context));
+        title.setTextSize(2, 14.0f);
+        title.setTypeface(NativeTheme.titleTypeface());
+        title.setTextColor(folder.faved ? NativeTheme.navBlue(this.context) : NativeTheme.foreground(this.context));
         title.setMaxLines(1);
         copy.addView(title);
-        TextView count = new TextView(context);
+        TextView count = new TextView(this.context);
         count.setText(folder.count + " 个内容");
-        count.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        count.setTextColor(NativeTheme.tertiary(context));
-        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        countParams.topMargin = dp(2);
+        count.setTextSize(2, 11.0f);
+        count.setTypeface(NativeTheme.bodyTypeface());
+        count.setTextColor(NativeTheme.tertiary(this.context));
+        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(-2, -2);
+        countParams.topMargin = dp(2.0f);
         copy.addView(count, countParams);
-        row.addView(copy, new LinearLayout.LayoutParams(0,
-            ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        linearLayout.addView(copy, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView check = new TextView(this.context);
+        check.setText(folder.faved ? "✓" : "○");
+        check.setTextSize(2, 20.0f);
+        check.setTextColor(folder.faved ? NativeTheme.navBlue(this.context) : NativeTheme.tertiary(this.context));
+        check.setGravity(17);
+        linearLayout.addView(check, new LinearLayout.LayoutParams(dp(26.0f), dp(26.0f)));
+        linearLayout.setOnClickListener(new View.OnClickListener() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda6
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$folderRow$3(folder, view);
+            }
+        });
+        linearLayout.setAlpha(this.busy.contains(Long.valueOf(folder.id)) ? 0.55f : 1.0f);
+        linearLayout.setEnabled(true ^ this.busy.contains(Long.valueOf(folder.id)));
+        return linearLayout;
+    }
 
-        TextView check = new TextView(context);
-        check.setText(folder.faved ? "\u2713" : "\u25CB");
-        check.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        check.setTextColor(folder.faved ? NativeTheme.navBlue(context)
-            : NativeTheme.tertiary(context));
-        check.setGravity(Gravity.CENTER);
-        row.addView(check, new LinearLayout.LayoutParams(dp(26), dp(26)));
-
-        row.setOnClickListener(v -> toggle(folder));
-        row.setAlpha(busy.contains(folder.id) ? 0.55f : 1f);
-        row.setEnabled(!busy.contains(folder.id));
-        return row;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$folderRow$3(FavoriteFolder folder, View v) {
+        toggle(folder);
     }
 
     private View newFolderRow() {
-        TextView row = new TextView(context);
+        TextView row = new TextView(this.context);
         row.setText("新建收藏夹");
-        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        row.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        row.setTextColor(NativeTheme.navBlue(context));
-        row.setGravity(Gravity.CENTER);
-        row.setBackground(NativeTheme.rounded(rowColor(), dp(6)));
-        row.setOnClickListener(v -> showCreateDialog());
+        row.setTextSize(2, 14.0f);
+        row.setTypeface(NativeTheme.titleTypeface());
+        row.setTextColor(NativeTheme.navBlue(this.context));
+        row.setGravity(17);
+        row.setBackground(NativeTheme.rounded(rowColor(), dp(6.0f)));
+        row.setOnClickListener(new View.OnClickListener() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda9
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$newFolderRow$4(view);
+            }
+        });
         return row;
     }
 
-    private void toggle(FavoriteFolder folder) {
-        if (busy.contains(folder.id)) return;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$newFolderRow$4(View v) {
+        showCreateDialog();
+    }
+
+    private void toggle(final FavoriteFolder folder) {
+        if (this.busy.contains(Long.valueOf(folder.id))) {
+            return;
+        }
         final boolean next = !folder.faved;
-        busy.add(folder.id);
+        this.busy.add(Long.valueOf(folder.id));
         rebuild();
-        host.toggleFolder(folder, next, ok -> {
-            busy.remove(folder.id);
-            if (ok) {
-                folder.faved = next;
-                folder.count = Math.max(0, folder.count + (next ? 1 : -1));
+        this.host.toggleFolder(folder, next, new ToggleCallback() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda3
+            @Override // com.o11a1.videotest.FavoriteFolderDrawer.ToggleCallback
+            public final void done(boolean z) {
+                this.f$0.lambda$toggle$5(folder, next, z);
             }
-            rebuild();
-            if (!ok) Toast.makeText(context, "收藏操作失败", Toast.LENGTH_SHORT).show();
         });
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$toggle$5(FavoriteFolder folder, boolean next, boolean ok) {
+        this.busy.remove(Long.valueOf(folder.id));
+        if (ok) {
+            folder.faved = next;
+            folder.count = Math.max(0, folder.count + (next ? 1 : -1));
+        }
+        rebuild();
+        if (!ok) {
+            Toast.makeText(this.context, "收藏操作失败", 0).show();
+        }
+    }
+
     private void showCreateDialog() {
-        final EditText input = new EditText(context);
+        final EditText input = new EditText(this.context);
         input.setHint("收藏夹名称");
         input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        input.setPadding(dp(12), dp(10), dp(12), dp(10));
-
-        FrameLayout field = new FrameLayout(context);
-        field.setPadding(dp(20), dp(8), dp(20), 0);
-        field.addView(input, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
-
-        final AlertDialog create = new AlertDialog.Builder(context)
-            .setTitle("新建收藏夹")
-            .setView(field)
-            .setPositiveButton("创建", null)
-            .setNegativeButton("取消", null)
-            .create();
-        create.setOnShowListener(d -> {
-            create.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                String name = input.getText().toString().trim();
-                if (name.isEmpty()) {
-                    input.setError("请输入收藏夹名称");
-                    return;
-                }
-                host.createFolder(name, (folder, error) -> {
-                    if (folder == null) {
-                        input.setError(error == null ? "新建收藏夹失败" : error);
-                        return;
-                    }
-                    create.dismiss();
-                    folders.add(folder);
-                    rebuild();
-                    host.toggleFolder(folder, true, ok -> {
-                        if (ok) {
-                            folder.faved = true;
-                            folder.count = Math.max(1, folder.count + 1);
-                            rebuild();
-                        }
-                    });
-                });
-            });
+        input.setInputType(1);
+        input.setTextSize(2, 14.0f);
+        input.setPadding(dp(12.0f), dp(10.0f), dp(12.0f), dp(10.0f));
+        FrameLayout field = new FrameLayout(this.context);
+        field.setPadding(dp(20.0f), dp(8.0f), dp(20.0f), 0);
+        field.addView(input, new FrameLayout.LayoutParams(-1, dp(48.0f)));
+        final AlertDialog create = new AlertDialog.Builder(this.context).setTitle("新建收藏夹").setView(field).setPositiveButton("创建", (DialogInterface.OnClickListener) null).setNegativeButton("取消", (DialogInterface.OnClickListener) null).create();
+        create.setOnShowListener(new DialogInterface.OnShowListener() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda7
+            @Override // android.content.DialogInterface.OnShowListener
+            public final void onShow(DialogInterface dialogInterface) {
+                this.f$0.lambda$showCreateDialog$9(create, input, dialogInterface);
+            }
         });
-        create.setOnDismissListener(d -> {
-            if (createDialog == create) createDialog = null;
+        create.setOnDismissListener(new DialogInterface.OnDismissListener() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda8
+            @Override // android.content.DialogInterface.OnDismissListener
+            public final void onDismiss(DialogInterface dialogInterface) {
+                this.f$0.lambda$showCreateDialog$10(create, dialogInterface);
+            }
         });
-        createDialog = create;
+        this.createDialog = create;
         create.show();
         Window window = create.getWindow();
         if (window != null) {
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            window.setSoftInputMode(5);
         }
         input.requestFocus();
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showCreateDialog$9(final AlertDialog create, final EditText input, DialogInterface d) {
+        create.getButton(-1).setOnClickListener(new View.OnClickListener() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda4
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$showCreateDialog$8(input, create, view);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showCreateDialog$8(final EditText input, final AlertDialog create, View v) {
+        String name = input.getText().toString().trim();
+        if (name.isEmpty()) {
+            input.setError("请输入收藏夹名称");
+        } else {
+            this.host.createFolder(name, new CreateCallback() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda5
+                @Override // com.o11a1.videotest.FavoriteFolderDrawer.CreateCallback
+                public final void done(FavoriteFolder favoriteFolder, String str) {
+                    this.f$0.lambda$showCreateDialog$7(input, create, favoriteFolder, str);
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showCreateDialog$7(EditText input, AlertDialog create, final FavoriteFolder folder, String error) {
+        if (folder == null) {
+            input.setError(error == null ? "新建收藏夹失败" : error);
+            return;
+        }
+        create.dismiss();
+        this.folders.add(folder);
+        rebuild();
+        this.host.toggleFolder(folder, true, new ToggleCallback() {
+        final FavoriteFolderDrawer f$0 = FavoriteFolderDrawer.this; // from class: com.o11a1.videotest.FavoriteFolderDrawer$$ExternalSyntheticLambda0
+            @Override // com.o11a1.videotest.FavoriteFolderDrawer.ToggleCallback
+            public final void done(boolean z) {
+                this.f$0.lambda$showCreateDialog$6(folder, z);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showCreateDialog$6(FavoriteFolder folder, boolean ok) {
+        if (ok) {
+            folder.faved = true;
+            folder.count = Math.max(1, folder.count + 1);
+            rebuild();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showCreateDialog$10(AlertDialog create, DialogInterface d) {
+        if (this.createDialog == create) {
+            this.createDialog = null;
+        }
+    }
+
     private int rowColor() {
-        return NativeTheme.isDark(context) ? 0x14FFFFFF : 0x0A000000;
+        return NativeTheme.isDark(this.context) ? 352321535 : 167772160;
     }
 
     private LinearLayout.LayoutParams rowParams(int heightDp) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp));
-        params.bottomMargin = dp(6);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(heightDp));
+        params.bottomMargin = dp(6.0f);
         return params;
     }
 
     private int dp(float value) {
-        return NativeTheme.dp(context, value);
+        return NativeTheme.dp(this.context, value);
     }
 
     private int navigationBar() {
-        int id = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-        return id > 0 ? context.getResources().getDimensionPixelSize(id) : 0;
+        int id = this.context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        if (id > 0) {
+            return this.context.getResources().getDimensionPixelSize(id);
+        }
+        return 0;
     }
 
     private static final class DrawerRoot extends FrameLayout {
-        private final View sheet;
-        private final ScrollView scroll;
         private final Runnable dismiss;
-        private float downY;
         private float downX;
+        private float downY;
         private boolean dragging;
+        private final ScrollView scroll;
+        private final View sheet;
 
         DrawerRoot(Context context, View sheet, ScrollView scroll, Runnable dismiss) {
             super(context);
@@ -345,47 +439,48 @@ final class FavoriteFolderDrawer {
             setClickable(true);
         }
 
-        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+        @Override // android.view.ViewGroup
+        public boolean onInterceptTouchEvent(MotionEvent event) {
             switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    downY = event.getY();
-                    downX = event.getX();
-                    dragging = false;
+                case 0:
+                    this.downY = event.getY();
+                    this.downX = event.getX();
+                    this.dragging = false;
                     break;
-                case MotionEvent.ACTION_MOVE: {
-                    float dy = event.getY() - downY;
-                    float dx = event.getX() - downX;
-                    if (dy > NativeTheme.dp(getContext(), 12)
-                            && dy > Math.abs(dx)
-                            && scroll.getScrollY() <= 0) {
-                        dragging = true;
+                case 2:
+                    float dy = event.getY() - this.downY;
+                    float dx = event.getX() - this.downX;
+                    if (dy > NativeTheme.dp(getContext(), 12.0f) && dy > Math.abs(dx) && this.scroll.getScrollY() <= 0) {
+                        this.dragging = true;
                         return true;
                     }
-                    break;
-                }
-                default:
                     break;
             }
             return super.onInterceptTouchEvent(event);
         }
 
-        @Override public boolean onTouchEvent(MotionEvent event) {
-            if (!dragging) return super.onTouchEvent(event);
-            float dy = Math.max(0, event.getY() - downY);
+        @Override // android.view.View
+        public boolean onTouchEvent(MotionEvent event) {
+            if (!this.dragging) {
+                return super.onTouchEvent(event);
+            }
+            float dy = Math.max(0.0f, event.getY() - this.downY);
+            float visualDy = Math.max(0.0f, dy - NativeTheme.dp(getContext(), 12.0f));
             int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_MOVE) {
-                sheet.setTranslationY(dy);
+            if (action == 2) {
+                this.sheet.setTranslationY(visualDy);
                 return true;
             }
-            if (action == MotionEvent.ACTION_UP
-                    || action == MotionEvent.ACTION_CANCEL) {
-                dragging = false;
-                if (dy > NativeTheme.dp(getContext(), 80)) {
-                    dismiss.run();
-                } else {
-                    sheet.animate().translationY(0).setDuration(160).start();
-                }
+            if (action != 1 && action != 3) {
                 return true;
+            }
+            this.dragging = false;
+            if (dy > NativeTheme.dp(getContext(), 80.0f)) {
+                float target = Math.max(1.0f, Math.max(this.sheet.getHeight(), getHeight()));
+                float remaining = Math.max(0.0f, target - visualDy) / target;
+                this.sheet.animate().translationY(target).setInterpolator(new DecelerateInterpolator(1.4f)).setDuration(Math.max(140, Math.round((180.0f * remaining) + 140.0f))).withEndAction(this.dismiss).start();
+            } else {
+                this.sheet.animate().translationY(0.0f).setDuration(180L).setInterpolator(new DecelerateInterpolator(1.4f)).start();
             }
             return true;
         }

@@ -1,477 +1,468 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
-import android.view.View.MeasureSpec;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
+import androidx.core.view.ViewCompat;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.resource.bitmap.CircleCrop;
-
 import java.util.List;
 
-/** Flat, roomy dynamic timeline row with a comment-style top divider. */
+/* JADX INFO: loaded from: classes3.dex */
 final class DynamicPostRow extends FrameLayout {
-    interface OnOpen {
-        void open(DynamicItem item, View source);
-    }
-
-    interface OnVideo {
-        void open(VideoItem item, View source);
-    }
-
-    interface OnProfile {
-        void open(long mid);
-    }
-
-    interface OnArticle {
-        void open(long cvid, String title);
-    }
-
-    interface OnLink {
-        void open(String url, String title);
-    }
-
-    private final ImageView avatar;
+    private final LinearLayout articleCard;
+    private final ImageView articleCover;
+    private long articleId;
+    private final TextView articleTag;
+    private final TextView articleTitle;
+    private String articleTitleText;
     private final TextView author;
-    private final TextView time;
-    private final TextView text;
+    private final ImageView avatar;
+    private final TextView commentCount;
+    private DynamicItem item;
+    private final TextView likeCount;
+    private String linkTitleText;
+    private String linkURL;
     private final HorizontalScrollView media;
     private final LinearLayout mediaRow;
+    private final OnArticle onArticle;
+    private final OnLink onLink;
+    private final OnOpen onOpen;
+    private final OnProfile onProfile;
+    private final OnVideo onVideo;
+    private final View separator;
+    private final DynamicSharedCard sharedCard;
+    private final TextView text;
+    private final TextView time;
     private final LinearLayout videoCard;
     private final ImageView videoCover;
     private final TextView videoDuration;
     private final TextView videoTitle;
-    private final LinearLayout articleCard;
-    private final ImageView articleCover;
-    private final TextView articleTitle;
-    private final TextView articleTag;
-    private final DynamicSharedCard sharedCard;
-    private final TextView likeCount;
-    private final TextView commentCount;
-    private final View separator;
-    private final OnOpen onOpen;
-    private final OnVideo onVideo;
-    private final OnProfile onProfile;
-    private final OnArticle onArticle;
-    private final OnLink onLink;
-    private DynamicItem item;
-    private long articleId;
-    private String articleTitleText = "";
-    private String linkURL = "";
-    private String linkTitleText = "";
 
-    DynamicPostRow(Context context, OnOpen onOpen, OnVideo onVideo,
-                   OnProfile onProfile, OnArticle onArticle, OnLink onLink) {
+    interface OnArticle {
+        void open(long j, String str);
+    }
+
+    interface OnLink {
+        void open(String str, String str2);
+    }
+
+    interface OnOpen {
+        void open(DynamicItem dynamicItem, View view);
+    }
+
+    interface OnProfile {
+        void open(long j);
+    }
+
+    interface OnVideo {
+        void open(VideoItem videoItem, View view);
+    }
+
+    DynamicPostRow(Context context, final OnOpen onOpen, final OnVideo onVideo, final OnProfile onProfile, final OnArticle onArticle, final OnLink onLink) {
         super(context);
+        this.articleTitleText = "";
+        this.linkURL = "";
+        this.linkTitleText = "";
         this.onOpen = onOpen;
         this.onVideo = onVideo;
         this.onProfile = onProfile;
         this.onArticle = onArticle;
         this.onLink = onLink;
-        setBackgroundColor(Color.TRANSPARENT);
+        setBackgroundColor(0);
         setClipChildren(true);
         setClickable(true);
-
-        LinearLayout content = new LinearLayout(context);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(0, dp(10), 0, dp(10));
-        addView(content, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        separator = new View(context);
-        separator.setBackgroundColor(NativeTheme.commentSeparator(context));
-        LayoutParams separatorParams = new LayoutParams(
-            LayoutParams.MATCH_PARENT, Math.max(1, dp(0.5f)));
-        separatorParams.gravity = Gravity.TOP;
-        separatorParams.leftMargin = dp(10);
-        separatorParams.rightMargin = dp(10);
-        addView(separator, separatorParams);
-
+        LinearLayout linearLayout = new LinearLayout(context);
+        linearLayout.setOrientation(1);
+        linearLayout.setPadding(0, dp(10.0f), 0, dp(10.0f));
+        addView(linearLayout, new FrameLayout.LayoutParams(-1, -2));
+        this.separator = new View(context);
+        this.separator.setBackgroundColor(NativeTheme.commentSeparator(context));
+        FrameLayout.LayoutParams separatorParams = new FrameLayout.LayoutParams(-1, Math.max(1, dp(0.5f)));
+        separatorParams.gravity = 48;
+        separatorParams.leftMargin = dp(10.0f);
+        separatorParams.rightMargin = dp(10.0f);
+        addView(this.separator, separatorParams);
         LinearLayout header = new LinearLayout(context);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setMinimumHeight(dp(54));
-        LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        headerParams.leftMargin = dp(10);
-        headerParams.rightMargin = dp(10);
-        content.addView(header, headerParams);
-
-        avatar = new ImageView(context);
-        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatar.setClipToOutline(true);
-        avatar.setBackground(NativeTheme.rounded(
-            NativeTheme.tertiary(context), dp(21)));
-        avatar.setOnClickListener(v -> {
-            if (item != null && item.mid > 0 && onProfile != null) {
-                onProfile.open(item.mid);
+        header.setOrientation(0);
+        header.setGravity(16);
+        header.setMinimumHeight(dp(54.0f));
+        LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(-1, -2);
+        headerParams.leftMargin = dp(10.0f);
+        headerParams.rightMargin = dp(10.0f);
+        linearLayout.addView(header, headerParams);
+        this.avatar = new ImageView(context);
+        this.avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        this.avatar.setClipToOutline(true);
+        this.avatar.setBackground(NativeTheme.rounded(NativeTheme.tertiary(context), dp(21.0f)));
+        this.avatar.setOnClickListener(new View.OnClickListener() {
+        final DynamicPostRow f$0 = DynamicPostRow.this; // from class: com.o11a1.videotest.DynamicPostRow$$ExternalSyntheticLambda0
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$0(onProfile, view);
             }
         });
-        header.addView(avatar, new LinearLayout.LayoutParams(dp(42), dp(42)));
-
-        author = new TextView(context);
-        author.setTextColor(NativeTheme.foreground(context));
-        author.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        author.setTypeface(NativeTheme.titleTypeface());
-        author.setSingleLine(true);
-        author.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams authorParams = new LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        authorParams.leftMargin = dp(10);
-        header.addView(author, authorParams);
-
-        time = new TextView(context);
-        time.setTextColor(NativeTheme.tertiary(context));
-        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        time.setTypeface(NativeTheme.numberTypeface());
-        time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        time.setSingleLine(true);
-        LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT);
-        timeParams.leftMargin = dp(12);
-        header.addView(time, timeParams);
-
-        text = new TextView(context);
-        text.setTextColor((NativeTheme.foreground(context) & 0x00FFFFFF) | 0xEB000000);
-        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        text.setLineSpacing(dp(3), 1.1f);
-        text.setVisibility(GONE);
-        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        textParams.topMargin = dp(12);
-        textParams.leftMargin = dp(10);
-        textParams.rightMargin = dp(10);
-        content.addView(text, textParams);
-
-        // Full-bleed image rail with tall cards and horizontal fling.
-        media = new HorizontalScrollView(context);
-        media.setHorizontalScrollBarEnabled(false);
-        media.setOverScrollMode(OVER_SCROLL_NEVER);
-        media.setClipToPadding(false);
-        media.setPadding(dp(10), 0, dp(10), 0);
-        media.setVisibility(GONE);
-        LinearLayout.LayoutParams mediaParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        mediaParams.topMargin = dp(12);
-        content.addView(media, mediaParams);
-
-        mediaRow = new LinearLayout(context);
-        mediaRow.setOrientation(LinearLayout.HORIZONTAL);
-        mediaRow.setBaselineAligned(false);
-        media.addView(mediaRow, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT));
-
-        videoCard = new LinearLayout(context);
-        videoCard.setOrientation(LinearLayout.VERTICAL);
-        videoCard.setBackground(null);
-        videoCard.setClipToOutline(false);
-        videoCard.setVisibility(GONE);
-        LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        videoParams.topMargin = dp(12);
-        videoParams.leftMargin = dp(10);
-        videoParams.rightMargin = dp(10);
-        content.addView(videoCard, videoParams);
-
+        header.addView(this.avatar, new LinearLayout.LayoutParams(dp(42.0f), dp(42.0f)));
+        this.author = new TextView(context);
+        this.author.setTextColor(NativeTheme.foreground(context));
+        this.author.setTextSize(2, 13.0f);
+        this.author.setTypeface(NativeTheme.titleTypeface());
+        this.author.setSingleLine(true);
+        this.author.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams authorParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        authorParams.leftMargin = dp(10.0f);
+        header.addView(this.author, authorParams);
+        this.time = new TextView(context);
+        this.time.setTextColor(NativeTheme.tertiary(context));
+        this.time.setTextSize(2, 11.0f);
+        this.time.setTypeface(NativeTheme.bodyTypeface());
+        this.time.setGravity(8388629);
+        this.time.setSingleLine(true);
+        LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(-2, -2);
+        timeParams.leftMargin = dp(12.0f);
+        header.addView(this.time, timeParams);
+        this.text = new TextView(context);
+        this.text.setTextColor((NativeTheme.foreground(context) & ViewCompat.MEASURED_SIZE_MASK) | (-352321536));
+        this.text.setTextSize(2, 14.0f);
+        this.text.setTypeface(NativeTheme.bodyTypeface());
+        NativeTheme.applyIosLineHeight(this.text, 21.0f);
+        this.text.setVisibility(8);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(-1, -2);
+        textParams.topMargin = dp(12.0f);
+        textParams.leftMargin = dp(10.0f);
+        textParams.rightMargin = dp(10.0f);
+        linearLayout.addView(this.text, textParams);
+        this.media = new HorizontalScrollView(context);
+        this.media.setHorizontalScrollBarEnabled(false);
+        this.media.setOverScrollMode(2);
+        this.media.setClipToPadding(false);
+        this.media.setPadding(dp(10.0f), 0, dp(10.0f), 0);
+        this.media.setVisibility(8);
+        LinearLayout.LayoutParams mediaParams = new LinearLayout.LayoutParams(-1, -2);
+        mediaParams.topMargin = dp(12.0f);
+        linearLayout.addView(this.media, mediaParams);
+        this.mediaRow = new LinearLayout(context);
+        this.mediaRow.setOrientation(0);
+        this.mediaRow.setBaselineAligned(false);
+        this.media.addView(this.mediaRow, new FrameLayout.LayoutParams(-2, -2));
+        this.videoCard = new LinearLayout(context);
+        this.videoCard.setOrientation(1);
+        this.videoCard.setBackground(null);
+        this.videoCard.setClipToOutline(false);
+        this.videoCard.setVisibility(8);
+        LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(-1, -2);
+        videoParams.topMargin = dp(12.0f);
+        videoParams.leftMargin = dp(10.0f);
+        videoParams.rightMargin = dp(10.0f);
+        linearLayout.addView(this.videoCard, videoParams);
         FrameLayout coverHost = new FrameLayout(context) {
-            @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int width = MeasureSpec.getSize(widthSpec);
-                setMeasuredDimension(width, Math.max(1, Math.round(width * 9f / 16f)));
+        final DynamicPostRow f$0 = DynamicPostRow.this; // from class: com.o11a1.videotest.DynamicPostRow.1
+            @Override // android.widget.FrameLayout, android.view.View
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = View.MeasureSpec.getSize(widthSpec);
+                int height = Math.max(1, Math.round((width * 9.0f) / 16.0f));
+                super.onMeasure(View.MeasureSpec.makeMeasureSpec(width, 1073741824), View.MeasureSpec.makeMeasureSpec(height, 1073741824));
             }
         };
         coverHost.setClipToOutline(true);
-        coverHost.setBackground(NativeTheme.rounded(
-            NativeTheme.tertiary(context), NativeTheme.videoCornerRadius(context)));
-        videoCard.addView(coverHost, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        videoCover = new ImageView(context);
-        videoCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        coverHost.addView(videoCover, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-        videoDuration = new TextView(context);
-        videoDuration.setTextColor(Color.WHITE);
-        videoDuration.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        videoDuration.setTypeface(NativeTheme.numberTypeface());
-        videoDuration.setGravity(Gravity.CENTER);
-        videoDuration.setBackground(NativeTheme.rounded(0xA6000000, dp(4)));
-        videoDuration.setPadding(dp(4), 0, dp(4), 0);
-        videoDuration.setVisibility(GONE);
-        FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, dp(17));
-        durationParams.gravity = Gravity.END | Gravity.BOTTOM;
-        durationParams.rightMargin = dp(4);
-        durationParams.bottomMargin = dp(4);
-        coverHost.addView(videoDuration, durationParams);
-
-        videoTitle = new TextView(context);
-        videoTitle.setTextColor(NativeTheme.foreground(context));
-        videoTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        videoTitle.setTypeface(NativeTheme.titleTypeface());
-        videoTitle.setMaxLines(2);
-        videoTitle.setEllipsize(TextUtils.TruncateAt.END);
-        videoTitle.setLineSpacing(0, 1.05f);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        titleParams.topMargin = dp(8);
-        titleParams.bottomMargin = dp(8);
-        videoCard.addView(videoTitle, titleParams);
-
-        articleCard = new LinearLayout(context);
-        articleCard.setOrientation(LinearLayout.HORIZONTAL);
-        articleCard.setGravity(Gravity.CENTER_VERTICAL);
-        articleCard.setPadding(dp(8), dp(8), dp(8), dp(8));
-        articleCard.setBackground(NativeTheme.rounded(
-            NativeTheme.surface(context), NativeTheme.videoCornerRadius(context)));
-        articleCard.setVisibility(GONE);
-        LinearLayout.LayoutParams articleParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, dp(84));
-        articleParams.topMargin = dp(12);
-        articleParams.leftMargin = dp(10);
-        articleParams.rightMargin = dp(10);
-        content.addView(articleCard, articleParams);
-        articleCard.setOnClickListener(v -> {
-            if (!linkURL.isEmpty() && onLink != null) {
-                onLink.open(linkURL, linkTitleText);
-            } else if (articleId > 0 && onArticle != null) {
-                onArticle.open(articleId, articleTitleText);
+        coverHost.setBackground(NativeTheme.rounded(NativeTheme.tertiary(context), NativeTheme.videoCornerRadius(context)));
+        this.videoCard.addView(coverHost, new LinearLayout.LayoutParams(-1, -2));
+        this.videoCover = new ImageView(context);
+        this.videoCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        coverHost.addView(this.videoCover, new FrameLayout.LayoutParams(-1, -1));
+        this.videoDuration = new TextView(context);
+        this.videoDuration.setTextColor(-1);
+        this.videoDuration.setTextSize(2, 11.0f);
+        this.videoDuration.setTypeface(NativeTheme.numberTypeface());
+        this.videoDuration.setGravity(17);
+        this.videoDuration.setBackground(NativeTheme.rounded(-1509949440, dp(4.0f)));
+        this.videoDuration.setPadding(dp(4.0f), 0, dp(4.0f), 0);
+        this.videoDuration.setVisibility(8);
+        FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(-2, dp(17.0f));
+        durationParams.gravity = 8388693;
+        durationParams.rightMargin = dp(4.0f);
+        durationParams.bottomMargin = dp(4.0f);
+        coverHost.addView(this.videoDuration, durationParams);
+        this.videoTitle = new TextView(context);
+        this.videoTitle.setTextColor(NativeTheme.foreground(context));
+        this.videoTitle.setTextSize(2, 14.0f);
+        this.videoTitle.setTypeface(NativeTheme.bodyTypeface());
+        this.videoTitle.setMaxLines(2);
+        this.videoTitle.setEllipsize(TextUtils.TruncateAt.END);
+        NativeTheme.applyIosLineHeight(this.videoTitle, 16.0f);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
+        titleParams.topMargin = dp(8.0f);
+        titleParams.bottomMargin = dp(8.0f);
+        this.videoCard.addView(this.videoTitle, titleParams);
+        this.articleCard = new LinearLayout(context);
+        this.articleCard.setOrientation(0);
+        this.articleCard.setGravity(16);
+        this.articleCard.setPadding(dp(8.0f), dp(8.0f), dp(8.0f), dp(8.0f));
+        this.articleCard.setBackground(NativeTheme.rounded(NativeTheme.surface(context), NativeTheme.videoCornerRadius(context)));
+        this.articleCard.setVisibility(8);
+        LinearLayout.LayoutParams articleParams = new LinearLayout.LayoutParams(-1, dp(84.0f));
+        articleParams.topMargin = dp(12.0f);
+        articleParams.leftMargin = dp(10.0f);
+        articleParams.rightMargin = dp(10.0f);
+        linearLayout.addView(this.articleCard, articleParams);
+        this.articleCard.setOnClickListener(new View.OnClickListener() {
+        final DynamicPostRow f$0 = DynamicPostRow.this; // from class: com.o11a1.videotest.DynamicPostRow$$ExternalSyntheticLambda1
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$1(onLink, onArticle, view);
             }
         });
-
-        articleCover = new ImageView(context);
-        articleCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        articleCover.setBackground(NativeTheme.rounded(
-            NativeTheme.tertiary(context), NativeTheme.videoCornerRadius(context)));
-        articleCover.setClipToOutline(true);
-        articleCard.addView(articleCover, new LinearLayout.LayoutParams(dp(116), dp(68)));
-
+        this.articleCover = new ImageView(context);
+        this.articleCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        this.articleCover.setBackground(NativeTheme.rounded(NativeTheme.tertiary(context), NativeTheme.videoCornerRadius(context)));
+        this.articleCover.setClipToOutline(true);
+        this.articleCard.addView(this.articleCover, new LinearLayout.LayoutParams(dp(116.0f), dp(68.0f)));
         LinearLayout articleText = new LinearLayout(context);
-        articleText.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams articleTextParams = new LinearLayout.LayoutParams(
-            0, LayoutParams.WRAP_CONTENT, 1f);
-        articleTextParams.leftMargin = dp(10);
-        articleCard.addView(articleText, articleTextParams);
-
-        articleTag = new TextView(context);
-        articleTag.setText("专栏");
-        articleTag.setTextColor(NativeTheme.navBlue(context));
-        articleTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        articleTag.setTypeface(NativeTheme.titleTypeface());
-        articleText.addView(articleTag);
-
-        articleTitle = new TextView(context);
-        articleTitle.setTextColor(NativeTheme.foreground(context));
-        articleTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        articleTitle.setTypeface(NativeTheme.titleTypeface());
-        articleTitle.setMaxLines(2);
-        articleTitle.setEllipsize(TextUtils.TruncateAt.END);
-        articleTitle.setLineSpacing(0, 0.94f);
-        LinearLayout.LayoutParams articleTitleParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        articleTitleParams.topMargin = dp(3);
-        articleText.addView(articleTitle, articleTitleParams);
-
-        sharedCard = new DynamicSharedCard(context,
-            (video, source) -> {
-                if (onVideo != null) onVideo.open(video, source);
-            },
-            (cvid, title) -> {
-                if (onArticle != null) onArticle.open(cvid, title);
-            },
-            (url, title) -> {
-                if (onLink != null) onLink.open(url, title);
-            });
-        sharedCard.setVisibility(GONE);
-        LinearLayout.LayoutParams sharedParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT);
-        sharedParams.topMargin = dp(12);
-        sharedParams.leftMargin = dp(10);
-        sharedParams.rightMargin = dp(10);
-        content.addView(sharedCard, sharedParams);
-
-        LinearLayout footer = new LinearLayout(context);
-        footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT);
-        footerParams.topMargin = dp(14);
-        footerParams.leftMargin = dp(10);
-        footerParams.rightMargin = dp(10);
-        content.addView(footer, footerParams);
-
-        likeCount = new TextView(context);
-        commentCount = new TextView(context);
-        footer.addView(makeStat(R.drawable.ic_dynamic_like, likeCount), statParams());
-        footer.addView(makeStat(R.drawable.ic_comment_bubble, commentCount), statParams());
-
-        setOnClickListener(v -> {
-            if (item != null && onOpen != null) onOpen.open(item, this);
+        articleText.setOrientation(1);
+        LinearLayout.LayoutParams articleTextParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        articleTextParams.leftMargin = dp(10.0f);
+        this.articleCard.addView(articleText, articleTextParams);
+        this.articleTag = new TextView(context);
+        this.articleTag.setText("专栏");
+        this.articleTag.setTextColor(NativeTheme.navBlue(context));
+        this.articleTag.setTextSize(2, 10.5f);
+        this.articleTag.setTypeface(NativeTheme.titleTypeface());
+        articleText.addView(this.articleTag);
+        this.articleTitle = new TextView(context);
+        this.articleTitle.setTextColor(NativeTheme.foreground(context));
+        this.articleTitle.setTextSize(2, 14.0f);
+        this.articleTitle.setTypeface(NativeTheme.bodyTypeface());
+        this.articleTitle.setMaxLines(2);
+        this.articleTitle.setEllipsize(TextUtils.TruncateAt.END);
+        NativeTheme.applyIosLineHeight(this.articleTitle, 16.0f);
+        LinearLayout.LayoutParams articleTitleParams = new LinearLayout.LayoutParams(-1, -2);
+        articleTitleParams.topMargin = dp(3.0f);
+        articleText.addView(this.articleTitle, articleTitleParams);
+        this.sharedCard = new DynamicSharedCard(context, new DynamicSharedCard.OnVideo() {
+        final DynamicPostRow f$0 = DynamicPostRow.this; // from class: com.o11a1.videotest.DynamicPostRow$$ExternalSyntheticLambda2
+            @Override // com.o11a1.videotest.DynamicSharedCard.OnVideo
+            public final void open(VideoItem videoItem, View view) {
+                DynamicPostRow.lambda$new$2(onVideo, videoItem, view);
+            }
+        }, new DynamicSharedCard.OnArticle() {
+        final DynamicPostRow f$0 = DynamicPostRow.this; // from class: com.o11a1.videotest.DynamicPostRow$$ExternalSyntheticLambda3
+            @Override // com.o11a1.videotest.DynamicSharedCard.OnArticle
+            public final void open(long j, String str) {
+                DynamicPostRow.lambda$new$3(onArticle, j, str);
+            }
+        }, new DynamicSharedCard.OnLink() {
+        final DynamicPostRow f$0 = DynamicPostRow.this; // from class: com.o11a1.videotest.DynamicPostRow$$ExternalSyntheticLambda4
+            @Override // com.o11a1.videotest.DynamicSharedCard.OnLink
+            public final void open(String str, String str2) {
+                DynamicPostRow.lambda$new$4(onLink, str, str2);
+            }
         });
+        this.sharedCard.setVisibility(8);
+        LinearLayout.LayoutParams sharedParams = new LinearLayout.LayoutParams(-1, -2);
+        sharedParams.topMargin = dp(12.0f);
+        sharedParams.leftMargin = dp(10.0f);
+        sharedParams.rightMargin = dp(10.0f);
+        linearLayout.addView(this.sharedCard, sharedParams);
+        LinearLayout footer = new LinearLayout(context);
+        footer.setOrientation(0);
+        footer.setGravity(16);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-1, -2);
+        footerParams.topMargin = dp(14.0f);
+        footerParams.leftMargin = dp(10.0f);
+        footerParams.rightMargin = dp(10.0f);
+        linearLayout.addView(footer, footerParams);
+        this.likeCount = new TextView(context);
+        this.commentCount = new TextView(context);
+        footer.addView(makeStat(R.drawable.ic_dynamic_like, this.likeCount), statParams());
+        footer.addView(makeStat(R.drawable.ic_comment_bubble, this.commentCount), statParams());
+        setOnClickListener(new View.OnClickListener() {
+        final DynamicPostRow f$0 = DynamicPostRow.this; // from class: com.o11a1.videotest.DynamicPostRow$$ExternalSyntheticLambda5
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$5(onOpen, view);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0(OnProfile onProfile, View v) {
+        Haptics.tap(v);
+        if (this.item != null && this.item.mid > 0 && onProfile != null) {
+            onProfile.open(this.item.mid);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$1(OnLink onLink, OnArticle onArticle, View v) {
+        Haptics.tap(v);
+        if (!this.linkURL.isEmpty() && onLink != null) {
+            onLink.open(this.linkURL, this.linkTitleText);
+        } else if (this.articleId > 0 && onArticle != null) {
+            onArticle.open(this.articleId, this.articleTitleText);
+        }
+    }
+
+    static /* synthetic */ void lambda$new$2(OnVideo onVideo, VideoItem video, View source) {
+        if (onVideo != null) {
+            onVideo.open(video, source);
+        }
+    }
+
+    static /* synthetic */ void lambda$new$3(OnArticle onArticle, long cvid, String title) {
+        if (onArticle != null) {
+            onArticle.open(cvid, title);
+        }
+    }
+
+    static /* synthetic */ void lambda$new$4(OnLink onLink, String url, String title) {
+        if (onLink != null) {
+            onLink.open(url, title);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$5(OnOpen onOpen, View v) {
+        Haptics.tap(v);
+        if (this.item == null || onOpen == null) {
+            return;
+        }
+        onOpen.open(this.item, this);
     }
 
     private View makeStat(int iconRes, TextView count) {
         LinearLayout group = new LinearLayout(getContext());
-        group.setOrientation(LinearLayout.HORIZONTAL);
-        group.setGravity(Gravity.CENTER_VERTICAL);
-
+        group.setOrientation(0);
+        group.setGravity(16);
         ImageView icon = new ImageView(getContext());
         icon.setImageResource(iconRes);
         icon.setColorFilter(NativeTheme.tertiary(getContext()));
-        group.addView(icon, new LinearLayout.LayoutParams(dp(14), dp(14)));
-
+        group.addView(icon, new LinearLayout.LayoutParams(dp(14.0f), dp(14.0f)));
         count.setTextColor(NativeTheme.tertiary(getContext()));
-        count.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        count.setTypeface(NativeTheme.numberTypeface());
-        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT);
-        countParams.leftMargin = dp(5);
+        count.setTextSize(2, 11.0f);
+        count.setTypeface(NativeTheme.bodyTypeface());
+        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(-2, -2);
+        countParams.leftMargin = dp(5.0f);
         group.addView(count, countParams);
         return group;
     }
 
     private LinearLayout.LayoutParams statParams() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.rightMargin = dp(18);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+        params.rightMargin = dp(18.0f);
         return params;
     }
 
     void bind(DynamicItem value, boolean showsTopSeparator) {
-        item = value;
+        this.item = value;
         Context context = getContext();
-        author.setText(value.author);
-        time.setText(NativeTheme.freshness(value.time));
-        time.setTextColor(NativeTheme.freshnessColor(value.time));
-        time.setVisibility(time.getText().length() == 0 ? GONE : VISIBLE);
-
+        this.author.setText(value.author);
+        this.time.setText(NativeTheme.freshness(value.time));
+        this.time.setTextColor(NativeTheme.freshnessColor(value.time));
+        this.time.setVisibility(this.time.getText().length() == 0 ? 8 : 0);
         if (value.avatar.isEmpty()) {
-            Glide.with(this).clear(avatar);
-            avatar.setImageDrawable(null);
+            Glide.with(this).clear(this.avatar);
+            this.avatar.setImageDrawable(null);
         } else {
-            Glide.with(this).load(value.avatar)
-                .transform(new CircleCrop()).into(avatar);
+            Glide.with(this).load(value.avatar).transform(new CircleCrop()).into(this.avatar);
         }
-
         if (value.text.isEmpty()) {
-            text.setVisibility(GONE);
+            this.text.setVisibility(8);
         } else {
-            text.setVisibility(VISIBLE);
-            text.setText(value.text);
-            text.setTextColor((NativeTheme.foreground(context) & 0x00FFFFFF) | 0xEB000000);
+            this.text.setVisibility(0);
+            this.text.setText(value.text);
+            this.text.setTextColor((NativeTheme.foreground(context) & ViewCompat.MEASURED_SIZE_MASK) | (-352321536));
         }
-
         buildMedia(value.images);
-
         if (value.video != null) {
             VideoItem video = value.video;
-            videoCard.setVisibility(VISIBLE);
-            videoCover.setImageDrawable(null);
+            this.videoCard.setVisibility(0);
+            this.videoCover.setImageDrawable(null);
             if (!video.pic.isEmpty()) {
-                Glide.with(this).load(video.pic).centerCrop().into(videoCover);
+                Glide.with(this).load(video.pic).centerCrop().into(this.videoCover);
             }
-            videoTitle.setText(video.title);
-            videoTitle.setVisibility(video.title.isEmpty() ? GONE : VISIBLE);
-            boolean hasDuration = !video.duration.isEmpty()
-                && !"00:00".equals(video.duration);
-            videoDuration.setVisibility(hasDuration ? VISIBLE : GONE);
-            videoDuration.setText(hasDuration ? video.duration : "");
+            this.videoTitle.setText(video.title);
+            this.videoTitle.setVisibility(video.title.isEmpty() ? 8 : 0);
+            boolean hasDuration = (video.duration.isEmpty() || "00:00".equals(video.duration)) ? false : true;
+            this.videoDuration.setVisibility(hasDuration ? 0 : 8);
+            this.videoDuration.setText(hasDuration ? video.duration : "");
         } else {
-            videoCard.setVisibility(GONE);
-            Glide.with(this).clear(videoCover);
-            videoCover.setImageDrawable(null);
+            this.videoCard.setVisibility(8);
+            Glide.with(this).clear(this.videoCover);
+            this.videoCover.setImageDrawable(null);
         }
-
-        articleId = value.articleId;
-        articleTitleText = value.articleTitle;
-        linkURL = value.linkURL;
-        linkTitleText = value.linkTitle;
+        this.articleId = value.articleId;
+        this.articleTitleText = value.articleTitle;
+        this.linkURL = value.linkURL;
+        this.linkTitleText = value.linkTitle;
         if ("article".equals(value.kind)) {
-            linkURL = "";
-            articleCard.setVisibility(VISIBLE);
-            articleTag.setText("专栏");
-            articleTitle.setText(value.articleTitle);
+            this.linkURL = "";
+            this.articleCard.setVisibility(0);
+            this.articleTag.setText("专栏");
+            this.articleTitle.setText(value.articleTitle);
             if (!value.articleCover.isEmpty()) {
-                Glide.with(this).load(value.articleCover)
-                    .centerCrop().into(articleCover);
+                Glide.with(this).load(value.articleCover).centerCrop().into(this.articleCover);
             } else {
-                Glide.with(this).clear(articleCover);
-                articleCover.setImageDrawable(null);
+                Glide.with(this).clear(this.articleCover);
+                this.articleCover.setImageDrawable(null);
             }
         } else if (!value.linkTitle.isEmpty()) {
-            articleCard.setVisibility(VISIBLE);
-            articleTag.setText(value.linkLabel.isEmpty() ? "相关动态" : value.linkLabel);
-            articleTitle.setText(value.linkTitle);
+            this.articleCard.setVisibility(0);
+            this.articleTag.setText(value.linkLabel.isEmpty() ? "相关动态" : value.linkLabel);
+            this.articleTitle.setText(value.linkTitle);
             if (!value.linkCover.isEmpty()) {
-                Glide.with(this).load(value.linkCover)
-                    .centerCrop().into(articleCover);
+                Glide.with(this).load(value.linkCover).centerCrop().into(this.articleCover);
             } else {
-                Glide.with(this).clear(articleCover);
-                articleCover.setImageDrawable(null);
+                Glide.with(this).clear(this.articleCover);
+                this.articleCover.setImageDrawable(null);
             }
         } else {
-            articleCard.setVisibility(GONE);
-            Glide.with(this).clear(articleCover);
-            articleCover.setImageDrawable(null);
+            this.articleCard.setVisibility(8);
+            Glide.with(this).clear(this.articleCover);
+            this.articleCover.setImageDrawable(null);
         }
-
         if (value.shared != null) {
-            sharedCard.setVisibility(VISIBLE);
-            sharedCard.bind(value.shared);
+            this.sharedCard.setVisibility(0);
+            this.sharedCard.bind(value.shared);
         } else if ("forward".equals(value.kind)) {
-            sharedCard.setVisibility(VISIBLE);
-            sharedCard.bind(null);
+            this.sharedCard.setVisibility(0);
+            this.sharedCard.bind(null);
         } else {
-            sharedCard.setVisibility(GONE);
+            this.sharedCard.setVisibility(8);
         }
-
-        likeCount.setText(NativeTheme.count(value.likes));
-        commentCount.setText(NativeTheme.count(value.comments));
-        separator.setVisibility(showsTopSeparator ? VISIBLE : GONE);
+        this.likeCount.setText(NativeTheme.count(value.likes));
+        this.commentCount.setText(NativeTheme.count(value.comments));
+        this.separator.setVisibility(showsTopSeparator ? 0 : 8);
     }
 
     private void buildMedia(List<String> images) {
-        mediaRow.removeAllViews();
+        this.mediaRow.removeAllViews();
         if (images == null || images.isEmpty()) {
-            media.setVisibility(GONE);
+            this.media.setVisibility(8);
             return;
         }
-        media.setVisibility(VISIBLE);
-        media.scrollTo(0, 0);
-
+        this.media.setVisibility(0);
+        this.media.scrollTo(0, 0);
         int count = Math.min(9, images.size());
         int screen = getResources().getDisplayMetrics().widthPixels;
-        int singleWidth = screen - dp(20);
-        int cardWidth = Math.max(dp(220), Math.min(dp(380), screen - dp(40)));
-        int cardHeight = dp(380);
-        for (int i = 0; i < count; i += 1) {
+        int singleWidth = screen - dp(20.0f);
+        int cardWidth = Math.max(dp(220.0f), Math.min(dp(380.0f), screen - dp(40.0f)));
+        int cardHeight = dp(380.0f);
+        for (int i = 0; i < count; i++) {
             ImageView image = new ImageView(getContext());
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            image.setBackground(NativeTheme.rounded(
-                NativeTheme.surface(getContext()), dp(12)));
+            image.setBackground(NativeTheme.rounded(NativeTheme.surface(getContext()), dp(12.0f)));
             image.setClipToOutline(true);
             Glide.with(this).load(images.get(i)).centerCrop().into(image);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                count == 1 ? singleWidth : cardWidth, cardHeight);
-            if (i > 0) params.leftMargin = dp(10);
-            mediaRow.addView(image, params);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(count == 1 ? singleWidth : cardWidth, cardHeight);
+            if (i > 0) {
+                params.leftMargin = dp(10.0f);
+            }
+            this.mediaRow.addView(image, params);
         }
     }
 

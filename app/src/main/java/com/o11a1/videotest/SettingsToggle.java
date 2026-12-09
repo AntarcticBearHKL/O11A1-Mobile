@@ -3,70 +3,79 @@ package com.o11a1.videotest;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Typeface;
 import android.view.View;
 
-/** Settings switch: a rounded ON/OFF bar matching the progress row height. */
+/* JADX INFO: loaded from: classes3.dex */
 final class SettingsToggle extends View {
-    interface OnCheckedChangeListener {
-        void onCheckedChanged(SettingsToggle view, boolean checked);
-    }
-
-    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int accentColor;
-    private boolean checked = false;
+    private boolean checked;
     private OnCheckedChangeListener listener;
+    private final Paint textPaint;
+
+    interface OnCheckedChangeListener {
+        void onCheckedChanged(SettingsToggle settingsToggle, boolean z);
+    }
 
     SettingsToggle(Context context) {
         super(context);
-        accentColor = NativeTheme.navBlue(context);
-        textPaint.setTextSize(NativeTheme.dp(context, 12.5f));
-        textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        textPaint.setTextAlign(Paint.Align.LEFT);
+        this.textPaint = new Paint(1);
+        this.checked = false;
+        this.accentColor = NativeTheme.navBlue(context);
+        this.textPaint.setTextSize(NativeTheme.dp(context, 12.0f));
+        this.textPaint.setTypeface(NativeTheme.bodyTypeface());
+        this.textPaint.setTextAlign(Paint.Align.LEFT);
         setClickable(true);
         setFocusable(true);
         updateAppearance();
     }
 
     void setOnCheckedChangeListener(OnCheckedChangeListener newListener) {
-        listener = newListener;
+        this.listener = newListener;
     }
 
     boolean isChecked() {
-        return checked;
+        return this.checked;
     }
 
     void setChecked(boolean value) {
-        if (checked == value) return;
-        checked = value;
+        if (this.checked == value) {
+            return;
+        }
+        this.checked = value;
         updateAppearance();
         invalidate();
     }
 
     void toggle() {
-        setChecked(!checked);
-        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-        if (listener != null) listener.onCheckedChanged(this, checked);
+        setChecked(!this.checked);
+        performHapticFeedback(4);
+        if (this.listener != null) {
+            this.listener.onCheckedChanged(this, this.checked);
+        }
     }
 
     private void updateAppearance() {
-        textPaint.setColor(checked ? accentColor : NativeTheme.secondary(getContext()));
+        this.textPaint.setColor(this.checked ? this.accentColor : NativeTheme.secondary(getContext()));
     }
 
-    @Override protected void onDraw(Canvas canvas) {
+    @Override // android.view.View
+    protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (getWidth() <= 0 || getHeight() <= 0) return;
-        float baseline = getHeight() / 2f - (textPaint.ascent() + textPaint.descent()) / 2f;
-        canvas.drawText(checked ? "ON" : "OFF",
-            0f, baseline, textPaint);
+        if (getWidth() <= 0 || getHeight() <= 0) {
+            return;
+        }
+        float baseline = (getHeight() / 2.0f) - ((this.textPaint.ascent() + this.textPaint.descent()) / 2.0f);
+        canvas.drawText(this.checked ? "ON" : "OFF", 0.0f, baseline, this.textPaint);
     }
 
-    @Override protected void drawableStateChanged() {
+    @Override // android.view.View
+    protected void drawableStateChanged() {
         super.drawableStateChanged();
-        setAlpha(isPressed() ? 0.82f : 1f);
+        setAlpha(isPressed() ? 0.82f : 1.0f);
     }
 
-    @Override public boolean performClick() {
+    @Override // android.view.View
+    public boolean performClick() {
         super.performClick();
         toggle();
         return true;

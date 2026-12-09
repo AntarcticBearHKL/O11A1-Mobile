@@ -1,7 +1,10 @@
 package com.o11a1.videotest;
 
+import androidx.core.app.NotificationCompat;
+import androidx.media3.exoplayer.upstream.CmcdConfiguration;
 import org.json.JSONObject;
 
+/* JADX INFO: loaded from: classes3.dex */
 final class VideoItem {
     String bvid = "";
     long aid = 0;
@@ -25,39 +28,49 @@ final class VideoItem {
     boolean live = false;
     int progressSec = 0;
 
+    VideoItem() {
+    }
+
     static VideoItem from(JSONObject json) {
         VideoItem item = new VideoItem();
-        if (json == null) return item;
+        if (json == null) {
+            return item;
+        }
         item.bvid = json.optString("bvid", "");
-        item.aid = json.optLong("aid", 0);
-        item.cid = json.optLong("cid", 0);
-        item.mid = json.optLong("mid", 0);
+        item.aid = json.optLong("aid", 0L);
+        item.cid = json.optLong(CmcdConfiguration.KEY_CONTENT_ID, 0L);
+        item.mid = json.optLong("mid", 0L);
         item.title = json.optString("title", "视频");
         item.pic = https(json.optString("pic", ""));
         item.owner = json.optString("owner", "UP 主");
         item.ownerFace = https(json.optString("ownerFace", ""));
         item.duration = json.optString("duration", "00:00");
         item.durationSec = json.optInt("durationSec", 0);
-        item.play = json.optLong("play", 0);
-        item.like = json.optLong("like", 0);
+        item.play = json.optLong("play", 0L);
+        item.like = json.optLong("like", 0L);
         JSONObject stat = json.optJSONObject("stat");
-        item.coin = json.optLong("coin",
-            stat == null ? 0 : stat.optLong("coin", 0));
-        item.favorite = json.optLong("favorite",
-            stat == null ? 0 : stat.optLong("favorite", 0));
+        item.coin = json.optLong("coin", stat == null ? 0L : stat.optLong("coin", 0L));
+        item.favorite = json.optLong("favorite", stat == null ? 0L : stat.optLong("favorite", 0L));
         item.playText = json.optString("playText", String.valueOf(item.play));
-        item.pubdate = json.optLong("pubdate", 0);
+        item.pubdate = json.optLong("pubdate", 0L);
         item.desc = json.optString("desc", "");
-        item.progressSec = json.optInt("progress", 0);
-        if (item.title.isEmpty()) item.title = "视频";
-        if (item.owner.isEmpty()) item.owner = "UP 主";
-        if (item.duration.isEmpty()) item.duration = "00:00";
+        item.progressSec = json.optInt(NotificationCompat.CATEGORY_PROGRESS, 0);
+        if (item.title.isEmpty()) {
+            item.title = "视频";
+        }
+        if (item.owner.isEmpty()) {
+            item.owner = "UP 主";
+        }
+        if (item.duration.isEmpty()) {
+            item.duration = "00:00";
+        }
         return item;
     }
 
     static String https(String url) {
-        if (url == null) return "";
-        if (url.startsWith("//")) return "https:" + url;
-        return url;
+        if (url == null) {
+            return "";
+        }
+        return url.startsWith("//") ? "https:" + url : url;
     }
 }

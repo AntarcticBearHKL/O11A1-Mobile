@@ -2,136 +2,253 @@ package com.o11a1.videotest;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.PictureInPictureParams;
-import android.content.pm.ActivityInfo;
+import android.content.DialogInterface;
 import android.content.res.Configuration;
-import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.util.Log;
 import android.util.Rational;
-import android.view.Gravity;
+import android.view.Display;
 import android.view.MotionEvent;
+import android.view.OrientationEventListener;
 import android.view.View;
-import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import androidx.core.view.ViewCompat;
+import androidx.media3.extractor.metadata.dvbsi.AppInfoTableDecoder;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
-public final class MainActivity extends Activity
-        implements FeedView.Host, MyView.Host, SettingsHomeView.Host {
-    private CookieStore cookies;
+/* JADX INFO: loaded from: classes3.dex */
+public final class MainActivity extends Activity implements FeedView.Host, MyView.Host, SettingsHomeView.Host, SideLyingMode.Listener {
     private BiliApi api;
-    private BiliExtras extras;
-    private FrameLayout root;
+    private OnBackInvokedCallback backGuard;
     private FrameLayout content;
-    private GlassTabBarView tabBar;
-    private ImageButton settingsButton;
-    private ImageButton myButton;
-    private FeedView feed;
-    private VideoListView following;
-    private DynamicView dynamic;
-    private FishView fish;
-    private MyView myView;
-    private ModuleView moduleView;
-    private SidebarView sidebarView;
+    private CookieStore cookies;
     private View currentView;
-    private PlayerOverlay overlay;
-    private android.app.Dialog profileDialog;
+    private DynamicView dynamic;
+    private BiliExtras extras;
+    private FeedView feed;
+    private FishView fish;
+    private VideoListView following;
+    private View fourthView;
     private HomeLoadingView homeLoadingView;
+    private ModuleView moduleView;
+    private ImageButton myButton;
+    private MyView myView;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private PlayerOverlay overlay;
+    private OrientationEventListener playerOrientationListener;
+    private Dialog profileDialog;
+    private FrameLayout root;
+    private boolean searchVisible;
+    private ImageButton settingsButton;
+    private MultiFingerGesture sideLyingGesture;
+    private GlassTabBarView tabBar;
+    private boolean toolbarHidden;
     private boolean feedReady = false;
     private boolean loginGateShown = false;
-    private boolean toolbarHidden;
-    private boolean searchVisible;
     private String fourthId = "settings";
     private String fourthTitle = "设置";
-    private int fourthIcon = android.R.drawable.ic_menu_manage;
-    private View fourthView;
+    private int fourthIcon = R.drawable.ic_nav_settings;
     private String currentEntryId = "recommend";
-    private MultiFingerGesture sideLyingGesture;
+    private int currentTabIndex = 0;
+    private int previousTabIndex = 0;
+    private boolean returningTab = false;
+    private long playerOrientationReadyAt = 0;
+    private int lastOrientationDegrees = -1;
+    private int lastLandscapeRotation = 0;
+    private final Runnable applyPlayerOrientationRunnable = new Runnable() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda3
+        @Override // java.lang.Runnable
+        public final void run() {
+            this.f$0.lambda$new$0();
+        }
+    };
 
-    @Override protected void onCreate(Bundle savedInstanceState) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0() {
+        final MainActivity f$0 = MainActivity.this;
+        this.playerOrientationReadyAt = SystemClock.uptimeMillis();
+        if (this.lastOrientationDegrees >= 0) {
+            applyPlayerOrientation(this.lastOrientationDegrees);
+        }
+    }
+
+    @Override // android.app.Activity
+    protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        NativeTheme.init(this);
+        RobustDns.init(this);
+        SideLyingMode.addListener(this);
+        setRequestedOrientation(1);
+        getWindow().addFlags(128);
         NativeTheme.applySystemBars(this);
-        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
-            NativeTheme.background(this)));
-
-        cookies = new CookieStore(this);
-        api = new BiliApi(cookies);
-        extras = new BiliExtras(cookies, api);
+        getWindow().setBackgroundDrawable(new ColorDrawable(NativeTheme.background(this)));
+        this.cookies = new CookieStore(this);
+        this.api = new BiliApi(this, this.cookies);
+        this.extras = new BiliExtras(this.cookies, this.api);
         WatchStore.init(this);
-
+        ImageGlideModule.clearLegacyDiskCacheOnce(this);
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda14
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$onCreate$1();
+            }
+        }, 600L);
         buildShell();
-        currentEntryId = "recommend";
+        this.currentEntryId = "recommend";
         showTab(0);
         showHomeLoading();
+        installBackGuard();
+        installNetworkMonitor();
+        NetworkPrewarm.start();
+        this.cookies.prewarm();
+        ImageGlideModule.prewarm();
+        requestHighRefreshRate();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$1() {
+        if (this.extras != null) {
+            this.extras.prefetchDynamic();
+        }
+    }
+
+    private void requestHighRefreshRate() {
+        try {
+            Display display = getWindowManager().getDefaultDisplay();
+            Display.Mode best = null;
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (best == null || mode.getRefreshRate() > best.getRefreshRate() + 0.1f) {
+                    best = mode;
+                }
+            }
+            if (best == null) {
+                return;
+            }
+            WindowManager.LayoutParams attrs = getWindow().getAttributes();
+            attrs.preferredDisplayModeId = best.getModeId();
+            attrs.preferredRefreshRate = best.getRefreshRate();
+            getWindow().setAttributes(attrs);
+        } catch (Throwable th) {
+        }
     }
 
     private void buildShell() {
-        root = new FrameLayout(this);
-        root.setBackgroundColor(NativeTheme.background(this));
-        setContentView(root);
-        sideLyingGesture = new MultiFingerGesture(this,
-            () -> SideLyingToggle.toggle(this, root));
-
-        content = new FrameLayout(this);
-        content.setBackgroundColor(NativeTheme.background(this));
-        root.addView(content, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        tabBar = new GlassTabBarView(this);
-        tabBar.setOnSelect(this::selectEntry);
-        tabBar.setOnReselect(this::reselectEntry);
-        FrameLayout.LayoutParams tabParams = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, NativeTheme.dp(this, 76));
-        tabParams.gravity = Gravity.BOTTOM;
-        tabParams.leftMargin = NativeTheme.dp(this, 12);
-        tabParams.rightMargin = NativeTheme.dp(this, 12);
-        tabParams.bottomMargin = NativeTheme.dp(this, 10) + bottomInset();
-        root.addView(tabBar, tabParams);
-
-        settingsButton = new ImageButton(this);
-        settingsButton.setImageResource(android.R.drawable.ic_menu_manage);
-        settingsButton.setColorFilter(NativeTheme.foreground(this));
-        settingsButton.setBackground(NativeTheme.rounded(NativeTheme.glass(this), NativeTheme.dp(this, 20)));
-        settingsButton.setPadding(NativeTheme.dp(this, 9), NativeTheme.dp(this, 9),
-            NativeTheme.dp(this, 9), NativeTheme.dp(this, 9));
-        settingsButton.setOnClickListener(v -> showSettings());
-        FrameLayout.LayoutParams settingsParams = new FrameLayout.LayoutParams(
-            NativeTheme.dp(this, 40), NativeTheme.dp(this, 40));
-        settingsParams.gravity = Gravity.TOP | Gravity.END;
-        settingsParams.rightMargin = NativeTheme.dp(this, 16);
-        settingsParams.topMargin = statusBar() + NativeTheme.dp(this, 6);
-        root.addView(settingsButton, settingsParams);
-
-        myButton = new ImageButton(this);
-        myButton.setImageResource(android.R.drawable.ic_menu_myplaces);
-        myButton.setColorFilter(NativeTheme.foreground(this));
-        myButton.setBackground(NativeTheme.rounded(NativeTheme.glass(this), NativeTheme.dp(this, 20)));
-        myButton.setPadding(NativeTheme.dp(this, 9), NativeTheme.dp(this, 9),
-            NativeTheme.dp(this, 9), NativeTheme.dp(this, 9));
-        myButton.setOnClickListener(v -> openMyView());
-        FrameLayout.LayoutParams myParams = new FrameLayout.LayoutParams(
-            NativeTheme.dp(this, 40), NativeTheme.dp(this, 40));
-        myParams.gravity = Gravity.TOP | Gravity.START;
-        myParams.leftMargin = NativeTheme.dp(this, 16);
-        myParams.topMargin = statusBar() + NativeTheme.dp(this, 6);
-        root.addView(myButton, myParams);
-
-        // The original home has no top buttons. My and settings live in the
-        // left navigation drawer; keep these views invisible for compatibility.
-        settingsButton.setVisibility(View.GONE);
-        myButton.setVisibility(View.GONE);
+        this.root = new FrameLayout(this);
+        this.root.setBackgroundColor(NativeTheme.background(this));
+        setContentView(this.root);
+        NativeTheme.excludeSystemEdgeGestures(this.root);
+        this.sideLyingGesture = new MultiFingerGesture(this, new MultiFingerGesture.Listener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda15
+            @Override // com.o11a1.videotest.MultiFingerGesture.Listener
+            public final void onTwoFingerGesture() {
+                this.f$0.lambda$buildShell$2();
+            }
+        });
+        this.content = new FrameLayout(this);
+        this.content.setBackgroundColor(NativeTheme.background(this));
+        this.root.addView(this.content, new FrameLayout.LayoutParams(-1, -1));
+        this.tabBar = new GlassTabBarView(this);
+        this.tabBar.setOnSelect(new GlassTabBarView.OnSelect() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda16
+            @Override // com.o11a1.videotest.GlassTabBarView.OnSelect
+            public final void select(String str) {
+                this.f$0.selectEntry(str);
+            }
+        });
+        this.tabBar.setOnReselect(new GlassTabBarView.OnReselect() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda17
+            @Override // com.o11a1.videotest.GlassTabBarView.OnReselect
+            public final void reselect(String str) {
+                this.f$0.reselectEntry(str);
+            }
+        });
+        FrameLayout.LayoutParams tabParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(this, 76.0f));
+        tabParams.gravity = 80;
+        tabParams.leftMargin = NativeTheme.dp(this, 12.0f);
+        tabParams.rightMargin = NativeTheme.dp(this, 12.0f);
+        tabParams.bottomMargin = NativeTheme.dp(this, 10.0f) + bottomInset();
+        this.root.addView(this.tabBar, tabParams);
+        this.tabBar.setBackdropSource(this.content);
+        this.settingsButton = new ImageButton(this);
+        this.settingsButton.setImageResource(android.R.drawable.ic_menu_manage);
+        this.settingsButton.setColorFilter(NativeTheme.foreground(this));
+        this.settingsButton.setBackground(NativeTheme.rounded(NativeTheme.glass(this), NativeTheme.dp(this, 20.0f)));
+        this.settingsButton.setPadding(NativeTheme.dp(this, 9.0f), NativeTheme.dp(this, 9.0f), NativeTheme.dp(this, 9.0f), NativeTheme.dp(this, 9.0f));
+        this.settingsButton.setOnClickListener(new View.OnClickListener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda18
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$buildShell$3(view);
+            }
+        });
+        FrameLayout.LayoutParams settingsParams = new FrameLayout.LayoutParams(NativeTheme.dp(this, 40.0f), NativeTheme.dp(this, 40.0f));
+        settingsParams.gravity = 8388661;
+        settingsParams.rightMargin = NativeTheme.dp(this, 16.0f);
+        settingsParams.topMargin = statusBar() + NativeTheme.dp(this, 6.0f);
+        this.root.addView(this.settingsButton, settingsParams);
+        this.myButton = new ImageButton(this);
+        this.myButton.setImageResource(android.R.drawable.ic_menu_myplaces);
+        this.myButton.setColorFilter(NativeTheme.foreground(this));
+        this.myButton.setBackground(NativeTheme.rounded(NativeTheme.glass(this), NativeTheme.dp(this, 20.0f)));
+        this.myButton.setPadding(NativeTheme.dp(this, 9.0f), NativeTheme.dp(this, 9.0f), NativeTheme.dp(this, 9.0f), NativeTheme.dp(this, 9.0f));
+        this.myButton.setOnClickListener(new View.OnClickListener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda19
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$buildShell$4(view);
+            }
+        });
+        FrameLayout.LayoutParams myParams = new FrameLayout.LayoutParams(NativeTheme.dp(this, 40.0f), NativeTheme.dp(this, 40.0f));
+        myParams.gravity = 8388659;
+        myParams.leftMargin = NativeTheme.dp(this, 16.0f);
+        myParams.topMargin = statusBar() + NativeTheme.dp(this, 6.0f);
+        this.root.addView(this.myButton, myParams);
+        this.settingsButton.setVisibility(8);
+        this.myButton.setVisibility(8);
     }
 
-    @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        boolean swallow = sideLyingGesture != null && sideLyingGesture.onTouch(event);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildShell$2() {
+        SideLyingToggle.toggle(this, this.root);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildShell$3(View v) {
+        showSettings();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildShell$4(View v) {
+        openMyView();
+    }
+
+    @Override // android.app.Activity, android.view.Window.Callback
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        boolean swallow = this.sideLyingGesture != null && this.sideLyingGesture.onTouch(event);
         if (swallow) {
-            if (sideLyingGesture.takeCancelRequest()) {
+            if (this.sideLyingGesture.takeCancelRequest()) {
                 MotionEvent cancel = MotionEvent.obtain(event);
-                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                cancel.setAction(3);
                 super.dispatchTouchEvent(cancel);
                 cancel.recycle();
             }
@@ -141,103 +258,220 @@ public final class MainActivity extends Activity
     }
 
     private void showHomeLoading() {
-        if (homeLoadingView != null || feedReady) return;
+        if (this.homeLoadingView != null || this.feedReady) {
+            return;
+        }
         HomeLoadingView view = new HomeLoadingView(this);
-        homeLoadingView = view;
-        root.addView(view, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.bringChildToFront(view);
-        tabBar.setHidden(true, false);
+        this.homeLoadingView = view;
+        this.root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        this.root.bringChildToFront(view);
+        this.tabBar.setHidden(true, false);
         view.start();
     }
 
-    @Override public void onFeedReady() {
-        feedReady = true;
-        if (homeLoadingView == null) return;
-        HomeLoadingView view = homeLoadingView;
-        homeLoadingView = null;
-        view.finish(() -> {
-            root.removeView(view);
-            view.destroy();
-            if (!isFinishing()) {
-                tabBar.setHidden(toolbarHidden, false);
-                if (!cookies.loggedIn()) showLogin(true);
+    @Override // com.o11a1.videotest.FeedView.Host
+    public void onFeedReady() {
+        this.feedReady = true;
+        this.root.postDelayed(new Runnable() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda30
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$onFeedReady$5();
+            }
+        }, 350L);
+        if (this.homeLoadingView == null) {
+            return;
+        }
+        final HomeLoadingView view = this.homeLoadingView;
+        this.homeLoadingView = null;
+        view.finish(new Runnable() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda31
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$onFeedReady$6(view);
             }
         });
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onFeedReady$5() {
+        if (!isFinishing()) {
+            VideoEngine.warmOne(this, this.cookies);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onFeedReady$6(HomeLoadingView view) {
+        this.root.removeView(view);
+        view.destroy();
+        if (!isFinishing()) {
+            this.tabBar.setHidden(this.toolbarHidden, false);
+            if (!this.cookies.loggedIn()) {
+                showLogin(true);
+            }
+        }
+    }
+
     private int statusBar() {
         int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
-        return id > 0 ? getResources().getDimensionPixelSize(id) : NativeTheme.dp(this, 24);
+        return id > 0 ? getResources().getDimensionPixelSize(id) : NativeTheme.dp(this, 24.0f);
     }
 
     private int bottomInset() {
         int id = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-        return id > 0 ? getResources().getDimensionPixelSize(id) : 0;
+        if (id > 0) {
+            return getResources().getDimensionPixelSize(id);
+        }
+        return 0;
     }
 
     private void updateTabBarStyle() {
-        if (tabBar == null) return;
-        tabBar.setForcedDark("recommend".equals(currentEntryId)
-            && feed != null && feed.isImmersiveMode());
+        if (this.tabBar == null) {
+            return;
+        }
+        this.tabBar.setForcedDark("recommend".equals(this.currentEntryId) && this.feed != null && this.feed.isImmersiveMode());
     }
 
     private void showTab(int index) {
-        if (currentView != null) content.removeView(currentView);
-        toolbarHidden = false;
-        if (overlay == null && myView == null && moduleView == null) {
-            tabBar.setHidden(false, false);
-        }
         String entryId;
-        boolean createdDynamic = false;
+        if (this.feed != null && this.currentView == this.feed && index != 0) {
+            this.feed.onPauseFeed();
+        }
+        if (this.currentView != null) {
+            this.content.removeView(this.currentView);
+        }
+        this.toolbarHidden = false;
+        if (this.overlay == null && this.myView == null && this.moduleView == null) {
+            this.tabBar.setHidden(false, false);
+        }
         switch (index) {
             case 0:
-                if (feed == null) feed = new FeedView(this, api, extras, cookies, this);
-                currentView = feed;
+                if (this.feed == null) {
+                    this.feed = new FeedView(this, this.api, this.extras, this.cookies, this);
+                }
+                this.currentView = this.feed;
                 entryId = "recommend";
                 break;
             case 1:
-                if (dynamic == null) {
-                    dynamic = new DynamicView(this, extras,
-                        (item, source) -> openPlayer(item, source),
-                        this::openDynamicComments, this::openProfile,
-                        this::openArticle, this::openLink, this::showLogin);
-                    createdDynamic = true;
+                if (this.dynamic == null) {
+                    this.dynamic = new DynamicView(this, this.extras, new DynamicView.OnVideo() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda24
+                        @Override // com.o11a1.videotest.DynamicView.OnVideo
+                        public final void open(VideoItem videoItem, View view) {
+                            this.f$0.lambda$showTab$7(videoItem, view);
+                        }
+                    }, new DynamicView.OnComments() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda25
+                        @Override // com.o11a1.videotest.DynamicView.OnComments
+                        public final void open(DynamicItem dynamicItem) {
+                            this.f$0.openDynamicComments(dynamicItem);
+                        }
+                    }, new DynamicPostRow.OnProfile() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda26
+                        @Override // com.o11a1.videotest.DynamicPostRow.OnProfile
+                        public final void open(long j) {
+                            this.f$0.openProfile(j);
+                        }
+                    }, new DynamicPostRow.OnArticle() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda27
+                        @Override // com.o11a1.videotest.DynamicPostRow.OnArticle
+                        public final void open(long j, String str) {
+                            this.f$0.openArticle(j, str);
+                        }
+                    }, new DynamicPostRow.OnLink() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda28
+                        @Override // com.o11a1.videotest.DynamicPostRow.OnLink
+                        public final void open(String str, String str2) {
+                            this.f$0.openLink(str, str2);
+                        }
+                    }, new MainActivity$$ExternalSyntheticLambda21(this));
                 }
-                currentView = dynamic;
+                this.currentView = this.dynamic;
                 entryId = "dynamic";
                 break;
             case 2:
-                if (fish == null) fish = new FishView(this, extras);
-                currentView = fish;
+                if (this.fish == null) {
+                    this.fish = new FishView(this, this.extras);
+                }
+                this.currentView = this.fish;
                 entryId = "fish";
                 break;
             default:
-                currentView = fourthView();
-                entryId = fourthId;
+                this.currentView = fourthView();
+                entryId = this.fourthId;
                 break;
         }
-        content.addView(currentView, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if ("dynamic".equals(entryId) && !createdDynamic && dynamic != null) {
-            dynamic.refreshFromTop();
-        }
-        currentEntryId = entryId;
+        this.content.addView(this.currentView, new FrameLayout.LayoutParams(-1, -1));
+        this.currentEntryId = entryId;
+        this.currentTabIndex = index;
         updateTabBarStyle();
-        tabBar.selectId(entryId, false);
-        root.bringChildToFront(tabBar);
-        if (myView != null) root.bringChildToFront(myView);
-        if (moduleView != null) root.bringChildToFront(moduleView);
-        if (overlay != null) root.bringChildToFront(overlay);
-    }
-
-    private void reselectEntry(String id) {
-        if ("dynamic".equals(id) && dynamic != null) {
-            dynamic.refreshFromTop();
+        refreshSystemEdgeGestures();
+        this.tabBar.selectId(entryId, false);
+        this.root.bringChildToFront(this.tabBar);
+        if (this.myView != null) {
+            this.root.bringChildToFront(this.myView);
+        }
+        if (this.moduleView != null) {
+            this.root.bringChildToFront(this.moduleView);
+        }
+        if (this.overlay != null) {
+            this.root.bringChildToFront(this.overlay);
         }
     }
 
-    private void selectEntry(String id) {
+    private void refreshSystemEdgeGestures() {
+        if (this.root == null) {
+            return;
+        }
+        boolean reserve = this.overlay == null && this.myView == null && this.moduleView == null && this.currentTabIndex != 3 && (this.feed == null || !this.feed.isSearchOpen());
+        if (!reserve) {
+            NativeTheme.allowSystemEdgeGestures(this.root);
+        } else {
+            NativeTheme.excludeSystemEdgeGestures(this.root);
+        }
+    }
+
+    private boolean returnToPreviousTab() {
+        if (this.returningTab || this.currentTabIndex != 3 || this.currentView == null) {
+            return false;
+        }
+        View outgoing = this.currentView;
+        final int target = this.previousTabIndex != 3 ? this.previousTabIndex : 0;
+        final int width = getResources().getDisplayMetrics().widthPixels;
+        this.returningTab = true;
+        outgoing.animate().cancel();
+        outgoing.animate().translationX(width).alpha(0.92f).setDuration(200L).withEndAction(new Runnable() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda8
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$returnToPreviousTab$8(target, width);
+            }
+        }).start();
+        return true;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$returnToPreviousTab$8(int target, int width) {
+        this.returningTab = false;
+        showTab(target);
+        if (this.currentView != null) {
+            this.currentView.setTranslationX((-width) * 0.18f);
+            this.currentView.setAlpha(0.92f);
+            this.currentView.animate().translationX(0.0f).alpha(1.0f).setDuration(200L).start();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void reselectEntry(String id) {
+        if ("dynamic".equals(id) && this.dynamic != null) {
+            this.dynamic.refreshFromTop();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX WARN: Can't fix incorrect switch cases order, some code will duplicate */
+    /* JADX WARN: Code duplicated, block: B:32:0x0066  */
+    public void selectEntry(String id) {
         switch (id) {
             case "recommend":
                 showTab(0);
@@ -249,709 +483,1144 @@ public final class MainActivity extends Activity
                 showTab(2);
                 break;
             case "favorites":
-                openHomeModuleView(ModuleView.Type.FAVORITES, "收藏",
-                    R.drawable.ic_nav_favorite);
+                openHomeModuleView(ModuleView.Type.FAVORITES, "收藏", R.drawable.ic_nav_favorite);
                 break;
             case "live":
                 openHomeModuleView(ModuleView.Type.LIVE, "直播", R.drawable.ic_nav_live);
                 break;
             case "bangumi":
-                openHomeModuleView(ModuleView.Type.BANGUMI, "番剧",
-                    R.drawable.ic_nav_bangumi);
+                openHomeModuleView(ModuleView.Type.BANGUMI, "番剧", R.drawable.ic_nav_bangumi);
                 break;
             case "messages":
-                openHomeModuleView(ModuleView.Type.MESSAGES, "消息",
-                    R.drawable.ic_nav_messages);
+                openHomeModuleView(ModuleView.Type.MESSAGES, "消息", R.drawable.ic_nav_messages);
                 break;
             case "history":
-                openHomeModuleView(ModuleView.Type.HISTORY, "历史",
-                    R.drawable.ic_nav_history);
+                openHomeModuleView(ModuleView.Type.HISTORY, "历史", R.drawable.ic_nav_history);
                 break;
             case "settings":
                 showSettings();
-                break;
-            default:
                 break;
         }
     }
 
     private View fourthView() {
-        if (fourthView == null) {
-            fourthView = new SettingsHomeView(this, this);
+        if (this.fourthView == null) {
+            this.fourthView = new SettingsHomeView(this, this);
         }
-        return fourthView;
+        return this.fourthView;
     }
 
     private void openHomeModule(String id, String title, int iconRes, View view) {
-        if (fourthView != null && fourthView != view) {
-            content.removeView(fourthView);
-            if (fourthView instanceof ModuleView) {
-                ((ModuleView) fourthView).destroy();
+        if (this.currentTabIndex != 3) {
+            this.previousTabIndex = this.currentTabIndex;
+        }
+        if (this.fourthView != null && this.fourthView != view) {
+            this.content.removeView(this.fourthView);
+            if (this.fourthView instanceof ModuleView) {
+                ((ModuleView) this.fourthView).destroy();
             }
         }
-        fourthId = id;
-        fourthTitle = title;
-        fourthIcon = iconRes;
-        fourthView = view;
-        tabBar.setFourth(title, iconRes, id);
+        this.fourthId = id;
+        this.fourthTitle = title;
+        this.fourthIcon = iconRes;
+        this.fourthView = view;
+        this.tabBar.setFourth(title, iconRes, id);
         showTab(3);
     }
 
     private void openHomeModuleView(ModuleView.Type type, String title, int iconRes) {
-        ModuleView view = new ModuleView(this, api, extras, type, 0, title,
-            new ModuleView.Listener() {
-                @Override public void onItem(ModuleItem item) {
-                    if (item == null || item.kind == ModuleItem.Kind.MESSAGE) return;
-                    if (item.kind == ModuleItem.Kind.SEASON) {
-                        openModuleView(ModuleView.Type.SEASON, item.seasonId, item.title);
-                    } else {
-                        openPlayer(item.toVideo(), null);
-                    }
+        ModuleView view = new ModuleView(this, this.api, this.extras, type, 0L, title, new ModuleView.Listener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity.1
+            @Override // com.o11a1.videotest.ModuleView.Listener
+            public void onItem(ModuleItem item) {
+                if (item == null || item.kind == ModuleItem.Kind.MESSAGE) {
+                    return;
                 }
+                if (item.kind == ModuleItem.Kind.SEASON) {
+                    MainActivity.this.openModuleView(ModuleView.Type.SEASON, item.seasonId, item.title);
+                } else {
+                    MainActivity.this.lambda$showTab$7(item.toVideo(), null);
+                }
+            }
 
-                @Override public void onLogin() {
-                    showLogin();
-                }
+            @Override // com.o11a1.videotest.ModuleView.Listener
+            public void onLogin() {
+                MainActivity.this.showLogin();
+            }
 
-                @Override public void onClose() {
-                }
-            }, true);
-        openHomeModule(type.name().toLowerCase(java.util.Locale.ROOT), title, iconRes, view);
+            @Override // com.o11a1.videotest.ModuleView.Listener
+            public void onClose() {
+            }
+        }, true);
+        openHomeModule(type.name().toLowerCase(Locale.ROOT), title, iconRes, view);
     }
 
-    @Override public void onOpenPlayer(VideoItem item, View source,
-                                       ImmersiveFeedView.Handoff handoff) {
+    @Override // com.o11a1.videotest.FeedView.Host
+    public void onOpenPlayer(VideoItem item, View source, ImmersiveFeedView.Handoff handoff) {
         openPlayer(item, source, handoff);
     }
 
-    @Override public void onOpenProfile(long mid) {
+    @Override // com.o11a1.videotest.FeedView.Host
+    public void onOpenProfile(long mid) {
         openProfile(mid);
     }
 
-    @Override public void onToolbarHidden(boolean hidden) {
+    @Override // com.o11a1.videotest.FeedView.Host
+    public void onToolbarHidden(boolean hidden) {
         setBottomBarHidden(hidden);
     }
 
-    @Override public void onImmersiveChanged(boolean immersive) {
-        // The recommended feed can switch layout without leaving the tab, so
-        // refresh the Douyin-only dark bar here as well as on tab changes.
+    @Override // com.o11a1.videotest.FeedView.Host
+    public void onImmersiveChanged(boolean immersive) {
         updateTabBarStyle();
     }
 
-    /** Used by Dynamic/Settings/Module pages for the same scroll behaviour. */
     void setBottomBarHidden(boolean hidden) {
         updateTabBarStyle();
-        toolbarHidden = hidden;
-        if (searchVisible) return;
-        tabBar.setHidden(hidden, true);
-    }
-
-    private void openDynamicComments(DynamicItem item) {
-        if (item == null) return;
-        String raw = item.commentId == null || item.commentId.isEmpty()
-            ? item.id : item.commentId;
-        if (raw == null) return;
-        long oid;
-        try {
-            oid = Long.parseLong(raw.trim());
-        } catch (Throwable error) {
+        this.toolbarHidden = hidden;
+        if (this.searchVisible) {
             return;
         }
-        if (oid <= 0) return;
-        root.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-        CommentsPanelView panel = new CommentsPanelView(
-            this, api, extras, oid, Math.max(1, item.commentType));
-        FrameLayout holder = new FrameLayout(this);
-        holder.setBackgroundColor(NativeTheme.surface(this));
-        holder.addView(panel, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        ImageButton close = new ImageButton(this);
-        close.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
-        close.setColorFilter(NativeTheme.foreground(this));
-        close.setBackground(NativeTheme.rounded(NativeTheme.glass(this),
-            NativeTheme.dp(this, 22)));
-        close.setPadding(NativeTheme.dp(this, 10), NativeTheme.dp(this, 10),
-            NativeTheme.dp(this, 10), NativeTheme.dp(this, 10));
-        FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
-            NativeTheme.dp(this, 44), NativeTheme.dp(this, 44));
-        closeParams.gravity = Gravity.BOTTOM | Gravity.END;
-        closeParams.rightMargin = NativeTheme.dp(this, 18);
-        closeParams.bottomMargin = NativeTheme.dp(this, 28) + bottomInset();
-        holder.addView(close, closeParams);
-        android.app.Dialog dialog = new SideLyingDialog(this,
-            android.R.style.Theme_Material_NoActionBar_Fullscreen);
-        dialog.setContentView(holder);
-        dialog.setOnDismissListener(d -> panel.destroy());
-        panel.setOnDismissListener(dialog::dismiss);
-        close.setOnClickListener(v -> panel.dismissWithAnimation());
-        dialog.show();
+        this.tabBar.setHidden(hidden, true);
     }
 
-    @Override public void onSearchVisibility(boolean visible) {
-        searchVisible = visible;
-        if (!visible) toolbarHidden = false;
-        tabBar.setHidden(visible || toolbarHidden, true);
-    }
-
-    @Override public void onOpenSidebar() {
-        openSidebar();
-    }
-
-    private void openSidebar() {
-        if (sidebarView == null) {
-            sidebarView = new SidebarView(this, new SidebarView.Host() {
-                @Override public void onSidebarHome() {
-                    showTab(0);
-                }
-
-                @Override public void onSidebarModule(ModuleView.Type type, String title) {
-                    if (type == ModuleView.Type.FAVORITES) {
-                        openHomeModuleView(type, title, R.drawable.ic_nav_follow);
-                    } else if (type == ModuleView.Type.LIVE) {
-                        openHomeModuleView(type, title, R.drawable.ic_nav_live);
-                    } else if (type == ModuleView.Type.BANGUMI) {
-                        openHomeModuleView(type, title, R.drawable.ic_nav_bangumi);
-                    } else if (type == ModuleView.Type.MESSAGES) {
-                        openHomeModuleView(type, title, R.drawable.ic_nav_messages);
-                    } else if (type == ModuleView.Type.HISTORY) {
-                        openHomeModuleView(type, title, R.drawable.ic_nav_history);
-                    } else {
-                        openModuleView(type, 0, title);
-                    }
-                }
-
-                @Override public void onSidebarMy() {
-                    openMyView();
-                }
-
-                @Override public void onSidebarSettings() {
-                    openHomeModule("settings", "设置",
-                        android.R.drawable.ic_menu_manage,
-                        new SettingsHomeView(MainActivity.this,
-                            MainActivity.this));
-                }
-
-                @Override public void onSidebarSearch() {
-                    showTab(0);
-                    if (feed != null) feed.openSearchFromHost();
-                }
-
-                @Override public void onSidebarClosed() {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openDynamicComments(DynamicItem item) {
+        if (item == null) {
+            return;
+        }
+        Haptics.tap(this.root);
+        String raw = (item.commentId == null || item.commentId.isEmpty()) ? item.id : item.commentId;
+        if (raw == null) {
+            return;
+        }
+        try {
+            long oid = Long.parseLong(raw.trim());
+            if (oid <= 0) {
+                return;
+            }
+            this.root.performHapticFeedback(1);
+            final CommentsPanelView panel = new CommentsPanelView(this, this.api, this.extras, oid, Math.max(1, item.commentType));
+            FrameLayout holder = new FrameLayout(this);
+            holder.setBackgroundColor(NativeTheme.surface(this));
+            holder.addView(panel, new FrameLayout.LayoutParams(-1, -1));
+            ImageButton close = new ImageButton(this);
+            close.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
+            close.setColorFilter(NativeTheme.foreground(this));
+            close.setBackground(NativeTheme.rounded(NativeTheme.glass(this), NativeTheme.dp(this, 22.0f)));
+            close.setPadding(NativeTheme.dp(this, 10.0f), NativeTheme.dp(this, 10.0f), NativeTheme.dp(this, 10.0f), NativeTheme.dp(this, 10.0f));
+            FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(NativeTheme.dp(this, 44.0f), NativeTheme.dp(this, 44.0f));
+            closeParams.gravity = 8388693;
+            closeParams.rightMargin = NativeTheme.dp(this, 18.0f);
+            closeParams.bottomMargin = NativeTheme.dp(this, 28.0f) + bottomInset();
+            holder.addView(close, closeParams);
+            SideLyingDialog dialog = new SideLyingDialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+            dialog.setContentView(holder);
+            dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda10
+                @Override // android.content.DialogInterface.OnDismissListener
+                public final void onDismiss(DialogInterface dialogInterface) {
+                    panel.destroy();
                 }
             });
-            sidebarView.setVisibility(View.GONE);
-            root.addView(sidebarView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            Objects.requireNonNull(dialog);
+            panel.setOnDismissListener(new MainActivity$$ExternalSyntheticLambda32(dialog));
+            close.setOnClickListener(new View.OnClickListener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda12
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    panel.dismissWithAnimation();
+                }
+            });
+            dialog.setOnBack(new Runnable() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda13
+                @Override // java.lang.Runnable
+                public final void run() {
+                    panel.dismissWithAnimation();
+                }
+            });
+            dialog.show();
+        } catch (Throwable th) {
         }
-        root.bringChildToFront(sidebarView);
-        sidebarView.open();
     }
 
-    private void openPlayer(VideoItem item, View source) {
+    @Override // com.o11a1.videotest.FeedView.Host
+    public void onSearchVisibility(boolean visible) {
+        this.searchVisible = visible;
+        if (!visible) {
+            this.toolbarHidden = false;
+        }
+        this.tabBar.setHidden(visible || this.toolbarHidden, true);
+        refreshSystemEdgeGestures();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: openPlayer, reason: merged with bridge method [inline-methods] and merged with bridge method [inline-methods] */
+    public void lambda$showTab$7(VideoItem item, View source) {
         openPlayer(item, source, null);
     }
 
-    private void openPlayer(VideoItem item, View source,
-                            ImmersiveFeedView.Handoff handoff) {
-        if (item == null) return;
-        if (sideLyingGesture != null && sideLyingGesture.isSuppressingTap()) return;
-        root.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-        if (profileDialog != null && profileDialog.isShowing()) {
-            profileDialog.dismiss();
+    private void openPlayer(VideoItem item, View source, ImmersiveFeedView.Handoff handoff) {
+        if (item == null) {
+            return;
         }
-        if (overlay != null) {
-            closeOverlay(false);
-        }
-        if (feed != null) feed.onPauseFeed();
-        tabBar.setHidden(true, true);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-        PlayerOverlay view = new PlayerOverlay(this, api, cookies, item, source,
-            handoff, () -> closeOverlay(), this::openProfile);
-        view.setOnOpenVideo(value -> {
-            closeOverlay(false);
-            openPlayer(value, null);
-        });
-        overlay = view;
-        if (sideLyingGesture != null) {
-            sideLyingGesture.setOnTwoFingerSwipeUp(() -> {
-                if (overlay != null) overlay.showQualityToolbarGesture();
+        if (this.sideLyingGesture == null || !this.sideLyingGesture.isSuppressingTap()) {
+            this.root.performHapticFeedback(1);
+            if (this.profileDialog != null && this.profileDialog.isShowing()) {
+                this.profileDialog.dismiss();
+            }
+            if (this.overlay != null) {
+                closeOverlay(false);
+            }
+            if (this.feed != null) {
+                this.feed.onPauseFeed();
+            }
+            this.tabBar.setHidden(true, true);
+            setRequestedOrientation(10);
+            PlayerOverlay view = new PlayerOverlay(this, this.api, this.cookies, item, source, handoff, new Runnable() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$openPlayer$12();
+                }
+            }, new LongConsumer() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda11
+                @Override // java.util.function.LongConsumer
+                public final void accept(long j) {
+                    this.f$0.openProfile(j);
+                }
             });
+            view.setOnOpenVideo(new Consumer() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda22
+                @Override // java.util.function.Consumer
+                public final void accept(Object obj) {
+                    this.f$0.lambda$openPlayer$13((VideoItem) obj);
+                }
+            });
+            this.overlay = view;
+            refreshSystemEdgeGestures();
+            if (this.sideLyingGesture != null) {
+                this.sideLyingGesture.setOnTwoFingerSwipeUp(new Runnable() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda29
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$openPlayer$14();
+                    }
+                });
+            }
+            this.root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+            view.start();
+            beginPlayerOrientationTracking();
+            schedulePlayerOrientation(550L);
         }
-        root.addView(view, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        view.start();
     }
 
-    private void closeOverlay() {
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$openPlayer$13(VideoItem value) {
+        closeOverlay(false);
+        lambda$showTab$7(value, null);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$openPlayer$14() {
+        if (this.overlay != null) {
+            this.overlay.showQualityToolbarGesture();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: closeOverlay, reason: merged with bridge method [inline-methods] */
+    public void lambda$openPlayer$12() {
         closeOverlay(true);
     }
 
     private void closeOverlay(boolean allowHandback) {
-        if (overlay == null) return;
-        PlayerOverlay view = overlay;
-        overlay = null;
-        if (sideLyingGesture != null) {
-            sideLyingGesture.setOnTwoFingerSwipeUp(null);
+        WindowInsetsController controller;
+        if (this.overlay == null) {
+            return;
+        }
+        Log.i("O11A1Back", "closeOverlay start");
+        final PlayerOverlay view = this.overlay;
+        this.overlay = null;
+        if (this.sideLyingGesture != null) {
+            this.sideLyingGesture.setOnTwoFingerSwipeUp(null);
         }
         ImmersiveFeedView.Handoff handback = null;
-        if (allowHandback && feed != null
-            && feed.canAdoptImmersiveHandback(view.immersiveBvid())) {
+        if (allowHandback && this.feed != null && this.feed.canAdoptImmersiveHandback(view.immersiveBvid())) {
             handback = view.takeImmersiveHandback();
         }
-        if (handback != null && feed != null) {
-            feed.adoptImmersiveHandback(handback);
+        if (handback != null && this.feed != null) {
+            this.feed.adoptImmersiveHandback(handback);
         }
-        root.removeView(view);
-        view.destroy();
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-        if (Build.VERSION.SDK_INT >= 30) {
-            android.view.WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) controller.show(android.view.WindowInsets.Type.systemBars());
+        this.root.removeView(view);
+        Log.i("O11A1Back", "closeOverlay removed view");
+        boolean fast = view.isFastClose();
+        refreshSystemEdgeGestures();
+        endPlayerOrientationTracking();
+        if (fast) {
+            if (getResources().getConfiguration().orientation != 1) {
+                this.root.postDelayed(new Runnable() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda5
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$closeOverlay$15();
+                    }
+                }, 120L);
+            }
+        } else {
+            setRequestedOrientation(1);
+        }
+        Log.i("O11A1Back", "closeOverlay portrait");
+        if (Build.VERSION.SDK_INT >= 30 && (controller = getWindow().getInsetsController()) != null) {
+            controller.show(WindowInsets.Type.systemBars());
         }
         NativeTheme.applySystemBars(this);
-        if (moduleView != null) {
-            tabBar.setHidden(true, false);
+        Log.i("O11A1Back", "closeOverlay bars");
+        if (this.moduleView != null) {
+            this.tabBar.setHidden(true, false);
         } else {
-            tabBar.setHidden(toolbarHidden, false);
+            this.tabBar.setHidden(this.toolbarHidden, false);
         }
-        if (feed != null) feed.onResumeFeed();
-    }
-
-    private void openArticle(long cvid, String title) {
-        if (cvid <= 0) return;
-        android.app.Dialog dialog = new SideLyingDialog(this,
-            android.R.style.Theme_Material_NoActionBar_Fullscreen);
-        ArticleView view = new ArticleView(this, cvid, title, dialog::dismiss);
-        dialog.setContentView(view);
-        dialog.setOnDismissListener(d -> view.destroy());
-        dialog.show();
-    }
-
-    private void openLink(String url, String title) {
-        if (url == null || url.isEmpty()) return;
-        android.app.Dialog dialog = new SideLyingDialog(this,
-            android.R.style.Theme_Material_NoActionBar_Fullscreen);
-        ArticleView view = new ArticleView(this, url, title, dialog::dismiss);
-        dialog.setContentView(view);
-        dialog.setOnDismissListener(d -> view.destroy());
-        dialog.show();
-    }
-
-    private void openProfile(long mid) {
-        if (mid <= 0) return;
-        if (sideLyingGesture != null && sideLyingGesture.isSuppressingTap()) return;
-        if (overlay != null) overlay.pauseForProfile();
-        VideoListView view = new VideoListView(this, extras, VideoListView.Mode.SPACE, mid,
-            (item, source) -> openPlayer(item, source), this::showLogin);
-        FrameLayout holder = new FrameLayout(this);
-        holder.setBackgroundColor(NativeTheme.background(this));
-        holder.addView(view, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        android.app.Dialog dialog = new SideLyingDialog(this,
-            android.R.style.Theme_Material_NoActionBar_Fullscreen);
-        dialog.setContentView(holder);
-        profileDialog = dialog;
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(
-                new android.graphics.drawable.ColorDrawable(NativeTheme.background(this)));
+        if (this.feed != null && this.currentView == this.feed) {
+            this.feed.onResumeFeed();
         }
-        dialog.setOnDismissListener(d -> {
-            if (view != null) view.destroy();
-            if (profileDialog == dialog) profileDialog = null;
-            if (overlay != null) overlay.resumeAfterProfile();
+        if (fast) {
+            FrameLayout frameLayout = this.root;
+            Objects.requireNonNull(view);
+            frameLayout.postDelayed(new Runnable() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda6
+                @Override // java.lang.Runnable
+                public final void run() {
+                    view.destroy();
+                }
+            }, 350L);
+        } else {
+            view.destroy();
+            Log.i("O11A1Back", "closeOverlay destroyed view");
+        }
+        Log.i("O11A1Back", "closeOverlay end");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$closeOverlay$15() {
+        setRequestedOrientation(1);
+    }
+
+    @Override // com.o11a1.videotest.SideLyingMode.Listener
+    public void onSideLyingChanged(boolean enabled) {
+        if (this.overlay == null) {
+            return;
+        }
+        this.playerOrientationReadyAt = SystemClock.uptimeMillis();
+        if (enabled) {
+            if (this.lastOrientationDegrees >= 0) {
+                applyPlayerOrientation(this.lastOrientationDegrees);
+                return;
+            } else {
+                schedulePlayerOrientation(80L);
+                return;
+            }
+        }
+        setRequestedOrientation(10);
+    }
+
+    private void beginPlayerOrientationTracking() {
+        if (this.playerOrientationListener == null) {
+            this.playerOrientationListener = new OrientationEventListener(this, 2) {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity.2
+                @Override // android.view.OrientationEventListener
+                public void onOrientationChanged(int orientation) {
+                    if (orientation == -1) {
+                        return;
+                    }
+                    MainActivity.this.lastOrientationDegrees = orientation;
+                    if (orientation >= 45 && orientation < 135) {
+                        MainActivity.this.lastLandscapeRotation = 1;
+                    } else if (orientation >= 225 && orientation < 315) {
+                        MainActivity.this.lastLandscapeRotation = 2;
+                    }
+                    if (MainActivity.this.overlay != null && SideLyingMode.enabled(MainActivity.this) && SystemClock.uptimeMillis() >= MainActivity.this.playerOrientationReadyAt) {
+                        MainActivity.this.applyPlayerOrientation(orientation);
+                    }
+                }
+            };
+        }
+        if (this.playerOrientationListener.canDetectOrientation()) {
+            this.playerOrientationListener.enable();
+        }
+    }
+
+    private void endPlayerOrientationTracking() {
+        if (this.playerOrientationListener != null) {
+            this.playerOrientationListener.disable();
+        }
+        if (this.root != null) {
+            this.root.removeCallbacks(this.applyPlayerOrientationRunnable);
+        }
+        this.playerOrientationReadyAt = 0L;
+    }
+
+    private void schedulePlayerOrientation(long delayMs) {
+        if (this.root == null) {
+            return;
+        }
+        this.root.removeCallbacks(this.applyPlayerOrientationRunnable);
+        this.playerOrientationReadyAt = SystemClock.uptimeMillis() + delayMs;
+        this.root.postDelayed(this.applyPlayerOrientationRunnable, delayMs);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void applyPlayerOrientation(int degrees) {
+        int rotation;
+        if (this.overlay == null || !SideLyingMode.enabled(this)) {
+            return;
+        }
+        boolean landscape = (degrees >= 45 && degrees < 135) || (degrees >= 225 && degrees < 315);
+        if (landscape) {
+            this.lastLandscapeRotation = degrees < 225 ? 1 : 2;
+            setPlayerRequestedOrientation(1);
+            return;
+        }
+        if (this.lastLandscapeRotation == 0) {
+            this.lastLandscapeRotation = 1;
+        }
+        boolean upsideDown = degrees >= 135 && degrees < 225;
+        if (this.lastLandscapeRotation == 1) {
+            rotation = upsideDown ? 2 : 1;
+        } else {
+            rotation = upsideDown ? 1 : 2;
+        }
+        setPlayerRequestedOrientation(rotation != 1 ? 8 : 0);
+    }
+
+    private void setPlayerRequestedOrientation(int orientation) {
+        if (getRequestedOrientation() != orientation) {
+            setRequestedOrientation(orientation);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openArticle(long cvid, String title) {
+        if (cvid <= 0) {
+            return;
+        }
+        SideLyingDialog dialog = new SideLyingDialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        Objects.requireNonNull(dialog);
+        final ArticleView view = new ArticleView(this, cvid, title, new MainActivity$$ExternalSyntheticLambda32(dialog));
+        dialog.setContentView(view);
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda34
+            @Override // android.content.DialogInterface.OnDismissListener
+            public final void onDismiss(DialogInterface dialogInterface) {
+                view.destroy();
+            }
         });
         dialog.show();
     }
 
-    @Override public void openModule(ModuleView.Type type, long targetId, String title) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openLink(String url, String title) {
+        if (url == null || url.isEmpty()) {
+            return;
+        }
+        SideLyingDialog dialog = new SideLyingDialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        Objects.requireNonNull(dialog);
+        final ArticleView view = new ArticleView(this, url, title, new MainActivity$$ExternalSyntheticLambda32(dialog));
+        dialog.setContentView(view);
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda33
+            @Override // android.content.DialogInterface.OnDismissListener
+            public final void onDismiss(DialogInterface dialogInterface) {
+                view.destroy();
+            }
+        });
+        dialog.show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openProfile(long mid) {
+        if (mid <= 0) {
+            return;
+        }
+        if (this.sideLyingGesture == null || !this.sideLyingGesture.isSuppressingTap()) {
+            if (this.overlay != null) {
+                this.overlay.pauseForProfile();
+            }
+            final VideoListView view = new VideoListView(this, this.extras, VideoListView.Mode.SPACE, mid, new VideoListView.OnOpen() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda20
+                @Override // com.o11a1.videotest.VideoListView.OnOpen
+                public final void open(VideoItem videoItem, View view2) {
+                    this.f$0.lambda$openProfile$18(videoItem, view2);
+                }
+            }, new MainActivity$$ExternalSyntheticLambda21(this));
+            FrameLayout holder = new FrameLayout(this);
+            holder.setBackgroundColor(NativeTheme.background(this));
+            holder.addView(view, new FrameLayout.LayoutParams(-1, -1));
+            final SideLyingDialog dialog = new SideLyingDialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+            dialog.setContentView(holder);
+            this.profileDialog = dialog;
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setBackgroundDrawable(new ColorDrawable(NativeTheme.background(this)));
+            }
+            dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda23
+                @Override // android.content.DialogInterface.OnDismissListener
+                public final void onDismiss(DialogInterface dialogInterface) {
+                    this.f$0.lambda$openProfile$19(view, dialog, dialogInterface);
+                }
+            });
+            dialog.show();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$openProfile$18(VideoItem videoItem, View view2) {
+        openPlayer(videoItem, view2, null);
+    }
+
+    public /* synthetic */ void lambda$openProfile$19(VideoListView view, SideLyingDialog dialog, DialogInterface d) {
+        if (view != null) {
+            view.destroy();
+        }
+        if (this.profileDialog == dialog) {
+            this.profileDialog = null;
+        }
+        if (this.overlay != null) {
+            this.overlay.resumeAfterProfile();
+        }
+    }
+
+    @Override // com.o11a1.videotest.MyView.Host
+    public void openModule(ModuleView.Type type, long targetId, String title) {
         if (type == ModuleView.Type.DYNAMIC) {
             closeMyView();
             showTab(1);
-            return;
+        } else {
+            openModuleView(type, targetId, title);
         }
-        openModuleView(type, targetId, title);
     }
 
-    @Override public void openFish() {
+    @Override // com.o11a1.videotest.MyView.Host
+    public void openFish() {
         closeMyView();
         showTab(2);
     }
 
-    @Override public void openSettings() {
+    @Override // com.o11a1.videotest.MyView.Host
+    public void openSettings() {
         closeMyView();
         showSettings();
     }
 
-    @Override public void closeMy() {
+    @Override // com.o11a1.videotest.MyView.Host
+    public void closeMy() {
         closeMyView();
     }
 
     private void openMyView() {
-        if (myView != null) return;
-        MyView view = new MyView(this, api, extras, cookies, this);
-        myView = view;
+        if (this.myView != null) {
+            return;
+        }
+        MyView view = new MyView(this, this.api, this.extras, this.cookies, this);
+        this.myView = view;
         view.setTranslationX(-getResources().getDisplayMetrics().widthPixels);
-        root.addView(view, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        view.animate().translationX(0).setDuration(240).start();
-        tabBar.setHidden(true, true);
-        if (feed != null) feed.onPauseFeed();
+        this.root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        view.animate().translationX(0.0f).setDuration(240L).start();
+        this.tabBar.setHidden(true, true);
+        refreshSystemEdgeGestures();
+        if (this.feed != null) {
+            this.feed.onPauseFeed();
+        }
     }
 
     private void closeMyView() {
-        if (myView == null) return;
-        MyView view = myView;
-        myView = null;
-        view.animate().translationX(-getResources().getDisplayMetrics().widthPixels)
-            .setDuration(200).withEndAction(() -> {
-                root.removeView(view);
-                view.destroy();
-                if (moduleView == null) {
-                    tabBar.setHidden(toolbarHidden, false);
-                }
-                if (feed != null) feed.onResumeFeed();
-            }).start();
-    }
-
-    private void openModuleView(ModuleView.Type type, long targetId, String title) {
-        if (moduleView != null) {
-            root.removeView(moduleView);
-            moduleView.destroy();
-            moduleView = null;
+        if (this.myView == null) {
+            return;
         }
-        ModuleView view = new ModuleView(this, api, extras, type, targetId, title,
-            new ModuleView.Listener() {
-                @Override public void onItem(ModuleItem item) {
-                    if (item == null || item.kind == ModuleItem.Kind.MESSAGE) return;
-                    if (item.kind == ModuleItem.Kind.SEASON) {
-                        openModuleView(ModuleView.Type.SEASON, item.seasonId, item.title);
-                    } else {
-                        openPlayer(item.toVideo(), null);
-                    }
-                }
-
-                @Override public void onLogin() {
-                    showLogin();
-                }
-
-                @Override public void onClose() {
-                    closeModuleView();
-                }
-            });
-        moduleView = view;
-        root.addView(view, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        tabBar.setHidden(true, true);
-        if (feed != null) feed.onPauseFeed();
+        final MyView view = this.myView;
+        this.myView = null;
+        view.animate().translationX(-getResources().getDisplayMetrics().widthPixels).setDuration(200L).withEndAction(new Runnable() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$closeMyView$20(view);
+            }
+        }).start();
     }
 
-    private void closeModuleView() {
-        if (moduleView == null) return;
-        ModuleView view = moduleView;
-        moduleView = null;
-        root.removeView(view);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$closeMyView$20(MyView view) {
+        this.root.removeView(view);
         view.destroy();
-        if (myView == null) {
-            tabBar.setHidden(toolbarHidden, false);
+        if (this.moduleView == null) {
+            this.tabBar.setHidden(this.toolbarHidden, false);
         }
-        if (feed != null) feed.onResumeFeed();
+        if (this.feed != null && this.currentView == this.feed) {
+            this.feed.onResumeFeed();
+        }
+        refreshSystemEdgeGestures();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openModuleView(ModuleView.Type type, long targetId, String title) {
+        if (this.moduleView != null) {
+            this.root.removeView(this.moduleView);
+            this.moduleView.destroy();
+            this.moduleView = null;
+        }
+        ModuleView view = new ModuleView(this, this.api, this.extras, type, targetId, title, new ModuleView.Listener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity.3
+            @Override // com.o11a1.videotest.ModuleView.Listener
+            public void onItem(ModuleItem item) {
+                if (item == null || item.kind == ModuleItem.Kind.MESSAGE) {
+                    return;
+                }
+                if (item.kind == ModuleItem.Kind.SEASON) {
+                    MainActivity.this.openModuleView(ModuleView.Type.SEASON, item.seasonId, item.title);
+                } else {
+                    MainActivity.this.lambda$showTab$7(item.toVideo(), null);
+                }
+            }
+
+            @Override // com.o11a1.videotest.ModuleView.Listener
+            public void onLogin() {
+                MainActivity.this.showLogin();
+            }
+
+            @Override // com.o11a1.videotest.ModuleView.Listener
+            public void onClose() {
+                MainActivity.this.closeModuleView();
+            }
+        });
+        this.moduleView = view;
+        this.root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        this.tabBar.setHidden(true, true);
+        refreshSystemEdgeGestures();
+        if (this.feed != null) {
+            this.feed.onPauseFeed();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void closeModuleView() {
+        if (this.moduleView == null) {
+            return;
+        }
+        ModuleView view = this.moduleView;
+        this.moduleView = null;
+        this.root.removeView(view);
+        view.destroy();
+        if (this.myView == null) {
+            this.tabBar.setHidden(this.toolbarHidden, false);
+        }
+        refreshSystemEdgeGestures();
+        if (this.feed == null || this.currentView != this.feed) {
+            return;
+        }
+        this.feed.onResumeFeed();
     }
 
     private void showSettings() {
         closeMyView();
-        if (!"settings".equals(fourthId) || !(fourthView instanceof SettingsHomeView)) {
-            openHomeModule("settings", "设置",
-                android.R.drawable.ic_menu_manage,
-                new SettingsHomeView(this, this));
+        if (!"settings".equals(this.fourthId) || !(this.fourthView instanceof SettingsHomeView)) {
+            openHomeModule("settings", "设置", android.R.drawable.ic_menu_manage, new SettingsHomeView(this, this));
         } else {
             showTab(3);
         }
     }
 
-    @Override public boolean settingsLoggedIn() {
-        return cookies.loggedIn();
+    @Override // com.o11a1.videotest.SettingsHomeView.Host
+    public boolean settingsLoggedIn() {
+        return this.cookies.loggedIn();
     }
 
-    @Override public void settingsLogin() {
+    @Override // com.o11a1.videotest.SettingsHomeView.Host
+    public void settingsLogin() {
         showLogin();
     }
 
-    @Override public void settingsLogout() {
-        cookies.clear();
+    @Override // com.o11a1.videotest.SettingsHomeView.Host
+    public void settingsLogout() {
+        this.cookies.clear();
         FollowStore.clear();
-        Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
-        if (myView != null) myView.reload();
+        Toast.makeText(this, "已退出登录", 0).show();
+        if (this.myView != null) {
+            this.myView.reload();
+        }
         showLogin(true);
     }
 
-    @Override public void settingsLayoutChanged(int mode) {
-        if (feed != null) feed.applyFeedLayoutMode(mode);
+    @Override // com.o11a1.videotest.SettingsHomeView.Host
+    public void settingsLayoutChanged(int mode) {
+        if (this.feed != null) {
+            this.feed.applyFeedLayoutMode(mode);
+        }
         updateTabBarStyle();
     }
 
-    @Override public void settingsPreviewChanged(boolean enabled) {
-        if (feed != null) feed.setPreviewEnabled(enabled);
+    @Override // com.o11a1.videotest.SettingsHomeView.Host
+    public void settingsPreviewChanged(boolean enabled) {
+        if (this.feed != null) {
+            this.feed.setPreviewEnabled(enabled);
+        }
     }
 
-    @Override public void settingsFeedFilterChanged() {
-        if (feed != null) feed.reloadWithFilters();
+    @Override // com.o11a1.videotest.SettingsHomeView.Host
+    public void settingsFeedFilterChanged() {
+        if (this.feed != null) {
+            this.feed.reloadWithFilters();
+        }
     }
 
-    @Override public void settingsThemeChanged() {
+    @Override // com.o11a1.videotest.SettingsHomeView.Host
+    public void settingsThemeChanged() {
         applyThemeInPlace();
     }
 
-    /**
-     * Rebuilds the root chrome without restarting the activity. iOS resolves
-     * colours through UITraitCollection, so a theme switch is instant there.
-     * Android's views cache colours at construction time, so the cheapest
-     * faithful equivalent is to rebuild the visible shell in place and skip
-     * the splash/login gate entirely.
-     */
     private void applyThemeInPlace() {
-        String entry = currentEntryId;
+        String entry = this.currentEntryId;
         NativeTheme.applySystemBars(this);
-        getWindow().setBackgroundDrawable(
-            new android.graphics.drawable.ColorDrawable(NativeTheme.background(this)));
-
-        if (profileDialog != null) {
-            profileDialog.dismiss();
-            profileDialog = null;
+        getWindow().setBackgroundDrawable(new ColorDrawable(NativeTheme.background(this)));
+        if (this.profileDialog != null) {
+            this.profileDialog.dismiss();
+            this.profileDialog = null;
         }
-        if (homeLoadingView != null) {
-            if (root != null) root.removeView(homeLoadingView);
-            homeLoadingView.destroy();
-            homeLoadingView = null;
+        if (this.homeLoadingView != null) {
+            if (this.root != null) {
+                this.root.removeView(this.homeLoadingView);
+            }
+            this.homeLoadingView.destroy();
+            this.homeLoadingView = null;
         }
-        if (overlay != null) {
-            overlay.destroy();
-            overlay = null;
+        if (this.overlay != null) {
+            this.overlay.destroy();
+            this.overlay = null;
         }
-        if (myView != null) {
-            myView.destroy();
-            myView = null;
+        if (this.myView != null) {
+            this.myView.destroy();
+            this.myView = null;
         }
-        if (moduleView != null) {
-            moduleView.destroy();
-            moduleView = null;
+        if (this.moduleView != null) {
+            this.moduleView.destroy();
+            this.moduleView = null;
         }
-        if (fourthView instanceof ModuleView) {
-            ((ModuleView) fourthView).destroy();
+        if (this.fourthView instanceof ModuleView) {
+            ((ModuleView) this.fourthView).destroy();
         }
-        if (feed != null) {
-            feed.destroy();
-            feed = null;
+        if (this.feed != null) {
+            this.feed.destroy();
+            this.feed = null;
         }
-        if (dynamic != null) {
-            dynamic.destroy();
-            dynamic = null;
+        if (this.dynamic != null) {
+            this.dynamic.destroy();
+            this.dynamic = null;
         }
-        if (fish != null) {
-            fish.destroy();
-            fish = null;
+        if (this.fish != null) {
+            this.fish.destroy();
+            this.fish = null;
         }
-        fourthView = null;
-        currentView = null;
-        sidebarView = null;
-        fourthId = "settings";
-        fourthTitle = "设置";
-        fourthIcon = android.R.drawable.ic_menu_manage;
-
-        if (root != null) root.removeAllViews();
+        this.fourthView = null;
+        this.currentView = null;
+        this.fourthId = "settings";
+        this.fourthTitle = "设置";
+        this.fourthIcon = android.R.drawable.ic_menu_manage;
+        if (this.root != null) {
+            this.root.removeAllViews();
+        }
         buildShell();
-        currentEntryId = entry;
-        tabBar.setHidden(false, false);
+        this.currentEntryId = entry;
+        this.tabBar.setHidden(false, false);
         selectEntry(entry);
     }
 
     private static String speedLabel(float value) {
-        String text = String.format(java.util.Locale.CHINA, "%.2f", value);
-        text = text.replaceAll("0+$", "").replaceAll("\\.$", "");
-        return text + "x";
+        String text = String.format(Locale.CHINA, "%.2f", Float.valueOf(value));
+        return text.replaceAll("0+$", "").replaceAll("\\.$", "") + "x";
     }
 
     private void chooseFrictionlessSpeed() {
-        float[] values = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f};
-        String[] labels = new String[values.length];
+        final float[] values = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f};
+        final String[] labels = new String[values.length];
         int checked = 0;
         float current = FrictionlessSettings.multiplier(this);
         for (int i = 0; i < values.length; i++) {
             labels[i] = speedLabel(values[i]);
-            if (Math.abs(values[i] - current) < 0.001f) checked = i;
+            if (Math.abs(values[i] - current) < 0.001f) {
+                checked = i;
+            }
         }
-        new AlertDialog.Builder(this)
-            .setTitle("流畅滚动速度")
-            .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                FrictionlessSettings.setMultiplier(this, values[which]);
-                dialog.dismiss();
-                Toast.makeText(this, "已设为 " + labels[which], Toast.LENGTH_SHORT).show();
-            })
-            .show();
+        new AlertDialog.Builder(this).setTitle("流畅滚动速度").setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda7
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i2) {
+                this.f$0.lambda$chooseFrictionlessSpeed$21(values, labels, dialogInterface, i2);
+            }
+        }).show();
     }
 
-    private void showLogin() {
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseFrictionlessSpeed$21(float[] values, String[] labels, DialogInterface dialog, int which) {
+        FrictionlessSettings.setMultiplier(this, values[which]);
+        dialog.dismiss();
+        Toast.makeText(this, "已设为 " + labels[which], 0).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showLogin() {
         showLogin(false);
     }
 
     private void showLogin(boolean mandatory) {
-        if (mandatory && cookies.loggedIn()) return;
-        if (mandatory) {
-            if (loginGateShown) return;
-            loginGateShown = true;
+        if (mandatory && this.cookies.loggedIn()) {
+            return;
         }
-        LoginDialog.show(this, api, () -> {
-            loginGateShown = false;
-            Toast.makeText(this, "登录成功", Toast.LENGTH_SHORT).show();
-            if (following != null) following.reload();
-            if (dynamic != null) dynamic.reload();
-            if (moduleView != null) moduleView.reload();
-            if (myView != null) myView.reload();
-            if (feed != null) feed.onResumeFeed();
+        if (mandatory) {
+            if (this.loginGateShown) {
+                return;
+            } else {
+                this.loginGateShown = true;
+            }
+        }
+        LoginDialog.show(this, this.api, new LoginDialog.OnLogin() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda4
+            @Override // com.o11a1.videotest.LoginDialog.OnLogin
+            public final void onLogin() {
+                this.f$0.lambda$showLogin$22();
+            }
         }, mandatory);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showLogin$22() {
+        this.loginGateShown = false;
+        Toast.makeText(this, "登录成功", 0).show();
+        if (this.following != null) {
+            this.following.reload();
+        }
+        if (this.dynamic != null) {
+            this.dynamic.reload();
+        }
+        if (this.moduleView != null) {
+            this.moduleView.reload();
+        }
+        if (this.myView != null) {
+            this.myView.reload();
+        }
+        if (this.feed != null) {
+            this.feed.onResumeFeed();
+        }
     }
 
     private void chooseTheme() {
         String[] labels = {"跟随系统", "浅色", "深色"};
-        String[] values = {"system", "light", "dark"};
+        final String[] values = {"system", "light", "dark"};
         int checked = 0;
         String current = NativeTheme.themeMode(this);
-        for (int i = 0; i < values.length; i++) if (values[i].equals(current)) checked = i;
-        new AlertDialog.Builder(this)
-            .setTitle("外观")
-            .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                NativeTheme.setThemeMode(this, values[which]);
-                dialog.dismiss();
-                applyThemeInPlace();
-            })
-            .show();
+        for (int i = 0; i < values.length; i++) {
+            if (values[i].equals(current)) {
+                checked = i;
+            }
+        }
+        new AlertDialog.Builder(this).setTitle("外观").setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda35
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i2) {
+                this.f$0.lambda$chooseTheme$23(values, dialogInterface, i2);
+            }
+        }).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseTheme$23(String[] values, DialogInterface dialog, int which) {
+        NativeTheme.setThemeMode(this, values[which]);
+        dialog.dismiss();
+        applyThemeInPlace();
     }
 
     private void chooseQuality() {
-        String[] labels = {"4K", "1080P60", "1080P+", "1080P",
-            "720P60", "720P", "480P", "360P"};
-        int[] values = {120, 116, 112, 80, 74, 64, 32, 16};
-        int checked = 3;
+        final String[] labels = {"1080P60", "1080P+", "1080P", "720P60", "720P", "480P", "360P"};
+        final int[] values = {AppInfoTableDecoder.APPLICATION_INFORMATION_TABLE_ID, 112, 80, 74, 64, 32, 16};
+        int checked = 0;
         int current = NativeTheme.quality(this);
-        for (int i = 0; i < values.length; i++) if (values[i] == current) checked = i;
-        new AlertDialog.Builder(this)
-            .setTitle("默认清晰度")
-            .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                NativeTheme.setQuality(this, values[which]);
-                dialog.dismiss();
-                Toast.makeText(this, "已设为 " + labels[which], Toast.LENGTH_SHORT).show();
-            })
-            .show();
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == current) {
+                checked = i;
+            }
+        }
+        new AlertDialog.Builder(this).setTitle("默认清晰度").setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda9
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i2) {
+                this.f$0.lambda$chooseQuality$24(values, labels, dialogInterface, i2);
+            }
+        }).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseQuality$24(int[] values, String[] labels, DialogInterface dialog, int which) {
+        NativeTheme.setQuality(this, values[which]);
+        dialog.dismiss();
+        Toast.makeText(this, "已设为 " + labels[which], 0).show();
     }
 
     private void showDanmakuSettings() {
-        boolean enabled = NativeTheme.prefs(this).getBoolean("danmaku_enabled", true);
-        new AlertDialog.Builder(this)
-            .setTitle("弹幕设置")
-            .setMultiChoiceItems(new String[]{"默认显示弹幕"}, new boolean[]{enabled},
-                (dialog, which, checked) -> NativeTheme.prefs(this).edit()
-                    .putBoolean("danmaku_enabled", checked).apply())
-            .setPositiveButton("好", null)
-            .show();
-    }
-    private static String qualityLabel(int qn) {
-        if (qn >= 120) return "4K";
-        if (qn >= 116) return "1080P60";
-        if (qn >= 112) return "1080P+";
-        if (qn >= 80) return "1080P";
-        if (qn >= 74) return "720P60";
-        if (qn >= 64) return "720P";
-        if (qn >= 32) return "480P";
-        return "360P";
+        DanmakuSettingsDialog.show(this);
     }
 
-    @Override public void onUserLeaveHint() {
-        if (overlay != null && overlay.isPlaying() && Build.VERSION.SDK_INT >= 26) {
-            PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
-                .setAspectRatio(new Rational(16, 9));
+    private static String qualityLabel(int qn) {
+        if (qn >= 116) {
+            return "1080P60";
+        }
+        if (qn >= 112) {
+            return "1080P+";
+        }
+        if (qn >= 80) {
+            return "1080P";
+        }
+        if (qn >= 74) {
+            return "720P60";
+        }
+        if (qn >= 64) {
+            return "720P";
+        }
+        return qn >= 32 ? "480P" : "360P";
+    }
+
+    @Override // android.app.Activity
+    public void onUserLeaveHint() {
+        if (this.overlay != null && this.overlay.isPlaying()) {
+            PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9));
             enterPictureInPictureMode(builder.build());
         }
         super.onUserLeaveHint();
     }
 
-    @Override public void onPictureInPictureModeChanged(boolean inPip, Configuration config) {
+    @Override // android.app.Activity
+    public void onPictureInPictureModeChanged(boolean inPip, Configuration config) {
         super.onPictureInPictureModeChanged(inPip, config);
-        if (overlay != null) overlay.setPipMode(inPip);
-        content.setVisibility(inPip ? View.GONE : View.VISIBLE);
-        tabBar.setVisibility(inPip ? View.GONE : View.VISIBLE);
-        root.setBackgroundColor(inPip ? Color.BLACK : NativeTheme.background(this));
-        if (!inPip && isFinishing() && overlay != null) overlay.close();
-    }
-
-    @Override protected void onPause() {
-        super.onPause();
-        if (feed != null && !isInPictureInPictureMode()) feed.onPauseFeed();
-    }
-
-    @Override protected void onStop() {
-        super.onStop();
-        if (overlay != null && !isInPictureInPictureMode() && isFinishing()) {
-            overlay.close();
+        if (this.overlay != null) {
+            this.overlay.setPipMode(inPip);
         }
-    }
-
-    @Override protected void onResume() {
-        super.onResume();
-        updateTabBarStyle();
-        if (feed != null && !isInPictureInPictureMode()) feed.onResumeFeed();
-    }
-
-    @Override public void onBackPressed() {
-        if (profileDialog != null && profileDialog.isShowing()) {
-            profileDialog.dismiss();
+        this.content.setVisibility(inPip ? 8 : 0);
+        this.tabBar.setVisibility(inPip ? 8 : 0);
+        this.root.setBackgroundColor(inPip ? ViewCompat.MEASURED_STATE_MASK : NativeTheme.background(this));
+        if (inPip || !isFinishing() || this.overlay == null) {
             return;
         }
-        if (myView != null) {
+        this.overlay.close();
+    }
+
+    @Override // android.app.Activity
+    protected void onPause() {
+        super.onPause();
+        if (this.feed == null || isInPictureInPictureMode()) {
+            return;
+        }
+        this.feed.onPauseFeed();
+    }
+
+    @Override // android.app.Activity
+    protected void onStop() {
+        super.onStop();
+        if (this.overlay != null && !isInPictureInPictureMode() && isFinishing()) {
+            this.overlay.close();
+        }
+    }
+
+    @Override // android.app.Activity
+    protected void onResume() {
+        super.onResume();
+        requestHighRefreshRate();
+        updateTabBarStyle();
+        if (this.feed != null && !isInPictureInPictureMode() && this.currentView == this.feed) {
+            this.feed.onResumeFeed();
+        }
+    }
+
+    private boolean gestureNavigation() {
+        try {
+            return Settings.Secure.getInt(getContentResolver(), "navigation_mode", 0) == 2;
+        } catch (Throwable th) {
+            return false;
+        }
+    }
+
+    private void installNetworkMonitor() {
+        try {
+            ConnectivityManager manager = (ConnectivityManager) getSystemService("connectivity");
+            if (manager == null) {
+                return;
+            }
+            this.networkCallback = new ConnectivityManager.NetworkCallback() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity.4
+                @Override // android.net.ConnectivityManager.NetworkCallback
+                public void onAvailable(Network network) {
+                    MainActivity.this.resetNetworkState();
+                }
+
+                @Override // android.net.ConnectivityManager.NetworkCallback
+                public void onLost(Network network) {
+                    MainActivity.this.resetNetworkState();
+                }
+            };
+            manager.registerDefaultNetworkCallback(this.networkCallback);
+        } catch (Throwable th) {
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void resetNetworkState() {
+        CookieStore.resetNetwork();
+        ImageGlideModule.resetNetwork();
+        try {
+            MediaProxy.get(this).resetNetwork();
+        } catch (Throwable th) {
+        }
+    }
+
+    private void installBackGuard() {
+        if (Build.VERSION.SDK_INT >= 33 && gestureNavigation()) {
+            this.backGuard = new OnBackInvokedCallback() {
+        final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda1
+                @Override // android.window.OnBackInvokedCallback
+                public final void onBackInvoked() {
+                    this.f$0.lambda$installBackGuard$25();
+                }
+            };
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this.backGuard);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$installBackGuard$25() {
+        Log.i("O11A1Back", "guard overlay=" + (this.overlay != null));
+        if (this.profileDialog != null && this.profileDialog.isShowing()) {
+            this.profileDialog.dismiss();
+            return;
+        }
+        if (this.myView != null) {
             closeMyView();
             return;
         }
-        if (moduleView != null) {
+        if (this.moduleView != null) {
             closeModuleView();
             return;
         }
-        if (feed != null && feed.isSearchOpen()) {
-            feed.closeSearchFromHost();
+        if (this.feed != null && this.feed.isSearchOpen()) {
+            this.feed.closeSearchFromHost();
             return;
         }
-        if (overlay != null) {
-            overlay.close();
+        if (this.overlay != null) {
+            this.overlay.handleSystemBack();
             return;
         }
-        if (tabBar != null && tabBar.isExpanded()) {
-            tabBar.collapse();
+        if (returnToPreviousTab()) {
             return;
         }
-        super.onBackPressed();
+        if (this.tabBar != null && this.tabBar.isExpanded()) {
+            this.tabBar.collapse();
+        } else {
+            if (isToolbarRootPage()) {
+                return;
+            }
+            finish();
+        }
     }
 
-    @Override protected void onDestroy() {
-        if (homeLoadingView != null) {
-            root.removeView(homeLoadingView);
-            homeLoadingView.destroy();
-            homeLoadingView = null;
+    @Override // android.app.Activity
+    public void onBackPressed() {
+        Log.i("O11A1Back", "onBackPressed overlay=" + (this.overlay != null));
+        if (this.profileDialog != null && this.profileDialog.isShowing()) {
+            this.profileDialog.dismiss();
+            return;
         }
-        if (profileDialog != null) {
-            profileDialog.dismiss();
-            profileDialog = null;
+        if (this.myView != null) {
+            closeMyView();
+            return;
         }
-        if (feed != null) feed.destroy();
-        if (dynamic != null) dynamic.destroy();
-        if (fish != null) fish.destroy();
-        if (myView != null) {
-            myView.destroy();
-            myView = null;
+        if (this.moduleView != null) {
+            closeModuleView();
+            return;
         }
-        if (moduleView != null) {
-            moduleView.destroy();
-            moduleView = null;
+        if (this.feed != null && this.feed.isSearchOpen()) {
+            this.feed.closeSearchFromHost();
+            return;
         }
-        if (overlay != null) {
-            overlay.destroy();
-            overlay = null;
+        if (this.overlay != null) {
+            this.overlay.handleSystemBack();
+            return;
+        }
+        if (returnToPreviousTab()) {
+            return;
+        }
+        if (this.tabBar != null && this.tabBar.isExpanded()) {
+            this.tabBar.collapse();
+        } else {
+            if (isToolbarRootPage()) {
+                return;
+            }
+            super.onBackPressed();
+        }
+    }
+
+    private boolean isToolbarRootPage() {
+        if (this.overlay != null || this.myView != null || this.moduleView != null) {
+            return false;
+        }
+        if (this.profileDialog != null && this.profileDialog.isShowing()) {
+            return false;
+        }
+        if (this.feed == null || !this.feed.isSearchOpen()) {
+            return (this.tabBar == null || !this.tabBar.isExpanded()) && this.currentView != null;
+        }
+        return false;
+    }
+
+    @Override // android.app.Activity
+    protected void onDestroy() {
+        if (this.networkCallback != null) {
+            try {
+                ConnectivityManager manager = (ConnectivityManager) getSystemService("connectivity");
+                if (manager != null) {
+                    manager.unregisterNetworkCallback(this.networkCallback);
+                }
+            } catch (Throwable th) {
+            }
+            this.networkCallback = null;
+        }
+        if (this.backGuard != null && Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(this.backGuard);
+            this.backGuard = null;
+        }
+        if (this.homeLoadingView != null) {
+            this.root.removeView(this.homeLoadingView);
+            this.homeLoadingView.destroy();
+            this.homeLoadingView = null;
+        }
+        if (this.profileDialog != null) {
+            this.profileDialog.dismiss();
+            this.profileDialog = null;
+        }
+        if (this.feed != null) {
+            this.feed.destroy();
+        }
+        if (this.dynamic != null) {
+            this.dynamic.destroy();
+        }
+        if (this.fish != null) {
+            this.fish.destroy();
+        }
+        if (this.myView != null) {
+            this.myView.destroy();
+            this.myView = null;
+        }
+        if (this.moduleView != null) {
+            this.moduleView.destroy();
+            this.moduleView = null;
+        }
+        if (this.overlay != null) {
+            this.overlay.destroy();
+            this.overlay = null;
         }
         super.onDestroy();
     }

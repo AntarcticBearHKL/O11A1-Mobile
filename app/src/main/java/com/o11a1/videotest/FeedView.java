@@ -2,312 +2,534 @@ package com.o11a1.videotest;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.graphics.Color;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.Choreographer;
+import android.view.DisplayCutout;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.FrameLayout;
-
-import androidx.annotation.NonNull;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.exoplayer.upstream.CmcdConfiguration;
+import androidx.media3.extractor.metadata.dvbsi.AppInfoTableDecoder;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/**
- * Home feed matching the original web layout: a vertical list of 16:9 cards
- * with a glass information row below each cover, followed by pagination.
- */
+/* JADX INFO: loaded from: classes3.dex */
 final class FeedView extends FrameLayout {
-    interface Host {
-        void onOpenPlayer(VideoItem item, View source, ImmersiveFeedView.Handoff handoff);
-        void onOpenProfile(long mid);
-        void onToolbarHidden(boolean hidden);
-        void onImmersiveChanged(boolean immersive);
-        void onSearchVisibility(boolean visible);
-        void onOpenSidebar();
-        void onFeedReady();
-    }
-
-    private final Context context;
-    private final BiliApi api;
-    private final BiliExtras extras;
-    private final CookieStore cookies;
-    private final Host host;
-    private final RecyclerView list;
-    private FrostedBackdropView topBlur;
-    private View topFade;
-    private LinearLayoutManager layoutManager;
+    private static final int MAX_FEED_ITEMS = 100;
+    private static final String TAG = "O11A1Feed";
     private final CardAdapter adapter;
-    private final ExecutorService pool = Executors.newFixedThreadPool(2);
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private VideoEngine previewEngine;
-    private final List<VideoItem> deferredRows = new ArrayList<>();
-    private final List<VideoItem> items = new ArrayList<>();
-    private ImmersiveFeedView immersive;
-    private boolean immersiveMode = false;
-    private String previewKey = "";
-    private int previewPosition = -1;
-    private int previewToken = 0;
-    private boolean previewEnabled;
-    private int nextPage = 1;
-    private int fresh = 1;
-    private int loadVersion = 0;
-    private boolean loading = false;
-    private boolean hasMore = true;
-    private boolean initialReadyReported = false;
-    private int filterFillPasses = 0;
-    private boolean filterFilling = false;
-    private int filterFillBase = 0;
-    private SearchView searchView;
-    private boolean searchOpen = false;
+    private final BiliApi api;
+    private final Context context;
+    private final CookieStore cookies;
+    private final List<VideoItem> deferredRows;
+    private final Choreographer.FrameCallback driveFrame;
+    private final BiliExtras extras;
+    private boolean feedMovingAtTouch;
+    private boolean feedPaused;
+    private int filterFillBase;
+    private int filterFillPasses;
+    private boolean filterFilling;
+    private long frameLastNs;
+    private int fresh;
+    private boolean frictionlessActive;
+    private long frictionlessLastAt;
+    private int frictionlessLastOffset;
+    private int frictionlessLoadAttempts;
+    private boolean frictionlessLocked;
+    private boolean frictionlessMonitoring;
+    private boolean frictionlessPending;
+    private float frictionlessRemainder;
+    private final int frictionlessSlop;
+    private float frictionlessSpeed;
+    private long frictionlessStartAt;
     private float gestureDownX;
     private float gestureDownY;
     private long gestureStartAt;
-    private boolean searchDragging = false;
-    private boolean searchFromLeft = false;
-    private boolean sidebarGesture = false;
-    private boolean toolbarHidden = false;
-    private boolean grid = false;
-    private boolean feedMovingAtTouch = false;
-    private boolean suppressCardTapForTouch = false;
-    private long suppressCardTapUntil = 0;
-    private boolean touching = false;
-    private boolean frictionlessPending = false;
-    private boolean frictionlessMonitoring = false;
-    private boolean frictionlessActive = false;
-    private boolean frictionlessLocked = false;
-    private long frictionlessStartAt = 0;
-    private long frictionlessLastAt = 0;
-    private int frictionlessLastOffset = 0;
-    private float frictionlessSpeed = 0;
-    private int frictionlessLoadAttempts = 0;
-    private float frictionlessRemainder = 0f;
-    private long frameLastNs = 0;
+    private boolean grid;
+    private boolean hasMore;
+    private final Host host;
+    private ImmersiveFeedView immersive;
+    private boolean immersiveMode;
+    private boolean initialReadyReported;
+    private final List<VideoItem> items;
+    private long lastScrollPreviewAt;
+    private LinearLayoutManager layoutManager;
+    private final RecyclerView list;
+    private int loadVersion;
+    private boolean loading;
+    private final Handler main;
+    private final Runnable monitorTick;
+    private int nextPage;
+    private final ExecutorService pool;
+    private int[] previewAvailableQn;
+    private long previewCid;
+    private boolean previewEnabled;
+    private VideoEngine previewEngine;
+    private String previewKey;
+    private int previewPosition;
+    private VideoEngine previewPreloadEngine;
+    private int previewPreloadIndex;
+    private String previewPreloadKey;
+    private String previewPreloadPendingKey;
+    private JSONObject previewPreloadSource;
+    private int previewPreloadToken;
+    private int previewQuality;
+    private String previewQualityLabel;
+    private final Runnable previewRunnable;
+    private JSONObject previewSource;
+    private LoadingStatusView previewStatus;
+    private int previewToken;
+    private boolean searchDragging;
+    private boolean searchFromLeft;
+    private boolean searchOpen;
+    private SearchView searchView;
+    private boolean suppressCardTapForTouch;
+    private long suppressCardTapUntil;
+    private boolean toolbarHidden;
+    private FrostedBackdropView topBlur;
+    private boolean touching;
+    private boolean trimming;
     private VelocityTracker velocityTracker;
-    private final int frictionlessSlop;
-    private final Choreographer.FrameCallback driveFrame = this::driveFrictionless;
-    private final Runnable monitorTick = this::monitorFrictionless;
 
-    FeedView(Context context, BiliApi api, BiliExtras extras, CookieStore cookies, Host host) {
+    interface Host {
+        void onFeedReady();
+
+        void onImmersiveChanged(boolean z);
+
+        void onOpenPlayer(VideoItem videoItem, View view, ImmersiveFeedView.Handoff handoff);
+
+        void onOpenProfile(long j);
+
+        void onSearchVisibility(boolean z);
+
+        void onToolbarHidden(boolean z);
+    }
+
+    FeedView(final Context context, final BiliApi api, BiliExtras extras, CookieStore cookies, final Host host) {
         super(context);
+        boolean z;
+        boolean z2;
+        LinearLayoutManager linearLayoutManager;
+        this.pool = Executors.newFixedThreadPool(2);
+        this.main = new Handler(Looper.getMainLooper());
+        this.previewPreloadKey = "";
+        this.previewPreloadPendingKey = "";
+        this.previewPreloadToken = 0;
+        this.previewPreloadIndex = -1;
+        this.deferredRows = new ArrayList();
+        this.items = new ArrayList();
+        this.immersiveMode = false;
+        this.previewKey = "";
+        this.previewPosition = -1;
+        this.previewToken = 0;
+        this.lastScrollPreviewAt = 0L;
+        this.previewQuality = AppInfoTableDecoder.APPLICATION_INFORMATION_TABLE_ID;
+        this.previewQualityLabel = "";
+        this.previewCid = 0L;
+        this.previewAvailableQn = new int[0];
+        this.nextPage = 1;
+        this.fresh = 1;
+        this.loadVersion = 0;
+        this.loading = false;
+        this.hasMore = true;
+        this.initialReadyReported = false;
+        this.filterFillPasses = 0;
+        this.filterFilling = false;
+        this.filterFillBase = 0;
+        this.trimming = false;
+        this.searchOpen = false;
+        this.searchDragging = false;
+        this.searchFromLeft = false;
+        this.toolbarHidden = false;
+        this.grid = false;
+        this.feedMovingAtTouch = false;
+        this.suppressCardTapForTouch = false;
+        this.suppressCardTapUntil = 0L;
+        this.touching = false;
+        this.frictionlessPending = false;
+        this.frictionlessMonitoring = false;
+        this.frictionlessActive = false;
+        this.frictionlessLocked = false;
+        this.frictionlessStartAt = 0L;
+        this.frictionlessLastAt = 0L;
+        this.frictionlessLastOffset = 0;
+        this.frictionlessSpeed = 0.0f;
+        this.frictionlessLoadAttempts = 0;
+        this.frictionlessRemainder = 0.0f;
+        this.frameLastNs = 0L;
+        this.driveFrame = new Choreographer.FrameCallback() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda1
+            @Override // android.view.Choreographer.FrameCallback
+            public final void doFrame(long j) {
+                this.f$0.driveFrictionless(j);
+            }
+        };
+        this.monitorTick = new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.monitorFrictionless();
+            }
+        };
+        this.previewRunnable = new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.startPreview();
+            }
+        };
         this.context = context;
         this.api = api;
         this.extras = extras;
         this.cookies = cookies;
         this.host = host;
-        fresh = storedFresh();
-        frictionlessSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        this.fresh = storedFresh();
+        this.frictionlessSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         int initialLayout = HomeFeedLayout.mode(context);
-        grid = initialLayout == HomeFeedLayout.GRID;
-        immersiveMode = initialLayout == HomeFeedLayout.IMMERSIVE;
-        previewEnabled = NativeTheme.prefs(context).getBoolean("feed_preview", true);
-        setBackgroundColor(NativeTheme.background(context));
+        if (initialLayout != 1) {
+            z = false;
+        } else {
+            z = true;
+        }
+        this.grid = z;
+        if (initialLayout != 2) {
+            z2 = false;
+        } else {
+            z2 = true;
+        }
+        this.immersiveMode = z2;
+        this.previewEnabled = NativeTheme.prefs(context).getBoolean("feed_preview", true);
+        setBackgroundColor(feedPaper());
         setClipChildren(true);
-
-        list = new RecyclerView(context) {
-            private VelocityTracker touchTracker;
-
-            @Override public boolean dispatchTouchEvent(MotionEvent event) {
-                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    // Any touch that lands on a moving feed is a stop gesture.
-                    // Cancel frictionless and suppress this touch's card tap,
-                    // even when frictionless browsing is disabled and only the
-                    // native RecyclerView fling is running. The next touch,
-                    // starting from rest, clears the flag and taps normally.
-                    touching = true;
-                    suppressCardTapForTouch = isFeedMoving();
-                    stopFrictionless(false);
-                }
-                if (FrictionlessSettings.enabled(context)) {
-                    switch (event.getActionMasked()) {
-                        case MotionEvent.ACTION_DOWN:
-                            if (touchTracker != null) touchTracker.recycle();
-                            touchTracker = VelocityTracker.obtain();
-                            touchTracker.addMovement(event);
-                            break;
-                        case MotionEvent.ACTION_MOVE:
-                            if (touchTracker != null) touchTracker.addMovement(event);
-                            break;
-                        case MotionEvent.ACTION_UP:
-                            if (touchTracker != null) {
-                                touchTracker.addMovement(event);
-                                touchTracker.computeCurrentVelocity(1000);
-                                float vy = touchTracker.getYVelocity();
-                                if (vy < -900f * context.getResources()
-                                    .getDisplayMetrics().density
-                                    && canScrollVertically(1)) {
-                                    frictionlessPending = true;
-                                }
-                                touchTracker.recycle();
-                                touchTracker = null;
-                            }
-                            break;
-                        case MotionEvent.ACTION_CANCEL:
-                            if (touchTracker != null) {
-                                touchTracker.recycle();
-                                touchTracker = null;
-                            }
-                            break;
-                        default:
-                            break;
+        this.list = new AnonymousClass1(context, context);
+        if (this.grid) {
+            linearLayoutManager = new GridLayoutManager(context, 2);
+        } else {
+            linearLayoutManager = new LinearLayoutManager(context);
+        }
+        this.layoutManager = linearLayoutManager;
+        this.list.setLayoutManager(this.layoutManager);
+        this.list.setHasFixedSize(true);
+        this.list.setItemViewCacheSize(8);
+        this.list.setBackgroundColor(feedPaper());
+        this.list.setClipToPadding(false);
+        this.list.setPadding(this.grid ? NativeTheme.dp(context, 2.0f) : 0, topInset(null), this.grid ? NativeTheme.dp(context, 2.0f) : 0, NativeTheme.dp(context, 104.0f) + bottomInset());
+        this.adapter = new CardAdapter();
+        this.list.setAdapter(this.adapter);
+        this.list.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView.2
+            @Override // androidx.recyclerview.widget.RecyclerView.SimpleOnItemTouchListener, androidx.recyclerview.widget.RecyclerView.OnItemTouchListener
+            public boolean onInterceptTouchEvent(RecyclerView recyclerView, MotionEvent event) {
+                if (event.getActionMasked() == 0 && !FeedView.this.immersiveMode && api != null) {
+                    View child = recyclerView.findChildViewUnder(event.getX(), event.getY());
+                    int position = child == null ? -1 : recyclerView.getChildAdapterPosition(child);
+                    if (position >= 0 && position < FeedView.this.items.size()) {
+                        api.prefetchPlayQuality((VideoItem) FeedView.this.items.get(position), NativeTheme.quality(context));
+                        return false;
                     }
+                    return false;
                 }
-                if (event.getActionMasked() == MotionEvent.ACTION_UP
-                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                    touching = false;
-                    if (!isFeedMoving()) schedulePreview();
-                    if (!deferredRows.isEmpty()) {
-                        main.postDelayed(FeedView.this::flushDeferredRows, 120);
-                    }
-                }
-                return super.dispatchTouchEvent(event);
-            }
-        };
-        layoutManager = grid ? new GridLayoutManager(context, 2)
-            : new LinearLayoutManager(context);
-        list.setLayoutManager(layoutManager);
-        list.setBackgroundColor(NativeTheme.background(context));
-        list.setClipToPadding(false);
-        list.setPadding(grid ? NativeTheme.dp(context, 10) : 0, statusBar(),
-            grid ? NativeTheme.dp(context, 10) : 0,
-            NativeTheme.dp(context, 104) + bottomInset());
-        adapter = new CardAdapter();
-        list.setAdapter(adapter);
-        addView(list, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        list.setVisibility(immersiveMode ? GONE : VISIBLE);
-
-        immersive = new ImmersiveFeedView(context, api, cookies, new ImmersiveFeedView.Listener() {
-            @Override public void onOpen(VideoItem item, View source,
-                                         ImmersiveFeedView.Handoff handoff) {
-                if (host != null) host.onOpenPlayer(item, source, handoff);
-            }
-
-            @Override public void onProfile(long mid) {
-                if (host != null) host.onOpenProfile(mid);
-            }
-
-            @Override public void onNeedMore() {
-                load(false);
-            }
-
-            @Override public void onToolbarHidden(boolean hidden) {
-                toolbarHidden = hidden;
-                if (host != null) host.onToolbarHidden(hidden);
+                return false;
             }
         });
-        immersive.setVisibility(immersiveMode ? VISIBLE : GONE);
-        addView(immersive, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        if (immersiveMode) immersive.start();
+        addView(this.list, new FrameLayout.LayoutParams(-1, -1));
+        this.list.setVisibility(this.immersiveMode ? 8 : 0);
+        this.immersive = new ImmersiveFeedView(context, api, cookies, new ImmersiveFeedView.Listener() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView.3
+            @Override // com.o11a1.videotest.ImmersiveFeedView.Listener
+            public void onOpen(VideoItem item, View source, ImmersiveFeedView.Handoff handoff) {
+                if (host != null) {
+                    host.onOpenPlayer(item, source, handoff);
+                }
+            }
 
-        // iOS uses a real material blur behind the status bar; the old opaque
-        // gradient looked like a flat white/black strip.
-        int topHeight = statusBar() + NativeTheme.dp(context, 18);
-        topBlur = new FrostedBackdropView(context);
-        topBlur.setClickable(false);
-        addView(topBlur, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
-        topFade = new View(context);
-        android.graphics.drawable.GradientDrawable fadeDrawable =
-            new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x00FFFFFF & NativeTheme.background(context),
-                    NativeTheme.background(context)});
-        topFade.setBackground(fadeDrawable);
-        topFade.setClickable(false);
-        addView(topFade, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
-        topBlur.setVisibility(immersiveMode ? GONE : VISIBLE);
-        topFade.setVisibility(immersiveMode ? GONE : VISIBLE);
+            @Override // com.o11a1.videotest.ImmersiveFeedView.Listener
+            public void onProfile(long mid) {
+                if (host != null) {
+                    host.onOpenProfile(mid);
+                }
+            }
 
-        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override // com.o11a1.videotest.ImmersiveFeedView.Listener
+            public void onNeedMore() {
+                FeedView.this.load(false);
+            }
+
+            @Override // com.o11a1.videotest.ImmersiveFeedView.Listener
+            public void onToolbarHidden(boolean hidden) {
+                FeedView.this.toolbarHidden = hidden;
+                if (host != null) {
+                    host.onToolbarHidden(hidden);
+                }
+            }
+        });
+        this.immersive.setVisibility(this.immersiveMode ? 0 : 8);
+        addView(this.immersive, new FrameLayout.LayoutParams(-1, -1));
+        if (this.immersiveMode) {
+            this.immersive.start();
+        }
+        int topHeight = topInset(null) + NativeTheme.dp(context, 14.0f);
+        this.topBlur = new FrostedBackdropView(context);
+        this.topBlur.setClickable(false);
+        this.topBlur.setSource(this.list);
+        this.topBlur.setFadeBottom(true);
+        this.topBlur.setGpuBlurEnabled(false);
+        this.topBlur.setTint(NativeTheme.glassChromeColor(context));
+        addView(this.topBlur, new FrameLayout.LayoutParams(-1, topHeight));
+        this.topBlur.setVisibility(this.immersiveMode ? 8 : 0);
+        setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda4
+            @Override // android.view.View.OnApplyWindowInsetsListener
+            public final WindowInsets onApplyWindowInsets(View view, WindowInsets windowInsets) {
+                return this.f$0.lambda$new$0(view, windowInsets);
+            }
+        });
+        requestApplyInsets();
+        this.list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView.4
             private int lastDy = 0;
 
-            @Override public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                // Douyin mode owns a fixed toolbar; this hidden list must not
-                // hide or show it while the immersive feed is active.
-                if (immersiveMode) return;
-                if (isFrictionless()) {
-                    if (!toolbarHidden) {
-                        toolbarHidden = true;
+            @Override // androidx.recyclerview.widget.RecyclerView.OnScrollListener
+            public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
+                if (FeedView.this.immersiveMode) {
+                    return;
+                }
+                if (FeedView.this.isFrictionless()) {
+                    if (!FeedView.this.toolbarHidden) {
+                        FeedView.this.toolbarHidden = true;
                         host.onToolbarHidden(true);
                     }
-                } else if (dy > 4 && !toolbarHidden
-                    && layoutManager.findFirstVisibleItemPosition() > 0) {
-                    toolbarHidden = true;
+                } else if (dy > 4 && !FeedView.this.toolbarHidden && FeedView.this.layoutManager.findFirstVisibleItemPosition() > 0) {
+                    FeedView.this.toolbarHidden = true;
                     host.onToolbarHidden(true);
-                } else if (dy < -4 && toolbarHidden) {
-                    toolbarHidden = false;
+                } else if (dy < -4 && FeedView.this.toolbarHidden) {
+                    FeedView.this.toolbarHidden = false;
                     host.onToolbarHidden(false);
                 }
-                pausePreviewIfOffscreen();
-                if (!isFrictionless()) maybeLoadMore();
+                FeedView.this.pausePreviewIfOffscreen();
+                int scrollState = FeedView.this.list.getScrollState();
+                if (scrollState == 1 || scrollState == 2) {
+                    FeedView.this.scheduleScrollPreview();
+                }
+                if (!FeedView.this.isFrictionless()) {
+                    FeedView.this.maybeLoadMore();
+                }
             }
 
-            @Override public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int state) {
-                if (state == RecyclerView.SCROLL_STATE_DRAGGING) {
-                    stopFrictionless(false);
-                    previewHidden(true);
-                    if (previewEngine != null) previewEngine.pause();
-                } else if (state == RecyclerView.SCROLL_STATE_SETTLING) {
-                    if (frictionlessPending && FrictionlessSettings.enabled(context)) {
-                        frictionlessPending = false;
-                        beginFrictionlessMonitor();
+            @Override // androidx.recyclerview.widget.RecyclerView.OnScrollListener
+            public void onScrollStateChanged(RecyclerView recyclerView, int state) {
+                if (state == 1) {
+                    FeedView.this.stopFrictionless(false);
+                    FeedView.this.scheduleScrollPreview();
+                    return;
+                }
+                if (state == 2) {
+                    if (FeedView.this.frictionlessPending && FrictionlessSettings.enabled(context)) {
+                        FeedView.this.frictionlessPending = false;
+                        FeedView.this.beginFrictionlessMonitor();
+                        return;
                     }
-                } else if (state == RecyclerView.SCROLL_STATE_IDLE) {
-                    frictionlessPending = false;
-                    if (frictionlessActive || frictionlessMonitoring) return;
-                    schedulePreview();
-                    flushDeferredRows();
-                    maybeLoadMore();
+                    return;
+                }
+                if (state == 0) {
+                    FeedView.this.frictionlessPending = false;
+                    if (FeedView.this.frictionlessActive || FeedView.this.frictionlessMonitoring) {
+                        return;
+                    }
+                    FeedView.this.schedulePreview();
+                    FeedView.this.flushDeferredRows();
+                    FeedView.this.maybeLoadMore();
+                    FeedView.this.trimIfNeeded();
                 }
             }
         });
+        post(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda5
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.loadInitial();
+            }
+        });
+    }
 
-        post(this::loadInitial);
+    /* JADX INFO: renamed from: com.o11a1.videotest.FeedView$1, reason: invalid class name */
+    class AnonymousClass1 extends RecyclerView {
+        private VelocityTracker touchTracker;
+        final /* synthetic */ Context val$context;
+
+        /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
+        AnonymousClass1(Context context, Context context2) {
+            super(context);
+            this.val$context = context2;
+        }
+
+        @Override // android.view.ViewGroup, android.view.View
+        public boolean dispatchTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == 0) {
+                FeedView.this.touching = true;
+                FeedView.this.suppressCardTapForTouch = FeedView.this.isFeedMoving();
+                FeedView.this.stopFrictionless(false);
+            }
+            if (FrictionlessSettings.enabled(this.val$context)) {
+                switch (event.getActionMasked()) {
+                    case 0:
+                        if (this.touchTracker != null) {
+                            this.touchTracker.recycle();
+                        }
+                        this.touchTracker = VelocityTracker.obtain();
+                        this.touchTracker.addMovement(event);
+                        break;
+                    case 1:
+                        if (this.touchTracker != null) {
+                            this.touchTracker.addMovement(event);
+                            this.touchTracker.computeCurrentVelocity(1000);
+                            float vy = this.touchTracker.getYVelocity();
+                            if (vy < this.val$context.getResources().getDisplayMetrics().density * (-900.0f) && canScrollVertically(1)) {
+                                FeedView.this.frictionlessPending = true;
+                            }
+                            this.touchTracker.recycle();
+                            this.touchTracker = null;
+                        }
+                        break;
+                    case 2:
+                        if (this.touchTracker != null) {
+                            this.touchTracker.addMovement(event);
+                        }
+                        break;
+                    case 3:
+                        if (this.touchTracker != null) {
+                            this.touchTracker.recycle();
+                            this.touchTracker = null;
+                        }
+                        break;
+                }
+            }
+            if (event.getActionMasked() == 1 || event.getActionMasked() == 3) {
+                FeedView.this.touching = false;
+                if (!FeedView.this.isFeedMoving()) {
+                    FeedView.this.schedulePreview();
+                }
+                if (!FeedView.this.deferredRows.isEmpty()) {
+                    Handler handler = FeedView.this.main;
+                    final FeedView feedView = FeedView.this;
+                    handler.postDelayed(new Runnable() {
+        final AnonymousClass1 f$0 = AnonymousClass1.this; // from class: com.o11a1.videotest.FeedView$1$$ExternalSyntheticLambda0
+                        @Override // java.lang.Runnable
+                        public final void run() {
+                            feedView.flushDeferredRows();
+                        }
+                    }, 120L);
+                }
+            }
+            return super.dispatchTouchEvent(event);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ WindowInsets lambda$new$0(View view, WindowInsets insets) {
+        final FeedView f$0 = FeedView.this;
+        updateTopLayout(insets);
+        return insets;
+    }
+
+    private int feedPaper() {
+        return this.grid ? NativeTheme.feedBackground(this.context) : NativeTheme.background(this.context);
+    }
+
+    private void applyFeedPaper() {
+        int color = feedPaper();
+        setBackgroundColor(color);
+        this.list.setBackgroundColor(color);
+    }
+
+    private void prefetchCovers(int start, int count) {
+        if (this.immersiveMode || this.feedPaused || this.items.isEmpty() || count <= 0) {
+            return;
+        }
+        int first = Math.max(0, Math.min(this.items.size() - 1, start));
+        int end = Math.min(this.items.size(), first + count);
+        for (int i = first; i < end; i++) {
+            VideoItem item = this.items.get(i);
+            if (item != null && item.pic != null && !item.pic.isEmpty()) {
+                Glide.with(this.context).downloadOnly().load(item.pic).diskCacheStrategy(DiskCacheStrategy.DATA).preload();
+            }
+        }
     }
 
     private int bottomInset() {
         int id = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-        return id > 0 ? getResources().getDimensionPixelSize(id) : NativeTheme.dp(context, 24);
+        return id > 0 ? getResources().getDimensionPixelSize(id) : NativeTheme.dp(this.context, 24.0f);
     }
 
     private int statusBar() {
         int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
-        return id > 0 ? getResources().getDimensionPixelSize(id) : NativeTheme.dp(context, 24);
+        return id > 0 ? getResources().getDimensionPixelSize(id) : NativeTheme.dp(this.context, 24.0f);
+    }
+
+    private int topInset(WindowInsets insets) {
+        DisplayCutout cutout;
+        if (insets == null) {
+            insets = getRootWindowInsets();
+        }
+        int top = insets == null ? 0 : insets.getSystemWindowInsetTop();
+        if (Build.VERSION.SDK_INT >= 28 && insets != null && (cutout = insets.getDisplayCutout()) != null) {
+            top = Math.max(top, cutout.getSafeInsetTop());
+        }
+        return top > 0 ? top : statusBar();
+    }
+
+    private void updateTopLayout(WindowInsets insets) {
+        int top = topInset(insets);
+        if (this.list != null) {
+            this.list.setPadding(this.grid ? NativeTheme.dp(this.context, 2.0f) : 0, top, this.grid ? NativeTheme.dp(this.context, 2.0f) : 0, NativeTheme.dp(this.context, 104.0f) + bottomInset());
+        }
+        if (this.topBlur != null) {
+            int height = NativeTheme.dp(this.context, 14.0f) + top;
+            ViewGroup.LayoutParams params = this.topBlur.getLayoutParams();
+            if (params != null && params.height != height) {
+                params.height = height;
+                this.topBlur.setLayoutParams(params);
+            }
+            this.topBlur.setFadeStops(top / height, 1.0f);
+        }
     }
 
     private int storedFresh() {
-        SharedPreferences prefs = context.getSharedPreferences(
-            "o11a1_feed_seed", Context.MODE_PRIVATE);
-        long now = System.currentTimeMillis() / 1000L;
+        int value;
+        SharedPreferences prefs = this.context.getSharedPreferences("o11a1_feed_seed", 0);
+        long now = System.currentTimeMillis() / 1000;
         long last = prefs.getLong("fresh_at", 0L);
-        if (last <= 0L || now - last > 6L * 60L * 60L) return 1;
-        int value = prefs.getInt("fresh_next", 1);
-        return value > 0 ? Math.min(value, 10000) : 1;
+        if (last <= 0 || now - last > 21600 || (value = prefs.getInt("fresh_next", 1)) <= 0) {
+            return 1;
+        }
+        return Math.min(value, 10000);
     }
 
     private void storeFresh(int value) {
-        SharedPreferences prefs = context.getSharedPreferences(
-            "o11a1_feed_seed", Context.MODE_PRIVATE);
-        prefs.edit()
-            .putInt("fresh_next", Math.min(Math.max(1, value), 10000))
-            .putLong("fresh_at", System.currentTimeMillis() / 1000L)
-            .apply();
+        SharedPreferences prefs = this.context.getSharedPreferences("o11a1_feed_seed", 0);
+        prefs.edit().putInt("fresh_next", Math.min(Math.max(1, value), 10000)).putLong("fresh_at", System.currentTimeMillis() / 1000).apply();
     }
 
-    private void loadInitial() {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void loadInitial() {
         load(true);
     }
 
@@ -315,314 +537,805 @@ final class FeedView extends FrameLayout {
         load(true);
     }
 
-    private void load(boolean reset) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void load(boolean reset) {
         load(reset, false);
     }
 
-    private void load(boolean reset, boolean allowCruise) {
-        if (loading || (!hasMore && !reset)) return;
-        if (!reset && isFrictionless() && !allowCruise) return;
-        if (reset) {
-            loadVersion += 1;
-            nextPage = 1;
-            fresh = storedFresh();
-            hasMore = true;
-            filterFillPasses = 0;
-            filterFilling = false;
-            filterFillBase = 0;
-        }
-        loading = true;
-        final int version = loadVersion;
-        final int page = nextPage;
-        final int freshIndex = fresh;
-        final int fetchRow = 1 + (Math.max(1, page) - 1) * 5;
-        pool.execute(() -> {
-            JSONObject result = api.recommend(page, 20, freshIndex, fetchRow);
-            if (result == null || !result.optBoolean("ok", false)) {
-                result = api.popular(page, 20);
+    private void load(final boolean reset, final boolean allowCruise) {
+        if (!this.loading) {
+            if (!this.hasMore && !reset) {
+                return;
             }
-            final JSONObject value = result;
-            main.post(() -> {
-                if (version != loadVersion) return;
-                loading = false;
-                if (value == null || !value.optBoolean("ok", false)) {
-                    if (reset || adapter.getItemCount() == 0) reportInitialReady();
-                    return;
-                }
-                List<VideoItem> rawRows = parseItems(value);
-                List<VideoItem> rows = FeedFilterSettings.filter(context, rawRows);
-                hasMore = !rawRows.isEmpty();
-                nextPage += 1;
-                fresh += 1;
-                storeFresh(fresh);
+            if (reset || !isFrictionless() || allowCruise) {
                 if (reset) {
-                    deferredRows.clear();
-                    items.clear();
-                    items.addAll(rows);
-                    adapter.setItems(rows);
-                    list.scrollToPosition(0);
-                    syncImmersive();
-                    if (!FeedFilterSettings.isActive(context) || !rows.isEmpty()) {
-                        reportInitialReady();
-                    }
-                    fillFilteredFeed(0);
-                } else {
-                    if (isFrictionless() && !allowCruise) {
-                        deferredRows.addAll(rows);
-                        return;
-                    }
-                    int appendStart = adapter.getItemCount();
-                    adapter.append(rows);
-                    items.addAll(rows);
-                    syncImmersive();
-                    if (allowCruise) frictionlessLoadAttempts = 0;
-                    fillFilteredFeed(appendStart);
+                    this.loadVersion++;
+                    this.nextPage = 1;
+                    this.fresh = storedFresh();
+                    this.hasMore = true;
+                    this.filterFillPasses = 0;
+                    this.filterFilling = false;
+                    this.filterFillBase = 0;
                 }
-                if (!immersiveMode) schedulePreview();
-            });
+                this.loading = true;
+                final int version = this.loadVersion;
+                final int page = this.nextPage;
+                final int freshIndex = this.fresh;
+                final int fetchRow = ((Math.max(1, page) - 1) * 5) + 1;
+                this.pool.execute(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda12
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$load$4(page, freshIndex, fetchRow, version, reset, allowCruise);
+                    }
+                });
+            }
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$load$4(final int page, int freshIndex, int fetchRow, final int version, final boolean reset, final boolean allowCruise) {
+        JSONObject result = this.api.recommend(page, 20, freshIndex, fetchRow);
+        final JSONObject value = (result == null || !result.optBoolean("ok", false)) ? this.api.popular(page, 20) : result;
+        this.main.post(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda9
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$load$3(version, value, reset, allowCruise, page);
+            }
         });
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$load$3(int version, JSONObject value, boolean reset, boolean allowCruise, int page) {
+        if (version != this.loadVersion) {
+            return;
+        }
+        this.loading = false;
+        if (value == null || !value.optBoolean("ok", false)) {
+            if (reset || this.adapter.getItemCount() == 0) {
+                reportInitialReady();
+                return;
+            }
+            return;
+        }
+        List<VideoItem> rawRows = parseItems(value);
+        List<VideoItem> rows = FeedFilterSettings.filter(this.context, rawRows);
+        this.hasMore = !rawRows.isEmpty();
+        this.nextPage++;
+        this.fresh++;
+        storeFresh(this.fresh);
+        int warmPage = this.nextPage;
+        int warmFresh = this.fresh;
+        this.api.prefetchRecommend(warmPage, 20, warmFresh, ((Math.max(1, warmPage) - 1) * 5) + 1);
+        if (reset) {
+            this.deferredRows.clear();
+            this.items.clear();
+            this.items.addAll(rows);
+            this.adapter.setItems(rows);
+            this.list.scrollToPosition(0);
+            syncImmersive();
+            this.main.postDelayed(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda14
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$load$1();
+                }
+            }, 250L);
+            this.main.post(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda15
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.prefetchSources();
+                }
+            });
+            if (!FeedFilterSettings.isActive(this.context) || !rows.isEmpty()) {
+                reportInitialReady();
+            }
+            fillFilteredFeed(0);
+        } else {
+            if (isFrictionless() && !allowCruise) {
+                this.deferredRows.addAll(rows);
+                return;
+            }
+            final int appendStart = this.adapter.getItemCount();
+            this.adapter.append(rows);
+            this.items.addAll(rows);
+            this.main.postDelayed(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda16
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$load$2(appendStart);
+                }
+            }, 250L);
+            this.main.post(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda15
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.prefetchSources();
+                }
+            });
+            Log.d(TAG, "append page=" + page + " rows=" + rows.size() + " items=" + this.items.size() + " adapter=" + this.adapter.getItemCount());
+            syncImmersive();
+            if (allowCruise) {
+                this.frictionlessLoadAttempts = 0;
+            }
+            fillFilteredFeed(appendStart);
+        }
+        if (!this.immersiveMode) {
+            schedulePreview();
+        }
+        if (!this.immersiveMode) {
+            this.main.post(new FeedView$$ExternalSyntheticLambda17(this));
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$load$1() {
+        prefetchCovers(0, 12);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$load$2(int appendStart) {
+        prefetchCovers(appendStart, 8);
+    }
+
     private void reportInitialReady() {
-        if (initialReadyReported) return;
-        initialReadyReported = true;
-        host.onFeedReady();
+        if (this.initialReadyReported) {
+            return;
+        }
+        this.initialReadyReported = true;
+        this.host.onFeedReady();
     }
 
     private void fillFilteredFeed(int appendStart) {
-        if (!FeedFilterSettings.isActive(context)) {
-            filterFilling = false;
+        if (!FeedFilterSettings.isActive(this.context)) {
+            this.filterFilling = false;
             reportInitialReady();
             return;
         }
-        if (adapter.getItemCount() > 0) {
+        if (this.adapter.getItemCount() > 0) {
             reportInitialReady();
         }
-        if (!filterFilling) {
-            filterFillBase = appendStart;
+        if (!this.filterFilling) {
+            this.filterFillBase = appendStart;
         }
-        int added = adapter.getItemCount() - filterFillBase;
-        if (added >= 20 || !hasMore || filterFillPasses >= 8) {
-            filterFilling = false;
-            filterFillPasses = 0;
+        int added = this.adapter.getItemCount() - this.filterFillBase;
+        if (added >= 20 || !this.hasMore || this.filterFillPasses >= 8) {
+            this.filterFilling = false;
+            this.filterFillPasses = 0;
             reportInitialReady();
+        } else {
+            this.filterFilling = true;
+            this.filterFillPasses++;
+            this.main.postDelayed(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda13
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$fillFilteredFeed$5();
+                }
+            }, 120L);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$fillFilteredFeed$5() {
+        if (!this.hasMore || this.loading) {
             return;
         }
-        filterFilling = true;
-        filterFillPasses += 1;
-        main.postDelayed(() -> {
-            if (hasMore && !loading) load(false, true);
-        }, 120);
+        load(false, true);
     }
 
     private List<VideoItem> parseItems(JSONObject json) {
         List<VideoItem> rows = new ArrayList<>();
         JSONArray array = json.optJSONArray("items");
-        if (array == null) return rows;
+        if (array == null) {
+            return rows;
+        }
         for (int i = 0; i < array.length(); i++) {
             JSONObject row = array.optJSONObject(i);
-            if (row != null) rows.add(VideoItem.from(row));
+            if (row != null) {
+                rows.add(VideoItem.from(row));
+            }
         }
         return rows;
     }
 
-    private void schedulePreview() {
-        if (!previewEnabled || immersiveMode) return;
-        main.removeCallbacks(previewRunnable);
-        main.postDelayed(previewRunnable, 180);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void schedulePreview() {
+        if (this.feedPaused) {
+            return;
+        }
+        prefetchSources();
+        if (!this.previewEnabled || this.immersiveMode || this.grid) {
+            return;
+        }
+        this.main.removeCallbacks(this.previewRunnable);
+        this.main.postDelayed(this.previewRunnable, 180L);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void scheduleScrollPreview() {
+        if (this.feedPaused || !this.previewEnabled || this.immersiveMode || this.grid || this.searchOpen) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - this.lastScrollPreviewAt < 140) {
+            return;
+        }
+        this.lastScrollPreviewAt = now;
+        this.main.removeCallbacks(this.previewRunnable);
+        this.main.postDelayed(this.previewRunnable, 60L);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void prefetchSources() {
+        if (this.immersiveMode || this.items.isEmpty() || this.api == null) {
+            return;
+        }
+        int first = this.layoutManager == null ? 0 : this.layoutManager.findFirstVisibleItemPosition();
+        if (first < 0) {
+            first = 0;
+        }
+        int qn = NativeTheme.quality(this.context);
+        int end = Math.min(this.items.size(), first + 4);
+        for (int i = first; i < end; i++) {
+            this.api.prefetchPlayQuality(this.items.get(i), qn, i - first < 2);
+        }
     }
 
     void setPreviewEnabled(boolean value) {
-        previewEnabled = value;
-        NativeTheme.prefs(context).edit().putBoolean("feed_preview", value).apply();
+        this.previewEnabled = value;
+        NativeTheme.prefs(this.context).edit().putBoolean("feed_preview", value).apply();
         if (!value) {
-            main.removeCallbacks(previewRunnable);
-            previewToken += 1;
-            previewPosition = -1;
-            if (previewEngine != null) {
-                previewEngine.pause();
+            this.main.removeCallbacks(this.previewRunnable);
+            this.previewToken++;
+            this.previewPosition = -1;
+            stopPreviewPreload();
+            if (this.previewEngine != null) {
+                this.previewEngine.pause();
                 previewHidden(true);
+                return;
             }
-        } else {
-            schedulePreview();
-        }
-    }
-
-    private final Runnable previewRunnable = this::startPreview;
-
-    private void startPreview() {
-        if (!previewEnabled || immersiveMode) return;
-        if (searchOpen || grid || touching || isFeedMoving()
-            || adapter.getItemCount() == 0) return;
-        int first = layoutManager.findFirstVisibleItemPosition();
-        int last = layoutManager.findLastVisibleItemPosition();
-        if (first < 0) return;
-        int viewportCenter = getHeight() / 2 + list.getPaddingTop() - list.getPaddingBottom();
-        int best = -1;
-        int bestDistance = Integer.MAX_VALUE;
-        for (int index = first; index <= last; index++) {
-            View child = layoutManager.findViewByPosition(index);
-            if (child == null) continue;
-            int center = child.getTop() + child.getHeight() / 2;
-            int distance = Math.abs(center - viewportCenter);
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                best = index;
-            }
-        }
-        if (best < 0) return;
-        previewPosition = best;
-        final int previewIndex = best;
-        View child = layoutManager.findViewByPosition(previewIndex);
-        if (!(child instanceof HomeCardView)) return;
-        HomeCardView card = (HomeCardView) child;
-        VideoItem item = card.item();
-        if (item == null || item.bvid.isEmpty()) return;
-        String key = item.bvid + ":" + item.cid;
-        if (previewEngine != null && key.equals(previewKey)
-            && previewEngine.player().getCurrentMediaItem() != null) {
-            previewHidden(false);
-            previewEngine.play();
             return;
         }
-        previewKey = key;
-        previewToken += 1;
-        final int token = previewToken;
-        if (previewEngine == null) {
-            previewEngine = new VideoEngine(context, cookies, true);
-            previewEngine.setListener(new VideoEngine.Listener() {
-                @Override public void onProgress(long positionMs, long durationMs, boolean playing) {}
-                @Override public void onReady() {}
-                @Override public void onFirstFrame() {
-                    if (previewEngine != null) {
-                        previewEngine.view().setAlpha(1f);
-                        previewEngine.view().setVisibility(View.VISIBLE);
-                    }
+        schedulePreview();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void startPreview() {
+        if (this.feedPaused || !this.previewEnabled || this.immersiveMode || this.grid || this.searchOpen || this.adapter.getItemCount() == 0) {
+            return;
+        }
+        int first = this.layoutManager.findFirstVisibleItemPosition();
+        int last = this.layoutManager.findLastVisibleItemPosition();
+        if (first < 0) {
+            return;
+        }
+        int middleTop = getHeight() / 3;
+        int middleBottom = (getHeight() * 2) / 3;
+        int best = -1;
+        int bestOverlap = 0;
+        for (int index = first; index <= last; index++) {
+            View child = this.layoutManager.findViewByPosition(index);
+            if (child instanceof HomeCardView) {
+                FrameLayout host = ((HomeCardView) child).mediaHost();
+                int top = child.getTop() + host.getTop();
+                int bottom = host.getHeight() + top;
+                int overlap = Math.min(bottom, middleBottom) - Math.max(top, middleTop);
+                if (overlap > bestOverlap) {
+                    bestOverlap = overlap;
+                    best = index;
                 }
-                @Override public void onError(String message) {
-                    if (previewEngine != null) {
-                        previewEngine.view().setAlpha(0f);
-                        previewEngine.view().setVisibility(View.INVISIBLE);
-                    }
+            }
+        }
+        if (best < 0) {
+            this.previewPosition = -1;
+            previewHidden(true);
+            if (this.previewEngine != null) {
+                this.previewEngine.pause();
+                return;
+            }
+            return;
+        }
+        this.previewPosition = best;
+        final int previewIndex = best;
+        View child2 = this.layoutManager.findViewByPosition(previewIndex);
+        FrameLayout mediaHost = null;
+        VideoItem item = null;
+        if (child2 instanceof HomeCardView) {
+            HomeCardView card = (HomeCardView) child2;
+            mediaHost = card.mediaHost();
+            item = card.item();
+        }
+        if (mediaHost == null || item == null) {
+            return;
+        }
+        if (item.bvid.isEmpty()) {
+            return;
+        }
+        final VideoItem previewItem = item;
+        String key = item.bvid + ":" + item.cid;
+        if (this.previewEngine == null || !key.equals(this.previewKey) || this.previewEngine.player().getCurrentMediaItem() == null) {
+            if (adoptPreviewPreload(mediaHost, item, key, previewIndex)) {
+                return;
+            }
+            this.previewKey = key;
+            this.previewToken++;
+            final int token = this.previewToken;
+            if (this.previewEngine == null) {
+                this.previewEngine = new VideoEngine(this.context, this.cookies, true);
+                bindPreviewListener(this.previewEngine);
+            }
+            this.previewEngine.setFitMode();
+            previewHidden(true);
+            if (this.previewEngine.view().getParent() instanceof ViewGroup) {
+                ((ViewGroup) this.previewEngine.view().getParent()).removeView(this.previewEngine.view());
+            }
+            mediaHost.addView(this.previewEngine.view(), new FrameLayout.LayoutParams(-1, -1));
+            this.previewEngine.view().setAlpha(0.0f);
+            this.previewEngine.view().setVisibility(4);
+            showPreviewResolving(mediaHost);
+            this.pool.execute(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda18
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$startPreview$7(previewItem, token, previewIndex);
                 }
             });
+            return;
         }
-        previewHidden(true);
-        if (previewEngine.view().getParent() instanceof ViewGroup) {
-            ((ViewGroup) previewEngine.view().getParent()).removeView(previewEngine.view());
-        }
-        card.mediaHost().addView(previewEngine.view(), new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        previewEngine.view().setAlpha(0f);
-        previewEngine.view().setVisibility(View.INVISIBLE);
-        pool.execute(() -> {
-            JSONObject result = api.playQuality(item.bvid, item.cid,
-                NativeTheme.previewQuality(context));
-            final JSONObject value = result;
-            main.post(() -> {
-                if (token != previewToken || value == null || !value.optBoolean("ok", false)) return;
-                View current = layoutManager.findViewByPosition(previewIndex);
-                if (current != card) return;
-                String url = value.optString("url", value.optString("remote", ""));
-                String backup = value.optString("backup", value.optString("backupRemote", ""));
-                if (url.isEmpty()) return;
-                String audio = value.optString("audio", "");
-                String audioBackup = value.optString("audioBackup", "");
-                previewEngine.load(url, backup, audio, audioBackup, true, true, true, 0);
-            });
+        previewHidden(false);
+        this.previewEngine.play();
+        schedulePreviewPreload();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startPreview$7(final VideoItem previewItem, final int token, final int previewIndex) {
+        final JSONObject result = this.api.playQuality(previewItem.bvid, previewItem.cid, NativeTheme.previewQuality(this.context));
+        this.main.post(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda21
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$startPreview$6(token, result, previewIndex, previewItem);
+            }
         });
     }
 
-    private void pausePreviewIfOffscreen() {
-        if (previewEngine == null || previewPosition < 0) return;
-        View child = layoutManager.findViewByPosition(previewPosition);
-        int top = list.getPaddingTop();
-        int bottom = list.getHeight() - list.getPaddingBottom();
-        boolean visible = child != null
-            && child.getBottom() > top && child.getTop() < bottom;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startPreview$6(int token, JSONObject value, int previewIndex, VideoItem previewItem) {
+        if (token != this.previewToken || this.feedPaused || value == null) {
+            return;
+        }
+        if (!value.optBoolean("ok", false)) {
+            return;
+        }
+        View current = this.layoutManager.findViewByPosition(previewIndex);
+        if (current == null) {
+            return;
+        }
+        String url = value.optString("url", value.optString("remote", ""));
+        String backup = value.optString("backup", value.optString("backupRemote", ""));
+        if (url.isEmpty()) {
+            return;
+        }
+        String audio = value.optString(MimeTypes.BASE_TYPE_AUDIO, "");
+        String audioBackup = value.optString("audioBackup", "");
+        this.previewSource = value;
+        this.previewQuality = value.optInt("quality", NativeTheme.previewQuality(this.context));
+        this.previewQualityLabel = value.optString("qualityLabel", "");
+        this.previewCid = value.optLong(CmcdConfiguration.KEY_CONTENT_ID, previewItem.cid);
+        this.previewAvailableQn = readQualities(value.optJSONArray("availableQn"));
+        this.previewEngine.load(url, backup, audio, audioBackup, true, false, true, previewStartMs(previewItem), value);
+        FrameLayout statusHost = null;
+        if (current instanceof HomeCardView) {
+            statusHost = ((HomeCardView) current).mediaHost();
+        }
+        showPreviewLoading(statusHost, this.previewEngine);
+    }
+
+    private void bindPreviewListener(final VideoEngine value) {
+        value.setListener(new VideoEngine.Listener() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView.5
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onProgress(long positionMs, long durationMs, boolean playing) {
+                if (FeedView.this.previewEngine != value) {
+                    return;
+                }
+                if (value.player().getPlaybackState() == 2) {
+                    View child = FeedView.this.previewPosition < 0 ? null : FeedView.this.layoutManager.findViewByPosition(FeedView.this.previewPosition);
+                    if (child instanceof HomeCardView) {
+                        FeedView.this.showPreviewLoading(((HomeCardView) child).mediaHost(), value);
+                    }
+                } else if (value.hasRenderedFirstFrame()) {
+                    FeedView.this.hidePreviewStatus();
+                }
+            }
+
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onReady() {
+                if (FeedView.this.previewEngine == value) {
+                    FeedView.this.schedulePreviewPreload();
+                }
+            }
+
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onFirstFrame() {
+                if (FeedView.this.previewEngine != value) {
+                    return;
+                }
+                FeedView.this.previewEngine.view().setAlpha(1.0f);
+                FeedView.this.previewEngine.view().setVisibility(0);
+                FeedView.this.hidePreviewStatus();
+                FeedView.this.schedulePreviewPreload();
+            }
+
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onError(String message) {
+                if (FeedView.this.previewEngine == value) {
+                    FeedView.this.previewEngine.view().setAlpha(0.0f);
+                    FeedView.this.previewEngine.view().setVisibility(4);
+                    FeedView.this.hidePreviewStatus();
+                } else if (FeedView.this.previewPreloadEngine == value) {
+                    FeedView.this.stopPreviewPreload();
+                }
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void schedulePreviewPreload() {
+        if (!this.previewEnabled || this.immersiveMode || this.grid || this.previewPosition < 0 || this.previewPosition + 1 >= this.items.size() || this.api == null) {
+            return;
+        }
+        final VideoItem item = this.items.get(this.previewPosition + 1);
+        if (item.bvid == null || item.bvid.isEmpty()) {
+            return;
+        }
+        final String key = item.bvid + ":" + item.cid;
+        if (this.previewPreloadKey.equals(key) || this.previewPreloadPendingKey.equals(key)) {
+            return;
+        }
+        stopPreviewPreload();
+        final int token = this.previewPreloadToken + 1;
+        this.previewPreloadToken = token;
+        this.previewPreloadPendingKey = key;
+        final int index = this.previewPosition + 1;
+        this.pool.execute(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda20
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$schedulePreviewPreload$9(item, token, key, index);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$schedulePreviewPreload$9(VideoItem target, final int token, final String key, final int index) {
+        final JSONObject value = this.api.playQuality(target.bvid, target.cid, NativeTheme.previewQuality(this.context));
+        this.main.post(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$schedulePreviewPreload$8(token, key, value, index);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$schedulePreviewPreload$8(int token, String key, JSONObject value, int index) {
+        if (token == this.previewPreloadToken && this.previewPreloadPendingKey.equals(key)) {
+            this.previewPreloadPendingKey = "";
+            if (value != null && value.optBoolean("ok", false) && !value.optString("url", "").isEmpty()) {
+                String url = value.optString("url", value.optString("remote", ""));
+                String backup = value.optString("backup", value.optString("backupRemote", ""));
+                if (url.isEmpty()) {
+                    return;
+                }
+                VideoEngine engine = new VideoEngine(this.context, this.cookies, true);
+                bindPreviewListener(engine);
+                engine.setFitMode();
+                engine.load(url, backup, value.optString(MimeTypes.BASE_TYPE_AUDIO, ""), value.optString("audioBackup", ""), false, true, true, 0L, value);
+                this.previewPreloadEngine = engine;
+                this.previewPreloadSource = value;
+                this.previewPreloadKey = key;
+                this.previewPreloadIndex = index;
+                if (this.previewPosition == index) {
+                    startPreview();
+                }
+            }
+        }
+    }
+
+    private boolean adoptPreviewPreload(FrameLayout mediaHost, VideoItem item, String key, int index) {
+        if (this.previewPreloadEngine == null || !key.equals(this.previewPreloadKey) || this.previewPreloadIndex != index || this.previewPreloadEngine.player().getCurrentMediaItem() == null || this.previewPreloadEngine.player().getPlayerError() != null) {
+            return false;
+        }
+        final VideoEngine adopted = this.previewPreloadEngine;
+        JSONObject source = this.previewPreloadSource;
+        this.previewPreloadEngine = null;
+        this.previewPreloadSource = null;
+        this.previewPreloadKey = "";
+        this.previewPreloadIndex = -1;
+        this.previewPreloadPendingKey = "";
+        this.previewPreloadToken++;
+        if (this.previewEngine != null) {
+            previewHidden(true);
+            this.previewEngine.release();
+            this.previewEngine = null;
+        }
+        this.previewEngine = adopted;
+        this.previewKey = key;
+        this.previewPosition = index;
+        this.previewSource = source;
+        this.previewQuality = source == null ? NativeTheme.previewQuality(this.context) : source.optInt("quality", NativeTheme.previewQuality(this.context));
+        this.previewQualityLabel = source != null ? source.optString("qualityLabel", "") : "";
+        this.previewCid = source == null ? item.cid : source.optLong(CmcdConfiguration.KEY_CONTENT_ID, item.cid);
+        this.previewAvailableQn = source == null ? new int[0] : readQualities(source.optJSONArray("availableQn"));
+        bindPreviewListener(adopted);
+        adopted.setFitMode();
+        adopted.setMuted(false);
+        adopted.player().setRepeatMode(1);
+        if (adopted.view().getParent() instanceof ViewGroup) {
+            ((ViewGroup) adopted.view().getParent()).removeView(adopted.view());
+        }
+        mediaHost.addView(adopted.view(), new FrameLayout.LayoutParams(-1, -1));
+        adopted.view().setAlpha(0.0f);
+        adopted.view().setVisibility(4);
+        adopted.play();
+        showPreviewLoading(mediaHost, adopted);
+        this.main.postDelayed(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda10
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$adoptPreviewPreload$10(adopted);
+            }
+        }, 160L);
+        schedulePreviewPreload();
+        return true;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$adoptPreviewPreload$10(VideoEngine current) {
+        if (this.previewEngine == current) {
+            current.view().setAlpha(1.0f);
+            current.view().setVisibility(0);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void stopPreviewPreload() {
+        this.previewPreloadToken++;
+        this.previewPreloadPendingKey = "";
+        this.previewPreloadKey = "";
+        this.previewPreloadIndex = -1;
+        this.previewPreloadSource = null;
+        if (this.previewPreloadEngine != null) {
+            this.previewPreloadEngine.release();
+            this.previewPreloadEngine = null;
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public ImmersiveFeedView.Handoff takePreviewHandoff(VideoItem item) {
+        if (this.previewEngine == null || item == null || this.previewKey.isEmpty() || !this.previewKey.equals(item.bvid + ":" + item.cid) || this.previewEngine.player().getCurrentMediaItem() == null || this.previewEngine.player().getPlayerError() != null) {
+            return null;
+        }
+        hidePreviewStatus();
+        ImmersiveFeedView.Handoff handoff = new ImmersiveFeedView.Handoff();
+        handoff.engine = this.previewEngine;
+        handoff.bvid = item.bvid;
+        handoff.cid = this.previewCid > 0 ? this.previewCid : item.cid;
+        handoff.quality = this.previewQuality > 0 ? this.previewQuality : NativeTheme.previewQuality(this.context);
+        handoff.qualityLabel = this.previewQualityLabel;
+        handoff.availableQn = this.previewAvailableQn;
+        handoff.positionMs = Math.max(0L, this.previewEngine.player().getCurrentPosition());
+        handoff.durationMs = Math.max(0L, this.previewEngine.player().getDuration());
+        this.previewEngine = null;
+        this.previewKey = "";
+        this.previewPosition = -1;
+        this.previewSource = null;
+        return handoff;
+    }
+
+    private long previewStartMs(VideoItem item) {
+        if (item == null || item.bvid == null || item.bvid.isEmpty()) {
+            return 0L;
+        }
+        long seconds = Math.max(WatchStore.position(item.bvid, item.cid), Math.max(0, item.progressSec));
+        if (seconds < 5) {
+            return 0L;
+        }
+        if (item.durationSec > 0 && ((long) item.durationSec) - seconds <= 3) {
+            return 0L;
+        }
+        return 1000 * seconds;
+    }
+
+    private static int[] readQualities(JSONArray values) {
+        if (values == null || values.length() == 0) {
+            return new int[0];
+        }
+        int[] out = new int[values.length()];
+        int count = 0;
+        for (int i = 0; i < values.length(); i++) {
+            int qn = values.optInt(i, 0);
+            if (qn > 0) {
+                out[count] = qn;
+                count++;
+            }
+        }
+        return count == out.length ? out : Arrays.copyOf(out, count);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void pausePreviewIfOffscreen() {
+        if (this.previewEngine == null || this.previewPosition < 0) {
+            return;
+        }
+        View child = this.layoutManager.findViewByPosition(this.previewPosition);
+        int top = this.list.getPaddingTop();
+        int bottom = this.list.getHeight() - this.list.getPaddingBottom();
+        boolean visible = child != null && child.getBottom() > top && child.getTop() < bottom;
         if (!visible) {
             previewHidden(true);
-            previewEngine.pause();
+            this.previewEngine.pause();
+        }
+    }
+
+    private LoadingStatusView ensurePreviewStatus(FrameLayout host) {
+        if (this.previewStatus == null) {
+            this.previewStatus = new LoadingStatusView(this.context, true);
+        }
+        LoadingStatusView status = this.previewStatus;
+        if (status.getParent() instanceof ViewGroup && status.getParent() != host) {
+            ((ViewGroup) status.getParent()).removeView(status);
+        }
+        if (status.getParent() == null) {
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2);
+            params.gravity = 51;
+            params.leftMargin = NativeTheme.dp(this.context, 10.0f);
+            params.topMargin = NativeTheme.dp(this.context, 10.0f);
+            host.addView(status, params);
+        }
+        return status;
+    }
+
+    private void showPreviewResolving(FrameLayout host) {
+        if (host == null) {
+            return;
+        }
+        ensurePreviewStatus(host).showStep(LoadingStatusView.STEP_RESOLVE);
+    }
+
+    private void showPreviewLoading(FrameLayout host, VideoEngine engine) {
+        if (host == null || engine == null) {
+            return;
+        }
+        LoadingStatusView status = ensurePreviewStatus(host);
+        status.bind(engine);
+        status.show();
+    }
+
+    private void hidePreviewStatus() {
+        if (this.previewStatus == null) {
+            return;
+        }
+        this.previewStatus.hide();
+        if (this.previewStatus.getParent() instanceof ViewGroup) {
+            ((ViewGroup) this.previewStatus.getParent()).removeView(this.previewStatus);
         }
     }
 
     private void previewHidden(boolean hidden) {
-        if (previewEngine == null) return;
-        previewEngine.view().setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
+        if (hidden) {
+            hidePreviewStatus();
+        } else if (this.previewEngine != null && this.previewEngine.player().getPlaybackState() == 2) {
+            View child = this.previewPosition < 0 ? null : this.layoutManager.findViewByPosition(this.previewPosition);
+            if (child instanceof HomeCardView) {
+                showPreviewLoading(((HomeCardView) child).mediaHost(), this.previewEngine);
+            }
+        }
+        if (this.previewEngine == null) {
+            return;
+        }
+        this.previewEngine.view().setVisibility(hidden ? 4 : 0);
     }
 
-    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-        if (searchOpen) return false;
+    @Override // android.view.ViewGroup, android.view.View
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        updateSystemGestureExclusions();
+        updateTopLayout(null);
+        requestApplyInsets();
+    }
+
+    @Override // android.view.ViewGroup, android.view.View
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+    }
+
+    @Override // android.view.View
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        updateSystemGestureExclusions();
+        updateTopLayout(null);
+    }
+
+    private void updateSystemGestureExclusions() {
+    }
+
+    @Override // android.view.ViewGroup
+    public boolean onInterceptTouchEvent(MotionEvent event) {
+        if (this.searchOpen) {
+            return false;
+        }
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                gestureDownX = event.getX();
-                gestureDownY = event.getY();
-                gestureStartAt = System.currentTimeMillis();
-                searchDragging = false;
-                sidebarGesture = false;
-                feedMovingAtTouch = isFeedMoving();
+            case 0:
+                this.gestureDownX = event.getX();
+                this.gestureDownY = event.getY();
+                this.gestureStartAt = System.currentTimeMillis();
+                this.searchDragging = false;
+                this.feedMovingAtTouch = isFeedMoving();
                 return false;
-            case MotionEvent.ACTION_MOVE:
-                float dx = event.getX() - gestureDownX;
-                float dy = event.getY() - gestureDownY;
-                float width = Math.max(1, getWidth());
-                boolean leftZone = gestureDownX < width / 6f;
-                boolean rightZone = gestureDownX > width * 5f / 6f;
-                if (!searchDragging && !sidebarGesture && !feedMovingAtTouch
-                    && Math.abs(dx) > NativeTheme.dp(context, 28)
-                    && Math.abs(dx) > Math.abs(dy) * 1.3f) {
-                    if (rightZone && dx < 0) {
-                        beginSearchDrag(false);
-                        searchDragging = true;
-                        return true;
-                    }
-                    if (leftZone && dx > 0) {
-                        beginSearchDrag(true);
-                        searchDragging = true;
-                        return true;
-                    }
-                    if (dx > 0) {
-                        sidebarGesture = true;
-                        return true;
-                    }
-                    return false;
-                }
-                return false;
+            case 1:
             default:
                 return false;
+            case 2:
+                float dx = event.getX() - this.gestureDownX;
+                float dy = event.getY() - this.gestureDownY;
+                float width = Math.max(1, getWidth());
+                boolean leftZone = this.gestureDownX < width / 6.0f;
+                boolean rightZone = this.gestureDownX > (5.0f * width) / 6.0f;
+                if (this.searchDragging || this.feedMovingAtTouch || Math.abs(dx) <= NativeTheme.dp(this.context, 28.0f) || Math.abs(dx) <= Math.abs(dy) * 1.3f) {
+                    return false;
+                }
+                if (rightZone && dx < 0.0f) {
+                    beginSearchDrag(false);
+                    this.searchDragging = true;
+                    return true;
+                }
+                if (leftZone && dx > 0.0f) {
+                    beginSearchDrag(true);
+                    this.searchDragging = true;
+                    return true;
+                }
+                this.suppressCardTapUntil = System.currentTimeMillis() + 600;
+                return false;
         }
     }
 
-    @Override public boolean onTouchEvent(MotionEvent event) {
-        if (sidebarGesture) {
-            if (event.getActionMasked() == MotionEvent.ACTION_UP
-                || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                float dx = event.getX() - gestureDownX;
-                if (dx > getWidth() * 0.12f) host.onOpenSidebar();
-                sidebarGesture = false;
-            }
-            return true;
+    @Override // android.view.View
+    public boolean onTouchEvent(MotionEvent event) {
+        float translation;
+        float fMax;
+        if (!this.searchDragging) {
+            return super.onTouchEvent(event);
         }
-        if (!searchDragging) return super.onTouchEvent(event);
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_MOVE:
-                updateSearchDrag(searchFromLeft
-                    ? Math.max(0, event.getX() - gestureDownX)
-                    : Math.max(0, gestureDownX - event.getX()));
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                float translation = searchFromLeft
-                    ? Math.max(0, event.getX() - gestureDownX)
-                    : Math.max(0, gestureDownX - event.getX());
-                long elapsed = Math.max(1, System.currentTimeMillis() - gestureStartAt);
-                float velocity = translation / (elapsed / 1000f);
-                searchDragging = false;
-                if (translation > getWidth() * 0.26f || velocity > 350f) {
+            case 1:
+            case 3:
+                if (this.searchFromLeft) {
+                    translation = Math.max(0.0f, event.getX() - this.gestureDownX);
+                } else {
+                    translation = Math.max(0.0f, this.gestureDownX - event.getX());
+                }
+                long elapsed = Math.max(1L, System.currentTimeMillis() - this.gestureStartAt);
+                float velocity = translation / (elapsed / 1000.0f);
+                this.searchDragging = false;
+                if (translation > getWidth() * 0.26f || velocity > 350.0f) {
                     openSearch();
                 } else {
                     closeSearch(true);
                 }
+                return true;
+            case 2:
+                if (this.searchFromLeft) {
+                    fMax = Math.max(0.0f, event.getX() - this.gestureDownX);
+                } else {
+                    fMax = Math.max(0.0f, this.gestureDownX - event.getX());
+                }
+                updateSearchDrag(fMax);
                 return true;
             default:
                 return true;
@@ -630,36 +1343,69 @@ final class FeedView extends FrameLayout {
     }
 
     private void beginSearchDrag(boolean fromLeft) {
+        Haptics.tap(this);
         ensureSearch();
-        searchOpen = false;
-        searchFromLeft = fromLeft;
-        suppressCardTapUntil = System.currentTimeMillis() + 600;
-        searchView.setVisibility(View.VISIBLE);
-        searchView.setTranslationX(fromLeft ? -getWidth() : getWidth());
-        list.setTranslationX(0);
+        this.searchOpen = false;
+        this.searchFromLeft = fromLeft;
+        this.suppressCardTapUntil = System.currentTimeMillis() + 600;
+        this.searchView.setVisibility(0);
+        SearchView searchView = this.searchView;
+        int width = getWidth();
+        if (fromLeft) {
+            width = -width;
+        }
+        searchView.setTranslationX(width);
+        this.list.setTranslationX(0.0f);
         previewHidden(true);
-        if (previewEngine != null) previewEngine.pause();
+        if (this.previewEngine != null) {
+            this.previewEngine.pause();
+        }
+        if (!this.immersiveMode || this.immersive == null) {
+            return;
+        }
+        this.immersive.pause();
     }
 
     private void updateSearchDrag(float translation) {
-        if (searchView == null) return;
-        if (searchFromLeft) {
-            searchView.setTranslationX(Math.min(0, -getWidth() + translation));
-            list.setTranslationX(translation * 0.18f);
+        if (this.searchView == null) {
+            return;
+        }
+        if (this.searchFromLeft) {
+            this.searchView.setTranslationX(Math.min(0.0f, (-getWidth()) + translation));
+            this.list.setTranslationX(0.18f * translation);
         } else {
-            searchView.setTranslationX(Math.max(0, getWidth() - translation));
-            list.setTranslationX(-translation * 0.18f);
+            this.searchView.setTranslationX(Math.max(0.0f, getWidth() - translation));
+            this.list.setTranslationX((-translation) * 0.18f);
         }
     }
 
     private void ensureSearch() {
-        if (searchView != null) return;
-        searchView = new SearchView(context, api, item -> {
-            if (searchOpen) closeSearch(false);
-            host.onOpenPlayer(item, null, null);
-        }, this::closeSearchFromButton);
-        addView(searchView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        searchView.setVisibility(View.GONE);
+        if (this.searchView != null) {
+            return;
+        }
+        this.searchView = new SearchView(this.context, this.api, new SearchView.OnOpen() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda0
+            @Override // com.o11a1.videotest.SearchView.OnOpen
+            public final void open(VideoItem videoItem) {
+                this.f$0.lambda$ensureSearch$11(videoItem);
+            }
+        }, new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda11
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.closeSearchFromButton();
+            }
+        });
+        addView(this.searchView, new FrameLayout.LayoutParams(-1, -1));
+        this.searchView.setVisibility(8);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$ensureSearch$11(VideoItem item) {
+        if (this.searchOpen) {
+            closeSearch(false);
+        }
+        this.host.onOpenPlayer(item, null, null);
     }
 
     void openSearchFromHost() {
@@ -668,406 +1414,602 @@ final class FeedView extends FrameLayout {
     }
 
     private void openSearch() {
-        searchOpen = true;
-        searchView.setVisibility(View.VISIBLE);
-        searchView.setTranslationX(0);
-        list.setTranslationX(0);
-        host.onSearchVisibility(true);
-        searchView.focus();
+        this.searchView.animate().cancel();
+        this.searchView.resetForClose();
+        this.searchOpen = true;
+        if (this.immersiveMode && this.immersive != null) {
+            this.immersive.pause();
+        } else if (this.previewEngine != null) {
+            previewHidden(true);
+            this.previewEngine.pause();
+        }
+        this.searchView.setVisibility(0);
+        this.searchView.setTranslationX(0.0f);
+        this.list.setTranslationX(0.0f);
+        this.host.onSearchVisibility(true);
+        this.searchView.focus();
     }
 
-    private void closeSearchFromButton() {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void closeSearchFromButton() {
         closeSearch(true);
     }
 
     private void closeSearch(boolean animate) {
-        if (searchView == null) return;
-        searchOpen = false;
-        host.onSearchVisibility(false);
-        float target = searchFromLeft ? -getWidth() : getWidth();
-        if (animate) {
-            searchView.animate().translationX(target).setDuration(220).withEndAction(() -> {
-                searchView.setVisibility(View.GONE);
-                list.setTranslationX(0);
-                schedulePreview();
-            }).start();
-        } else {
-            searchView.setVisibility(View.GONE);
-            searchView.setTranslationX(target);
-            list.setTranslationX(0);
-            schedulePreview();
-        }
-    }
-
-    private void beginFrictionlessMonitor() {
-        if (frictionlessActive || frictionlessMonitoring) return;
-        if (!FrictionlessSettings.enabled(context)) return;
-        frictionlessMonitoring = true;
-        frictionlessLocked = false;
-        long now = System.currentTimeMillis();
-        frictionlessStartAt = now;
-        frictionlessLastAt = now;
-        frictionlessLastOffset = list.computeVerticalScrollOffset();
-        frictionlessSpeed = 0;
-        frictionlessLoadAttempts = 0;
-        previewHidden(true);
-        if (previewEngine != null) previewEngine.pause();
-        main.removeCallbacks(monitorTick);
-        main.postDelayed(monitorTick, 40);
-    }
-
-    private void monitorFrictionless() {
-        if (!frictionlessMonitoring) return;
-        if (!FrictionlessSettings.enabled(context)) {
-            stopFrictionless(true);
+        if (this.searchView == null) {
             return;
         }
-        long now = System.currentTimeMillis();
-        long elapsed = now - frictionlessLastAt;
-        int offset = list.computeVerticalScrollOffset();
-        if (elapsed >= 40) {
-            float speed = (offset - frictionlessLastOffset) * 1000f / elapsed;
-            frictionlessSpeed = speed;
-            frictionlessLastOffset = offset;
-            frictionlessLastAt = now;
-            float target = FrictionlessSettings.cruisePxPerSecond(context);
-            if (speed > 0 && speed <= target) {
-                lockFrictionless();
+        this.searchOpen = false;
+        this.host.onSearchVisibility(false);
+        float target = -getWidth();
+        if (animate) {
+            this.searchView.animate().translationX(target).setDuration(220L).withEndAction(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda19
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$closeSearch$12();
+                }
+            }).start();
+            this.searchView.prepareForClose();
+            return;
+        }
+        this.searchView.prepareForClose();
+        this.searchView.resetForClose();
+        this.searchView.setVisibility(8);
+        this.searchView.setTranslationX(target);
+        this.list.setTranslationX(0.0f);
+        resumeAfterSearch();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$closeSearch$12() {
+        this.searchView.resetForClose();
+        this.searchView.setVisibility(8);
+        this.list.setTranslationX(0.0f);
+        resumeAfterSearch();
+    }
+
+    private void resumeAfterSearch() {
+        if (this.feedPaused) {
+            return;
+        }
+        if (this.immersiveMode) {
+            if (this.immersive != null) {
+                this.immersive.resume();
                 return;
             }
-        }
-        if (list.getScrollState() == RecyclerView.SCROLL_STATE_IDLE
-            || !list.canScrollVertically(1)
-            || now - frictionlessStartAt > 2500) {
-            stopFrictionless(true);
             return;
         }
-        main.postDelayed(monitorTick, 40);
+        schedulePreview();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void beginFrictionlessMonitor() {
+        if (this.frictionlessActive || this.frictionlessMonitoring || !FrictionlessSettings.enabled(this.context)) {
+            return;
+        }
+        this.frictionlessMonitoring = true;
+        this.frictionlessLocked = false;
+        long now = System.currentTimeMillis();
+        this.frictionlessStartAt = now;
+        this.frictionlessLastAt = now;
+        this.frictionlessLastOffset = this.list.computeVerticalScrollOffset();
+        this.frictionlessSpeed = 0.0f;
+        this.frictionlessLoadAttempts = 0;
+        previewHidden(true);
+        if (this.previewEngine != null) {
+            this.previewEngine.pause();
+        }
+        this.main.removeCallbacks(this.monitorTick);
+        this.main.postDelayed(this.monitorTick, 40L);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void monitorFrictionless() {
+        if (this.frictionlessMonitoring) {
+            if (!FrictionlessSettings.enabled(this.context)) {
+                stopFrictionless(true);
+                return;
+            }
+            long now = System.currentTimeMillis();
+            long elapsed = now - this.frictionlessLastAt;
+            int offset = this.list.computeVerticalScrollOffset();
+            if (elapsed >= 40) {
+                float speed = ((offset - this.frictionlessLastOffset) * 1000.0f) / elapsed;
+                this.frictionlessSpeed = speed;
+                this.frictionlessLastOffset = offset;
+                this.frictionlessLastAt = now;
+                float target = FrictionlessSettings.cruisePxPerSecond(this.context);
+                if (speed > 0.0f && speed <= target) {
+                    lockFrictionless();
+                    return;
+                }
+            }
+            if (this.list.getScrollState() != 0 && this.list.canScrollVertically(1) && now - this.frictionlessStartAt <= 2500) {
+                this.main.postDelayed(this.monitorTick, 40L);
+            } else {
+                stopFrictionless(true);
+            }
+        }
     }
 
     private void lockFrictionless() {
-        frictionlessMonitoring = false;
-        frictionlessLocked = true;
-        frictionlessActive = true;
-        frictionlessLoadAttempts = 0;
-        frictionlessRemainder = 0f;
-        list.stopScroll();
-        frameLastNs = 0;
-        Choreographer.getInstance().removeFrameCallback(driveFrame);
-        Choreographer.getInstance().postFrameCallback(driveFrame);
+        this.frictionlessMonitoring = false;
+        this.frictionlessLocked = true;
+        this.frictionlessActive = true;
+        this.frictionlessLoadAttempts = 0;
+        this.frictionlessRemainder = 0.0f;
+        this.list.stopScroll();
+        this.frameLastNs = 0L;
+        Choreographer.getInstance().removeFrameCallback(this.driveFrame);
+        Choreographer.getInstance().postFrameCallback(this.driveFrame);
     }
 
-    private void driveFrictionless(long frameTimeNanos) {
-        if (!frictionlessActive) return;
-        if (!FrictionlessSettings.enabled(context)) {
-            stopFrictionless(true);
-            return;
-        }
-        if (frameLastNs == 0) {
-            frameLastNs = frameTimeNanos;
-            Choreographer.getInstance().postFrameCallback(driveFrame);
-            return;
-        }
-        float dt = Math.min(0.1f,
-            Math.max(0f, (frameTimeNanos - frameLastNs) / 1_000_000_000f));
-        frameLastNs = frameTimeNanos;
-        if (dt <= 0) {
-            Choreographer.getInstance().postFrameCallback(driveFrame);
-            return;
-        }
-        if (!list.canScrollVertically(1)) {
-            frictionlessRemainder = 0f;
-            if (!deferredRows.isEmpty()) {
-                List<VideoItem> rows = new ArrayList<>(deferredRows);
-                deferredRows.clear();
-                adapter.append(rows);
-                frictionlessLoadAttempts = 0;
-                Choreographer.getInstance().postFrameCallback(driveFrame);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void driveFrictionless(long frameTimeNanos) {
+        if (this.frictionlessActive) {
+            if (!FrictionlessSettings.enabled(this.context)) {
+                stopFrictionless(true);
                 return;
             }
-            if (hasMore) {
-                if (!loading) {
-                    if (frictionlessLoadAttempts < 2) {
-                        frictionlessLoadAttempts += 1;
-                        load(false, true);
-                    } else {
-                        stopFrictionless(true);
-                        return;
-                    }
+            if (this.frameLastNs == 0) {
+                this.frameLastNs = frameTimeNanos;
+                Choreographer.getInstance().postFrameCallback(this.driveFrame);
+                return;
+            }
+            float dt = Math.min(0.1f, Math.max(0.0f, (frameTimeNanos - this.frameLastNs) / 1.0E9f));
+            this.frameLastNs = frameTimeNanos;
+            if (dt <= 0.0f) {
+                Choreographer.getInstance().postFrameCallback(this.driveFrame);
+                return;
+            }
+            if (!this.list.canScrollVertically(1)) {
+                this.frictionlessRemainder = 0.0f;
+                if (!this.deferredRows.isEmpty()) {
+                    List<VideoItem> rows = new ArrayList<>(this.deferredRows);
+                    this.deferredRows.clear();
+                    this.adapter.append(rows);
+                    this.frictionlessLoadAttempts = 0;
+                    Choreographer.getInstance().postFrameCallback(this.driveFrame);
+                    return;
                 }
-                // Keep cruising while the next page is in flight. The new
-                // rows extend the feed and the same frame callback continues.
-                Choreographer.getInstance().postFrameCallback(driveFrame);
+                if (this.hasMore) {
+                    if (!this.loading) {
+                        if (this.frictionlessLoadAttempts < 2) {
+                            this.frictionlessLoadAttempts++;
+                            load(false, true);
+                        } else {
+                            stopFrictionless(true);
+                            return;
+                        }
+                    }
+                    Choreographer.getInstance().postFrameCallback(this.driveFrame);
+                    return;
+                }
+                stopFrictionless(true);
                 return;
             }
-            stopFrictionless(true);
+            this.frictionlessLoadAttempts = 0;
+            this.frictionlessRemainder += FrictionlessSettings.cruisePxPerSecond(this.context) * dt;
+            int delta = (int) this.frictionlessRemainder;
+            if (delta > 0) {
+                this.frictionlessRemainder -= delta;
+                this.list.scrollBy(0, delta);
+            }
+            Choreographer.getInstance().postFrameCallback(this.driveFrame);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void stopFrictionless(boolean restartPreview) {
+        boolean wasActive = this.frictionlessActive || this.frictionlessMonitoring || this.frictionlessPending;
+        this.frictionlessActive = false;
+        this.frictionlessMonitoring = false;
+        this.frictionlessPending = false;
+        this.frictionlessLocked = false;
+        this.frictionlessSpeed = 0.0f;
+        this.frictionlessLoadAttempts = 0;
+        this.frictionlessRemainder = 0.0f;
+        this.main.removeCallbacks(this.monitorTick);
+        Choreographer.getInstance().removeFrameCallback(this.driveFrame);
+        if (wasActive) {
+            this.main.postDelayed(new FeedView$$ExternalSyntheticLambda7(this), 180L);
+            if (restartPreview) {
+                this.main.postDelayed(new Runnable() {
+        final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda8
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.maybeLoadMore();
+                    }
+                }, 260L);
+            }
+        }
+        if (!wasActive || !restartPreview) {
             return;
         }
-        frictionlessLoadAttempts = 0;
-        frictionlessRemainder += FrictionlessSettings.cruisePxPerSecond(context) * dt;
-        int delta = (int) frictionlessRemainder;
-        if (delta > 0) {
-            frictionlessRemainder -= delta;
-            list.scrollBy(0, delta);
-        }
-        Choreographer.getInstance().postFrameCallback(driveFrame);
+        schedulePreview();
     }
 
-    private void stopFrictionless(boolean restartPreview) {
-        boolean wasActive = frictionlessActive || frictionlessMonitoring
-            || frictionlessPending;
-        frictionlessActive = false;
-        frictionlessMonitoring = false;
-        frictionlessPending = false;
-        frictionlessLocked = false;
-        frictionlessSpeed = 0;
-        frictionlessLoadAttempts = 0;
-        frictionlessRemainder = 0f;
-        main.removeCallbacks(monitorTick);
-        Choreographer.getInstance().removeFrameCallback(driveFrame);
-        if (wasActive) {
-            main.postDelayed(this::flushDeferredRows, 180);
-            if (restartPreview) main.postDelayed(this::maybeLoadMore, 260);
-        }
-        if (wasActive && restartPreview) schedulePreview();
+    /* JADX INFO: Access modifiers changed from: private */
+    public boolean isFrictionless() {
+        return this.frictionlessActive || this.frictionlessMonitoring || this.frictionlessPending;
     }
 
-    private boolean isFrictionless() {
-        return frictionlessActive || frictionlessMonitoring || frictionlessPending;
-    }
-
-    private void maybeLoadMore() {
-        if (immersiveMode) return;
-        if (adapter == null || layoutManager == null) return;
-        if (touching || isFeedMoving() || !deferredRows.isEmpty()) return;
-        if (layoutManager.findLastVisibleItemPosition() >= adapter.getItemCount() - 3) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void maybeLoadMore() {
+        if (!this.immersiveMode && this.adapter != null && this.layoutManager != null && !this.touching && !isFeedMoving() && this.deferredRows.isEmpty() && this.layoutManager.findLastVisibleItemPosition() >= this.adapter.getItemCount() - 3) {
             load(false);
         }
     }
 
-    private void flushDeferredRows() {
-        if (deferredRows.isEmpty()) return;
-        if (touching || isFeedMoving()) {
-            main.postDelayed(this::flushDeferredRows, 220);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void flushDeferredRows() {
+        if (this.deferredRows.isEmpty()) {
             return;
         }
-        List<VideoItem> rows = new ArrayList<>(deferredRows);
-        deferredRows.clear();
-        adapter.append(rows);
-        items.addAll(rows);
+        if (this.touching || isFeedMoving()) {
+            this.main.postDelayed(new FeedView$$ExternalSyntheticLambda7(this), 220L);
+            return;
+        }
+        List<VideoItem> rows = new ArrayList<>(this.deferredRows);
+        this.deferredRows.clear();
+        this.adapter.append(rows);
+        this.items.addAll(rows);
         syncImmersive();
-        if (!immersiveMode) schedulePreview();
+        if (!this.immersiveMode) {
+            schedulePreview();
+        }
         maybeLoadMore();
+        trimIfNeeded();
     }
 
     private void syncImmersive() {
-        if (immersive != null) immersive.setItems(new ArrayList<>(items));
+        if (this.immersive != null) {
+            this.immersive.setItems(new ArrayList(this.items));
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void trimIfNeeded() {
+        View anchorView;
+        if (this.immersiveMode || this.loading || this.filterFilling || this.trimming || this.items.size() <= 100 || this.touching || isFeedMoving() || !this.deferredRows.isEmpty() || this.searchOpen || this.layoutManager == null || this.list.getWindowToken() == null) {
+            return;
+        }
+        Log.d(TAG, "trim check items=" + this.items.size() + " moving=" + isFeedMoving() + " loading=" + this.loading);
+        int anchor = this.layoutManager.findFirstVisibleItemPosition();
+        if (anchor < 0 || anchor >= this.items.size() || (anchorView = this.layoutManager.findViewByPosition(anchor)) == null) {
+            return;
+        }
+        int keepAbove = Math.max(0, anchor - 20);
+        int overflow = this.items.size() - 100;
+        int remove = Math.min(overflow, keepAbove);
+        if (this.grid) {
+            remove -= remove % 2;
+        }
+        if (remove < 10) {
+            return;
+        }
+        int anchorOffset = anchorView.getTop() - this.list.getPaddingTop();
+        this.trimming = true;
+        if (this.previewPosition >= 0 && this.previewPosition < remove) {
+            previewHidden(true);
+            if (this.previewEngine != null) {
+                this.previewEngine.pause();
+            }
+            this.previewPosition = -1;
+            this.previewKey = "";
+        }
+        this.items.subList(0, remove).clear();
+        this.adapter.removeFirst(remove);
+        Log.d(TAG, "trim remove=" + remove + " anchor=" + anchor + " left=" + this.items.size());
+        if (this.previewPosition >= 0) {
+            this.previewPosition -= remove;
+        }
+        int newAnchor = anchor - remove;
+        if (newAnchor >= 0 && newAnchor < this.adapter.getItemCount()) {
+            this.layoutManager.scrollToPositionWithOffset(newAnchor, anchorOffset);
+        }
+        this.trimming = false;
+        if (this.immersive != null) {
+            syncImmersive();
+        }
+        this.main.postDelayed(new FeedView$$ExternalSyntheticLambda17(this), 140L);
     }
 
     boolean isImmersiveMode() {
-        return immersiveMode;
+        return this.immersiveMode;
     }
 
     boolean canAdoptImmersiveHandback(String bvid) {
-        return immersiveMode && immersive != null && immersive.isCurrentBvid(bvid);
+        return this.immersiveMode && this.immersive != null && this.immersive.isCurrentBvid(bvid);
     }
 
     void adoptImmersiveHandback(ImmersiveFeedView.Handoff handoff) {
-        if (immersive != null) immersive.adoptPlayerHandback(handoff);
-        else if (handoff != null && handoff.engine != null) handoff.engine.release();
+        if (this.immersive == null) {
+            if (handoff == null || handoff.engine == null) {
+                return;
+            }
+            handoff.engine.release();
+            return;
+        }
+        this.immersive.adoptPlayerHandback(handoff);
     }
 
-    private boolean isFeedMoving() {
-        return frictionlessActive || frictionlessMonitoring || frictionlessPending
-            || (list != null && list.getScrollState() != RecyclerView.SCROLL_STATE_IDLE);
+    /* JADX INFO: Access modifiers changed from: private */
+    public boolean isFeedMoving() {
+        return this.frictionlessActive || this.frictionlessMonitoring || this.frictionlessPending || !(this.list == null || this.list.getScrollState() == 0);
     }
 
     boolean canOpenCard() {
-        return !suppressCardTapForTouch && !isFeedMoving()
-            && System.currentTimeMillis() >= suppressCardTapUntil;
+        return (this.suppressCardTapForTouch || isFeedMoving() || System.currentTimeMillis() < this.suppressCardTapUntil) ? false : true;
     }
 
     void onResumeFeed() {
-        if (immersiveMode) {
-            if (immersive != null) immersive.resume();
+        this.feedPaused = false;
+        this.api.setBackgroundPrefetchPaused(false);
+        if (this.immersiveMode) {
+            if (this.immersive != null) {
+                this.immersive.resume();
+                return;
+            }
             return;
         }
         schedulePreview();
     }
 
     void onPauseFeed() {
-        if (immersiveMode && immersive != null) {
-            immersive.pause();
-            return;
+        this.feedPaused = true;
+        this.api.setBackgroundPrefetchPaused(true);
+        this.previewToken++;
+        this.main.removeCallbacks(this.previewRunnable);
+        stopPreviewPreload();
+        if (this.immersiveMode && this.immersive != null) {
+            this.immersive.pause();
+        } else if (this.previewEngine != null) {
+            previewHidden(true);
+            this.previewEngine.pause();
         }
-        if (previewEngine != null) previewEngine.pause();
     }
 
     void destroy() {
         stopFrictionless(false);
-        deferredRows.clear();
-        previewToken += 1;
-        previewPosition = -1;
-        main.removeCallbacksAndMessages(null);
-        pool.shutdownNow();
-        if (previewEngine != null) {
-            previewEngine.release();
-            previewEngine = null;
+        hidePreviewStatus();
+        this.deferredRows.clear();
+        this.previewToken++;
+        this.previewPosition = -1;
+        stopPreviewPreload();
+        this.main.removeCallbacksAndMessages(null);
+        this.pool.shutdownNow();
+        if (this.previewEngine != null) {
+            this.previewEngine.release();
+            this.previewEngine = null;
         }
-        if (searchView != null) {
-            searchView.destroy();
+        if (this.searchView != null) {
+            this.searchView.destroy();
         }
-        if (immersive != null) {
-            immersive.destroy();
-            immersive = null;
+        if (this.immersive != null) {
+            this.immersive.destroy();
+            this.immersive = null;
         }
     }
 
     boolean isSearchOpen() {
-        return searchOpen;
+        return this.searchOpen;
     }
 
     boolean isGrid() {
-        return grid;
+        return this.grid;
     }
 
     void applyFeedLayoutMode(int mode) {
-        int safe = Math.max(HomeFeedLayout.LIST,
-            Math.min(HomeFeedLayout.IMMERSIVE, mode));
-        boolean nextGrid = safe == HomeFeedLayout.GRID;
-        boolean nextImmersive = safe == HomeFeedLayout.IMMERSIVE;
-        HomeFeedLayout.setMode(context, safe);
-        if (grid == nextGrid && immersiveMode == nextImmersive) return;
-        grid = nextGrid;
-        immersiveMode = nextImmersive;
-        if (host != null) host.onImmersiveChanged(nextImmersive);
-
-        stopFrictionless(false);
-        previewHidden(true);
-        previewPosition = -1;
-        if (previewEngine != null) previewEngine.pause();
-        if (previewEngine != null && previewEngine.view().getParent() instanceof ViewGroup) {
-            ((ViewGroup) previewEngine.view().getParent()).removeView(previewEngine.view());
+        boolean nextGrid;
+        boolean nextImmersive;
+        LinearLayoutManager linearLayoutManager;
+        int safe = Math.max(0, Math.min(2, mode));
+        if (safe != 1) {
+            nextGrid = false;
+        } else {
+            nextGrid = true;
         }
-
-        // Switching the home presentation is a fresh feed: drop the old list,
-        // reset paging, and load page one again from the top.
-        items.clear();
-        deferredRows.clear();
-        adapter.setItems(new ArrayList<>());
-        if (immersive != null) immersive.stop();
-
-        if (immersiveMode) {
-            // Douyin mode owns a fixed chrome: the bottom toolbar never follows
-            // the vertical swipe, so show it whenever this layout opens.
-            if (toolbarHidden) {
-                toolbarHidden = false;
-                if (host != null) host.onToolbarHidden(false);
+        if (safe != 2) {
+            nextImmersive = false;
+        } else {
+            nextImmersive = true;
+        }
+        HomeFeedLayout.setMode(this.context, safe);
+        if (this.grid == nextGrid && this.immersiveMode == nextImmersive) {
+            return;
+        }
+        this.grid = nextGrid;
+        this.immersiveMode = nextImmersive;
+        applyFeedPaper();
+        if (this.host != null) {
+            this.host.onImmersiveChanged(nextImmersive);
+        }
+        stopFrictionless(false);
+        stopPreviewPreload();
+        previewHidden(true);
+        hidePreviewStatus();
+        this.previewPosition = -1;
+        if (this.previewEngine != null) {
+            this.previewEngine.pause();
+        }
+        if (this.previewEngine != null && (this.previewEngine.view().getParent() instanceof ViewGroup)) {
+            ((ViewGroup) this.previewEngine.view().getParent()).removeView(this.previewEngine.view());
+        }
+        if (nextGrid || nextImmersive) {
+            if (this.previewEngine != null) {
+                this.previewEngine.release();
+                this.previewEngine = null;
             }
-            list.setVisibility(GONE);
-            topBlur.setVisibility(GONE);
-            topFade.setVisibility(GONE);
-            if (immersive != null) {
-                immersive.setVisibility(VISIBLE);
-                immersive.setItems(new ArrayList<>());
-                immersive.start();
+            this.previewKey = "";
+            this.previewSource = null;
+            this.previewCid = 0L;
+            this.previewQualityLabel = "";
+            this.previewAvailableQn = new int[0];
+        }
+        this.items.clear();
+        this.deferredRows.clear();
+        this.adapter.setItems(new ArrayList());
+        if (this.immersive != null) {
+            this.immersive.stop();
+        }
+        if (this.immersiveMode) {
+            if (this.toolbarHidden) {
+                this.toolbarHidden = false;
+                if (this.host != null) {
+                    this.host.onToolbarHidden(false);
+                }
+            }
+            this.list.setVisibility(8);
+            this.topBlur.setVisibility(8);
+            if (this.immersive != null) {
+                this.immersive.setVisibility(0);
+                this.immersive.setItems(new ArrayList());
+                this.immersive.start();
             }
         } else {
-            if (immersive != null) immersive.setVisibility(GONE);
-            if (toolbarHidden) {
-                toolbarHidden = false;
-                if (host != null) host.onToolbarHidden(false);
+            if (this.immersive != null) {
+                this.immersive.setVisibility(8);
             }
-            list.setVisibility(VISIBLE);
-            topBlur.setVisibility(VISIBLE);
-            topFade.setVisibility(VISIBLE);
-            layoutManager = grid ? new GridLayoutManager(context, 2)
-                : new LinearLayoutManager(context);
-            list.setLayoutManager(layoutManager);
-            list.setPadding(grid ? NativeTheme.dp(context, 10) : 0, statusBar(),
-                grid ? NativeTheme.dp(context, 10) : 0,
-                NativeTheme.dp(context, 104) + bottomInset());
-            list.scrollToPosition(0);
+            if (this.toolbarHidden) {
+                this.toolbarHidden = false;
+                if (this.host != null) {
+                    this.host.onToolbarHidden(false);
+                }
+            }
+            this.list.setVisibility(0);
+            this.topBlur.setVisibility(0);
+            if (this.grid) {
+                linearLayoutManager = new GridLayoutManager(this.context, 2);
+            } else {
+                linearLayoutManager = new LinearLayoutManager(this.context);
+            }
+            this.layoutManager = linearLayoutManager;
+            this.list.setLayoutManager(this.layoutManager);
+            this.list.setPadding(this.grid ? NativeTheme.dp(this.context, 2.0f) : 0, statusBar(), this.grid ? NativeTheme.dp(this.context, 2.0f) : 0, NativeTheme.dp(this.context, 104.0f) + bottomInset());
+            this.list.scrollToPosition(0);
         }
-        loading = false;
+        this.loading = false;
         load(true);
     }
 
-    void setGrid(boolean value) {
-        applyFeedLayoutMode(value ? HomeFeedLayout.GRID : HomeFeedLayout.LIST);
+    void setGrid(boolean z) {
+        applyFeedLayoutMode(z ? 1 : 0);
     }
 
     void closeSearchFromHost() {
         closeSearch(true);
     }
 
-    private final class CardAdapter extends RecyclerView.Adapter<CardHolder> {
-        private final List<VideoItem> items = new ArrayList<>();
+    /* JADX INFO: Access modifiers changed from: private */
+    final class CardAdapter extends RecyclerView.Adapter<CardHolder> {
+        private final List<VideoItem> items;
+
+        private CardAdapter() {
+            this.items = new ArrayList();
+        }
 
         void setItems(List<VideoItem> values) {
-            items.clear();
-            if (values != null) items.addAll(values);
+            this.items.clear();
+            if (values != null) {
+                this.items.addAll(values);
+            }
             notifyDataSetChanged();
         }
 
         void append(List<VideoItem> values) {
-            if (values == null || values.isEmpty()) return;
-            int start = items.size();
-            items.addAll(values);
+            if (values == null || values.isEmpty()) {
+                return;
+            }
+            int start = this.items.size();
+            this.items.addAll(values);
             notifyItemRangeInserted(start, values.size());
         }
 
-        @NonNull
-        @Override
-        public CardHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            if (grid) {
-                HomeGridCardView card = new HomeGridCardView(context);
-                int margin = NativeTheme.dp(context, 4);
-                RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-                params.setMargins(margin, 0, margin, NativeTheme.dp(context, 8));
+        void removeFirst(int count) {
+            int safe = Math.max(0, Math.min(count, this.items.size()));
+            if (safe == 0) {
+                return;
+            }
+            this.items.subList(0, safe).clear();
+            notifyItemRangeRemoved(0, safe);
+        }
+
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public CardHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            if (FeedView.this.grid) {
+                HomeGridCardView card = new HomeGridCardView(FeedView.this.context);
+                int margin = NativeTheme.dp(FeedView.this.context, 2.0f);
+                RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(-1, -2);
+                params.setMargins(margin, 0, margin, NativeTheme.dp(FeedView.this.context, 8.0f));
                 card.setLayoutParams(params);
                 return new CardHolder(null, card);
             }
-            HomeCardView card = new HomeCardView(context);
-            RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-            params.bottomMargin = NativeTheme.dp(context, 14);
-            card.setLayoutParams(params);
-            return new CardHolder(card, null);
+            HomeCardView card2 = new HomeCardView(FeedView.this.context);
+            RecyclerView.LayoutParams params2 = new RecyclerView.LayoutParams(-1, -2);
+            params2.bottomMargin = NativeTheme.dp(FeedView.this.context, 14.0f);
+            card2.setLayoutParams(params2);
+            return new CardHolder(card2, null);
         }
 
-        @Override
-        public void onBindViewHolder(@NonNull CardHolder holder, int position) {
-            VideoItem item = items.get(position);
-            if (grid && holder.gridCard != null) {
-                holder.gridCard.setItem(item, () -> {
-                    if (!canOpenCard()) return;
-                    host.onOpenPlayer(item, holder.gridCard.mediaHost(), null);
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public void onBindViewHolder(final CardHolder holder, int position) {
+            final VideoItem item = this.items.get(position);
+            if (FeedView.this.grid && holder.gridCard != null) {
+                holder.gridCard.setItem(item, new Runnable() {
+        final CardAdapter f$0 = CardAdapter.this; // from class: com.o11a1.videotest.FeedView$CardAdapter$$ExternalSyntheticLambda0
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$onBindViewHolder$0(item, holder);
+                    }
                 });
             } else if (holder.card != null) {
-                holder.card.setItem(item,
-                    () -> {
-                        if (!canOpenCard()) return;
-                        host.onOpenProfile(item.mid);
-                    },
-                    () -> {
-                        if (!canOpenCard()) return;
-                        host.onOpenPlayer(item, holder.card.mediaHost(), null);
-                    });
+                holder.card.setItem(item, new Runnable() {
+        final CardAdapter f$0 = CardAdapter.this; // from class: com.o11a1.videotest.FeedView$CardAdapter$$ExternalSyntheticLambda1
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$onBindViewHolder$1(item);
+                    }
+                }, new Runnable() {
+        final CardAdapter f$0 = CardAdapter.this; // from class: com.o11a1.videotest.FeedView$CardAdapter$$ExternalSyntheticLambda2
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$onBindViewHolder$2(item, holder);
+                    }
+                });
             }
         }
 
-        @Override
-        public int getItemCount() {
-            return items.size();
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onBindViewHolder$0(VideoItem item, CardHolder holder) {
+            if (FeedView.this.canOpenCard()) {
+                FeedView.this.host.onOpenPlayer(item, holder.gridCard.mediaHost(), FeedView.this.takePreviewHandoff(item));
+            }
         }
 
-        @Override
-        public int getItemViewType(int position) {
-            return grid ? 1 : 0;
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onBindViewHolder$1(VideoItem item) {
+            if (FeedView.this.canOpenCard()) {
+                FeedView.this.host.onOpenProfile(item.mid);
+            }
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onBindViewHolder$2(VideoItem item, CardHolder holder) {
+            if (FeedView.this.canOpenCard()) {
+                FeedView.this.host.onOpenPlayer(item, holder.card.mediaHost(), FeedView.this.takePreviewHandoff(item));
+            }
+        }
+
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public int getItemCount() {
+            return this.items.size();
+        }
+
+        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        public int getItemViewType(int i) {
+            return FeedView.this.grid ? 1 : 0;
         }
     }
 

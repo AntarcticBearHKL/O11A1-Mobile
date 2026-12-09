@@ -1,536 +1,742 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-import android.graphics.Color;
+import android.content.SharedPreferences;
 import android.text.TextUtils;
+import android.util.Log;
 import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
-
+import androidx.core.os.EnvironmentCompat;
+import androidx.core.view.ViewCompat;
+import androidx.media3.common.C;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-
+/* JADX INFO: loaded from: classes3.dex */
 final class DanmakuView extends FrameLayout {
+    private static final int MAX_ACTIVE = 36;
+    private final List<Active> active;
+    private final BiliApi api;
+    private float areaFraction;
+    private long cid;
+    private final Context context;
+    private boolean destroyed;
+    private boolean enabled;
+    private String errorMessage;
+    private boolean errorShowing;
+    private final BiliExtras extras;
+    private int failureCount;
+    private final List<Item> items;
+    private final List<Long> laneFreeAt;
+    private long lastPositionMs;
+    private long loadStartedAt;
+    private int loadToken;
+    private final Runnable loadWatchdog;
+    private boolean loaded;
+    private long loadingCid;
+    private boolean loggedSpawn;
+    private Runnable onEmpty;
+    private ErrorListener onError;
+    private Runnable onRecover;
+    private TraceListener onTrace;
+    private float opacity;
+    private boolean playing;
+    private final ExecutorService pool;
+    private long positionMs;
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefListener;
+    private boolean requestInFlight;
+    private Runnable retryRunnable;
+    private int spawnIndex;
+    private float speedFactor;
+    private float textSizePercent;
+    private final Runnable ticker;
+    private boolean ticking;
+
     interface ErrorListener {
-        void onError(String message);
+        void onError(String str);
     }
 
     interface TraceListener {
-        void onTrace(String message);
+        void onTrace(String str);
     }
 
-    private static final int MAX_ACTIVE = 36;
-
-    private static final class Item {
-        double time;
-        String text;
+    /* JADX INFO: Access modifiers changed from: private */
+    static final class Item {
         int color;
         boolean spawned;
+        String text;
+        double time;
+
+        private Item() {
+        }
     }
 
     private static final class Active {
-        TextView view;
-        long startedAt;
         float laneY;
         float speed;
+        long startedAt;
+        TextView view;
+
+        private Active() {
+        }
     }
 
-    private final Context context;
-    private final BiliApi api;
-    private final BiliExtras extras;
-    private final ExecutorService pool = Executors.newSingleThreadExecutor();
-    private final List<Item> items = new ArrayList<>();
-    private final List<Active> active = new ArrayList<>();
-    private long cid = 0;
-    private long loadingCid = 0;
-    private long positionMs = 0;
-    private long lastPositionMs = 0;
-    private int spawnIndex = 0;
-    private final List<Long> laneFreeAt = new ArrayList<>();
-    private int loadToken = 0;
-    private long loadStartedAt = 0;
-    private int failureCount = 0;
-    private boolean requestInFlight = false;
-    private boolean errorShowing = false;
-    private String errorMessage = "";
-    private Runnable retryRunnable;
-    private boolean enabled = true;
-    private boolean loaded = false;
-    private boolean playing = false;
-    private boolean ticking = false;
-    private boolean destroyed = false;
-    private ErrorListener onError;
-    private Runnable onRecover;
-    private Runnable onEmpty;
-    private TraceListener onTrace;
-    private boolean loggedSpawn = false;
-    private final Runnable loadWatchdog = () -> {
-        if (destroyed() || loaded || cid <= 0 || !enabled || errorShowing) return;
-        errorShowing = true;
-        errorMessage = "弹幕加载超时：12 秒内没有收到任何数据";
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0(SharedPreferences sharedPreferences, String key) {
+        final DanmakuView f$0 = DanmakuView.this;
+        if (key == null || key.startsWith("danmaku_")) {
+            applyStoredSettings();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$1() {
+        final DanmakuView f$0 = DanmakuView.this;
+        if (destroyed() || this.loaded || this.cid <= 0 || !this.enabled || this.errorShowing) {
+            return;
+        }
+        this.errorShowing = true;
+        this.errorMessage = "弹幕加载超时：12 秒内没有收到任何数据";
         trace("等待 12 秒仍无响应");
-        if (onError != null) onError.onError(errorMessage);
-    };
-    private final Runnable ticker = this::tick;
+        if (this.onError != null) {
+            this.onError.onError(this.errorMessage);
+        }
+    }
 
     DanmakuView(Context context, BiliApi api, BiliExtras extras) {
         super(context);
+        this.pool = Executors.newSingleThreadExecutor();
+        this.items = new ArrayList();
+        this.active = new ArrayList();
+        this.cid = 0L;
+        this.loadingCid = 0L;
+        this.positionMs = 0L;
+        this.lastPositionMs = 0L;
+        this.spawnIndex = 0;
+        this.laneFreeAt = new ArrayList();
+        this.loadToken = 0;
+        this.loadStartedAt = 0L;
+        this.failureCount = 0;
+        this.requestInFlight = false;
+        this.errorShowing = false;
+        this.errorMessage = "";
+        this.enabled = true;
+        this.textSizePercent = 100.0f;
+        this.opacity = 0.88f;
+        this.speedFactor = 1.0f;
+        this.areaFraction = 0.8f;
+        this.prefListener = new SharedPreferences.OnSharedPreferenceChangeListener() {
+        final DanmakuView f$0 = DanmakuView.this; // from class: com.o11a1.videotest.DanmakuView$$ExternalSyntheticLambda0
+            @Override // android.content.SharedPreferences.OnSharedPreferenceChangeListener
+            public final void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String str) {
+                this.f$0.lambda$new$0(sharedPreferences, str);
+            }
+        };
+        this.loaded = false;
+        this.playing = false;
+        this.ticking = false;
+        this.destroyed = false;
+        this.loggedSpawn = false;
+        this.loadWatchdog = new Runnable() {
+        final DanmakuView f$0 = DanmakuView.this; // from class: com.o11a1.videotest.DanmakuView$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$new$1();
+            }
+        };
+        this.ticker = new Runnable() {
+        final DanmakuView f$0 = DanmakuView.this; // from class: com.o11a1.videotest.DanmakuView$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.tick();
+            }
+        };
         this.context = context;
         this.api = api;
         this.extras = extras;
         setClipChildren(true);
         setClickable(false);
+        applyStoredSettings();
+        NativeTheme.prefs(context).registerOnSharedPreferenceChangeListener(this.prefListener);
     }
 
-    @Override protected void onAttachedToWindow() {
+    private void applyStoredSettings() {
+        this.textSizePercent = DanmakuSettings.size(this.context);
+        this.opacity = Math.max(0.1f, Math.min(1.0f, DanmakuSettings.opacity(this.context) / 100.0f));
+        this.speedFactor = Math.max(0.5f, Math.min(2.0f, DanmakuSettings.speed(this.context) / 100.0f));
+        this.areaFraction = Math.max(0.05f, Math.min(1.0f, DanmakuSettings.area(this.context) / 100.0f));
+    }
+
+    @Override // android.view.ViewGroup, android.view.View
+    protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (!loaded && cid > 0 && !requestInFlight && retryRunnable == null) retry();
-        if (loaded && enabled && playing) startTicker();
+        if (!this.loaded && this.cid > 0 && !this.requestInFlight && this.retryRunnable == null) {
+            retry();
+        }
+        if (!this.loaded || !this.enabled || !this.playing) {
+            return;
+        }
+        startTicker();
     }
 
-    @Override protected void onDetachedFromWindow() {
-        removeCallbacks(ticker);
-        ticking = false;
-        if (retryRunnable != null) {
-            removeCallbacks(retryRunnable);
-            retryRunnable = null;
+    @Override // android.view.ViewGroup, android.view.View
+    protected void onDetachedFromWindow() {
+        removeCallbacks(this.ticker);
+        this.ticking = false;
+        if (this.retryRunnable != null) {
+            removeCallbacks(this.retryRunnable);
+            this.retryRunnable = null;
         }
-        removeCallbacks(loadWatchdog);
+        removeCallbacks(this.loadWatchdog);
         super.onDetachedFromWindow();
     }
 
     void setOnError(ErrorListener value) {
-        onError = value;
+        this.onError = value;
     }
 
     void setOnRecover(Runnable value) {
-        onRecover = value;
+        this.onRecover = value;
     }
 
-    /** Called only when the server confirms the video genuinely has no danmaku. */
     void setOnEmpty(Runnable value) {
-        onEmpty = value;
+        this.onEmpty = value;
     }
 
     void setOnTrace(TraceListener value) {
-        onTrace = value;
+        this.onTrace = value;
     }
 
     private void trace(String message) {
-        if (onTrace != null) onTrace.onTrace(message);
+        if (this.onTrace != null) {
+            this.onTrace.onTrace(message);
+        }
     }
 
     void retry() {
-        if (cid <= 0) return;
-        if (retryRunnable != null) {
-            removeCallbacks(retryRunnable);
-            retryRunnable = null;
+        if (this.cid <= 0) {
+            return;
         }
-        requestInFlight = false;
-        loaded = false;
-        loadingCid = 0;
-        errorShowing = false;
-        load(cid);
+        if (this.retryRunnable != null) {
+            removeCallbacks(this.retryRunnable);
+            this.retryRunnable = null;
+        }
+        this.requestInFlight = false;
+        this.loaded = false;
+        this.loadingCid = 0L;
+        this.errorShowing = false;
+        load(this.cid);
     }
 
     void load(long cid) {
         if (cid <= 0) {
-            this.cid = 0;
-            loadingCid = 0;
-            loadToken += 1;
-            loaded = false;
-            items.clear();
+            this.cid = 0L;
+            this.loadingCid = 0L;
+            this.loadToken++;
+            this.loaded = false;
+            this.items.clear();
             reset();
-            removeCallbacks(ticker);
-            ticking = false;
-            if (retryRunnable != null) {
-                removeCallbacks(retryRunnable);
-                retryRunnable = null;
+            removeCallbacks(this.ticker);
+            this.ticking = false;
+            if (this.retryRunnable != null) {
+                removeCallbacks(this.retryRunnable);
+                this.retryRunnable = null;
             }
-            failureCount = 0;
-            errorShowing = false;
-            removeCallbacks(loadWatchdog);
-            if (onRecover != null) onRecover.run();
-            android.util.Log.i("O11A1", "danmaku cleared");
+            this.failureCount = 0;
+            this.errorShowing = false;
+            removeCallbacks(this.loadWatchdog);
+            if (this.onRecover != null) {
+                this.onRecover.run();
+            }
+            Log.i("O11A1", "danmaku cleared");
             return;
         }
-        if (cid == this.cid && (loaded || loadingCid == cid)) return;
-        this.cid = cid;
-        loadingCid = cid;
-        loadToken += 1;
-        loaded = false;
-        items.clear();
-        reset();
-        removeCallbacks(ticker);
-        ticking = false;
-        if (retryRunnable != null) {
-            removeCallbacks(retryRunnable);
-            retryRunnable = null;
+        if (cid == this.cid && (this.loaded || this.loadingCid == cid)) {
+            return;
         }
-        failureCount = 0;
-        loadStartedAt = System.currentTimeMillis();
-        errorShowing = false;
-        requestInFlight = false;
-        loggedSpawn = false;
-        removeCallbacks(loadWatchdog);
-        postDelayed(loadWatchdog, 12000L);
-        if (onRecover != null) onRecover.run();
-        android.util.Log.i("O11A1", "danmaku load cid=" + cid + " token=" + loadToken);
+        this.cid = cid;
+        this.loadingCid = cid;
+        this.loadToken++;
+        this.loaded = false;
+        this.items.clear();
+        reset();
+        removeCallbacks(this.ticker);
+        this.ticking = false;
+        if (this.retryRunnable != null) {
+            removeCallbacks(this.retryRunnable);
+            this.retryRunnable = null;
+        }
+        this.failureCount = 0;
+        this.loadStartedAt = System.currentTimeMillis();
+        this.errorShowing = false;
+        this.requestInFlight = false;
+        this.loggedSpawn = false;
+        removeCallbacks(this.loadWatchdog);
+        postDelayed(this.loadWatchdog, 12000L);
+        if (this.onRecover != null) {
+            this.onRecover.run();
+        }
+        Log.i("O11A1", "danmaku load cid=" + cid + " token=" + this.loadToken);
         trace("开始加载弹幕 CID=" + cid);
-        loadAttempt(cid, loadToken, 0);
+        loadAttempt(cid, this.loadToken, 0);
     }
 
-    private void loadAttempt(long targetCid, int token, int attempt) {
-        requestInFlight = true;
+    private void loadAttempt(final long targetCid, final int token, final int attempt) {
+        this.requestInFlight = true;
         trace("发送弹幕请求（第 " + (attempt + 1) + " 次）");
-        pool.execute(() -> {
-            JSONObject result = api.danmaku(targetCid);
-            post(() -> {
-                if (cid != targetCid || loadToken != token || destroyed()) return;
-                requestInFlight = false;
-                boolean requestOk = result != null && result.optBoolean("ok", false);
-                JSONArray array = requestOk ? result.optJSONArray("items") : null;
-                int count = 0;
-                if (array != null) {
-                    List<Item> parsed = new ArrayList<>();
-                    for (int i = 0; i < array.length(); i++) {
-                        JSONObject row = array.optJSONObject(i);
-                        if (row == null) continue;
-                        Item item = new Item();
-                        item.time = row.optDouble("t", 0);
-                        item.text = row.optString("text", "");
-                        item.color = row.optInt("color", 0xFFFFFF);
-                        if (item.text.isEmpty()) continue;
-                        parsed.add(item);
-                        count += 1;
-                    }
-                    if (count > 0) {
-                        items.clear();
-                        items.addAll(parsed);
-                        items.sort((a, b) -> Double.compare(a.time, b.time));
-                    }
-                }
-                removeCallbacks(loadWatchdog);
-                if (requestOk) {
-                    int rawCount = array == null ? 0 : array.length();
-                    trace("服务器返回原始弹幕 " + rawCount + " 条");
-                    trace("解析后可用弹幕 " + count + " 条");
-                    if (count == 0 && attempt == 0
-                        && (array == null || array.length() == 0)) {
-                        // The CDN occasionally answers with a transient empty
-                        // stub; verify once before treating it as "no danmaku".
-                        android.util.Log.i("O11A1",
-                            "danmaku cid=" + targetCid + " empty, retrying");
-                        trace("返回空数据，正在二次确认");
-                        scheduleRetry(targetCid, token, attempt + 1);
-                        return;
-                    }
-                    android.util.Log.i("O11A1", "danmaku cid=" + targetCid + " items=" + count);
-                    loaded = true;
-                    loadingCid = 0;
-                    failureCount = 0;
-                    if (retryRunnable != null) {
-                        removeCallbacks(retryRunnable);
-                        retryRunnable = null;
-                    }
-                    reset();
-                    spawnIndex = lowerBound(positionMs);
-                    if (count == 0) {
-                        errorShowing = false;
-                        errorMessage = null;
-                        if (onRecover != null) onRecover.run();
-                        if (array != null && array.length() == 0) {
-                            trace("弹幕加载完成：该视频没有弹幕");
-                            if (onEmpty != null) onEmpty.run();
-                        } else {
-                            // Successful response, but the rows could not be
-                            // parsed into any usable comment.
-                            errorShowing = true;
-                            errorMessage = "弹幕未显示：接口返回成功，但弹幕数据解析失败";
-                            trace(errorMessage);
-                            if (enabled && onError != null) onError.onError(errorMessage);
-                        }
-                    } else {
-                        errorShowing = false;
-                        if (onRecover != null) onRecover.run();
-                    }
-                    trace("弹幕加载完成，共 " + count + " 条");
-                    if (enabled && playing) startTicker();
-                    return;
-                }
-                failureCount += 1;
-                android.util.Log.i("O11A1", "danmaku cid=" + targetCid
-                    + " failed attempt=" + attempt + " tries=" + failureCount);
-                long elapsed = System.currentTimeMillis() - loadStartedAt;
-                String detail = result == null ? "unknown"
-                    : result.optString("error", "接口请求失败");
-                trace("请求失败：" + detail);
-                // Retries usually recover from a cold CDN or a short network
-                // hiccup. Never flash the error dialog on the first miss.
-                if (enabled && !errorShowing && failureCount >= 2
-                    && elapsed >= 6000L && isAttachedToWindow()) {
-                    errorShowing = true;
-                    errorMessage = "弹幕加载失败：" + detail;
-                    if (onError != null) onError.onError(errorMessage);
-                }
-                scheduleRetry(targetCid, token, attempt + 1);
-            });
+        this.pool.execute(new Runnable() {
+        final DanmakuView f$0 = DanmakuView.this; // from class: com.o11a1.videotest.DanmakuView$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadAttempt$4(targetCid, token, attempt);
+            }
         });
     }
 
-    private void scheduleRetry(long targetCid, int token, int attempt) {
-        if (retryRunnable != null) removeCallbacks(retryRunnable);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadAttempt$4(final long targetCid, final int token, final int attempt) {
+        final JSONObject result = this.api.danmaku(targetCid);
+        post(new Runnable() {
+        final DanmakuView f$0 = DanmakuView.this; // from class: com.o11a1.videotest.DanmakuView$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadAttempt$3(targetCid, token, result, attempt);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadAttempt$3(long targetCid, int token, JSONObject result, int attempt) {
+        if (this.cid != targetCid || this.loadToken != token || destroyed()) {
+            return;
+        }
+        this.requestInFlight = false;
+        boolean requestOk = result != null && result.optBoolean("ok", false);
+        DanmakuViewIA danmakuViewIA = null;
+        JSONArray array = requestOk ? result.optJSONArray("items") : null;
+        int count = 0;
+        if (array != null) {
+            List<Item> parsed = new ArrayList<>();
+            int i = 0;
+            while (i < array.length()) {
+                JSONObject row = array.optJSONObject(i);
+                if (row != null) {
+                    Item item = new Item();
+                    item.time = row.optDouble("t", 0.0d);
+                    item.text = row.optString("text", "");
+                    item.color = row.optInt("color", ViewCompat.MEASURED_SIZE_MASK);
+                    if (!item.text.isEmpty()) {
+                        parsed.add(item);
+                        count++;
+                    }
+                }
+                i++;
+                danmakuViewIA = null;
+            }
+            if (count > 0) {
+                this.items.clear();
+                this.items.addAll(parsed);
+                this.items.sort(new Comparator() {
+        final DanmakuView f$0 = DanmakuView.this; // from class: com.o11a1.videotest.DanmakuView$$ExternalSyntheticLambda7
+                    @Override // java.util.Comparator
+                    public final int compare(Object obj, Object obj2) {
+                        return Double.compare(((DanmakuView.Item) obj).time, ((DanmakuView.Item) obj2).time);
+                    }
+                });
+            }
+        }
+        removeCallbacks(this.loadWatchdog);
+        if (requestOk) {
+            int rawCount = array == null ? 0 : array.length();
+            trace("服务器返回原始弹幕 " + rawCount + " 条");
+            trace("解析后可用弹幕 " + count + " 条");
+            if (count != 0 || attempt != 0 || (array != null && array.length() != 0)) {
+                Log.i("O11A1", "danmaku cid=" + targetCid + " items=" + count);
+                this.loaded = true;
+                this.loadingCid = 0L;
+                this.failureCount = 0;
+                if (this.retryRunnable != null) {
+                    removeCallbacks(this.retryRunnable);
+                    this.retryRunnable = null;
+                }
+                reset();
+                this.spawnIndex = lowerBound(this.positionMs);
+                if (count == 0) {
+                    this.errorShowing = false;
+                    this.errorMessage = null;
+                    if (this.onRecover != null) {
+                        this.onRecover.run();
+                    }
+                    if (array == null || array.length() != 0) {
+                        this.errorShowing = true;
+                        this.errorMessage = "弹幕未显示：接口返回成功，但弹幕数据解析失败";
+                        trace(this.errorMessage);
+                        if (this.enabled && this.onError != null) {
+                            this.onError.onError(this.errorMessage);
+                        }
+                    } else {
+                        trace("弹幕加载完成：该视频没有弹幕");
+                        if (this.onEmpty != null) {
+                            this.onEmpty.run();
+                        }
+                    }
+                } else {
+                    this.errorShowing = false;
+                    if (this.onRecover != null) {
+                        this.onRecover.run();
+                    }
+                }
+                trace("弹幕加载完成，共 " + count + " 条");
+                if (!this.enabled || !this.playing) {
+                    return;
+                }
+                startTicker();
+                return;
+            }
+            Log.i("O11A1", "danmaku cid=" + targetCid + " empty, retrying");
+            trace("返回空数据，正在二次确认");
+            scheduleRetry(targetCid, token, attempt + 1);
+            return;
+        }
+        int rawCount2 = this.failureCount;
+        this.failureCount = rawCount2 + 1;
+        Log.i("O11A1", "danmaku cid=" + targetCid + " failed attempt=" + attempt + " tries=" + this.failureCount);
+        long elapsed = System.currentTimeMillis() - this.loadStartedAt;
+        String detail = result == null ? EnvironmentCompat.MEDIA_UNKNOWN : result.optString("error", "接口请求失败");
+        trace("请求失败：" + detail);
+        if (this.enabled && !this.errorShowing && this.failureCount >= 2 && elapsed >= 6000 && isAttachedToWindow()) {
+            this.errorShowing = true;
+            this.errorMessage = "弹幕加载失败：" + detail;
+            if (this.onError != null) {
+                this.onError.onError(this.errorMessage);
+            }
+        }
+        scheduleRetry(targetCid, token, attempt + 1);
+    }
+
+    private void scheduleRetry(final long targetCid, final int token, final int attempt) {
+        if (this.retryRunnable != null) {
+            removeCallbacks(this.retryRunnable);
+        }
         long delay = retryDelay();
-        trace("等待 " + (delay / 1000f) + " 秒后重试");
-        retryRunnable = () -> {
-            if (cid != targetCid || loadToken != token || destroyed() || !enabled) return;
-            retryRunnable = null;
-            loadAttempt(targetCid, token, attempt);
+        trace("等待 " + (delay / 1000.0f) + " 秒后重试");
+        this.retryRunnable = new Runnable() {
+        final DanmakuView f$0 = DanmakuView.this; // from class: com.o11a1.videotest.DanmakuView$$ExternalSyntheticLambda5
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$scheduleRetry$5(targetCid, token, attempt);
+            }
         };
-        postDelayed(retryRunnable, delay);
+        postDelayed(this.retryRunnable, delay);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$scheduleRetry$5(long targetCid, int token, int attempt) {
+        if (this.cid != targetCid || this.loadToken != token || destroyed() || !this.enabled) {
+            return;
+        }
+        this.retryRunnable = null;
+        loadAttempt(targetCid, token, attempt);
     }
 
     private long retryDelay() {
-        switch (failureCount) {
+        switch (this.failureCount) {
             case 0:
-            case 1: return 600L;
-            case 2: return 1200L;
-            case 3: return 2500L;
-            case 4: return 4000L;
-            default: return 8000L;
+            case 1:
+                return 600L;
+            case 2:
+                return 1200L;
+            case 3:
+                return 2500L;
+            case 4:
+                return 4000L;
+            default:
+                return 8000L;
         }
     }
 
     private boolean destroyed() {
-        return destroyed;
+        return this.destroyed;
     }
 
     void setPosition(long ms) {
-        if (ms < 0) ms = 0;
-        if (Math.abs(ms - lastPositionMs) > 3000) {
-            // A real jump (seek, loop restart, resume from background) must not
-            // replay every comment from the old position over the new frame.
+        if (ms < 0) {
+            ms = 0;
+        }
+        if (Math.abs(ms - this.lastPositionMs) > C.DEFAULT_MAX_SEEK_TO_PREVIOUS_POSITION_MS) {
             seekTo(ms);
             return;
         }
-        positionMs = ms;
-        lastPositionMs = ms;
-        if (loaded && enabled && playing) startTicker();
-    }
-
-    /** Align the overlay to a new playback position and drop all old labels. */
-    void seekTo(long ms) {
-        if (ms < 0) ms = 0;
-        positionMs = ms;
-        lastPositionMs = ms;
-        clearActive();
-        spawnIndex = lowerBound(ms - 100);
-        if (loaded && enabled && playing && isAttachedToWindow()) startTicker();
-    }
-
-    /** Whether the video frame is actually advancing. */
-    void setPlaying(boolean value, long ms) {
-        if (ms < 0) ms = 0;
-        if (value) {
-            if (!playing) {
-                playing = true;
-                positionMs = ms;
-                lastPositionMs = ms;
-                clearActive();
-                spawnIndex = lowerBound(ms - 100);
-            } else {
-                setPosition(ms);
-                return;
-            }
-        } else {
-            if (playing) {
-                playing = false;
-                clearActive();
-                removeCallbacks(ticker);
-                ticking = false;
-            }
-            positionMs = ms;
-            lastPositionMs = ms;
-            spawnIndex = lowerBound(ms);
+        this.positionMs = ms;
+        this.lastPositionMs = ms;
+        if (!this.loaded || !this.enabled || !this.playing) {
             return;
         }
-        if (loaded && enabled && isAttachedToWindow()) startTicker();
+        startTicker();
+    }
+
+    void seekTo(long ms) {
+        if (ms < 0) {
+            ms = 0;
+        }
+        this.positionMs = ms;
+        this.lastPositionMs = ms;
+        clearActive();
+        this.spawnIndex = lowerBound(ms - 100);
+        if (!this.loaded || !this.enabled || !this.playing || !isAttachedToWindow()) {
+            return;
+        }
+        startTicker();
+    }
+
+    void setPlaying(boolean value, long ms) {
+        if (ms < 0) {
+            ms = 0;
+        }
+        if (value) {
+            if (!this.playing) {
+                this.playing = true;
+                this.positionMs = ms;
+                this.lastPositionMs = ms;
+                clearActive();
+                this.spawnIndex = lowerBound(ms - 100);
+                if (!this.loaded || !this.enabled || !isAttachedToWindow()) {
+                    return;
+                }
+                startTicker();
+                return;
+            }
+            setPosition(ms);
+            return;
+        }
+        if (this.playing) {
+            this.playing = false;
+            clearActive();
+            removeCallbacks(this.ticker);
+            this.ticking = false;
+        }
+        this.positionMs = ms;
+        this.lastPositionMs = ms;
+        this.spawnIndex = lowerBound(ms);
     }
 
     private int lowerBound(double timeMs) {
         int low = 0;
-        int high = items.size();
+        int high = this.items.size();
         while (low < high) {
             int mid = (low + high) >>> 1;
-            if (items.get(mid).time * 1000.0 < timeMs) low = mid + 1;
-            else high = mid;
+            if (this.items.get(mid).time * 1000.0d < timeMs) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
         }
         return low;
     }
 
     void setDanmakuEnabled(boolean value) {
-        enabled = value;
-        setVisibility(value ? View.VISIBLE : View.GONE);
+        this.enabled = value;
+        setVisibility(value ? 0 : 8);
         if (!value) {
             clearActive();
-            removeCallbacks(ticker);
-            ticking = false;
-            if (retryRunnable != null) {
-                removeCallbacks(retryRunnable);
-                retryRunnable = null;
+            removeCallbacks(this.ticker);
+            this.ticking = false;
+            if (this.retryRunnable != null) {
+                removeCallbacks(this.retryRunnable);
+                this.retryRunnable = null;
             }
-            removeCallbacks(loadWatchdog);
-            errorShowing = false;
-            if (onRecover != null) onRecover.run();
-        } else if (!loaded && cid > 0) {
+            removeCallbacks(this.loadWatchdog);
+            this.errorShowing = false;
+            if (this.onRecover != null) {
+                this.onRecover.run();
+                return;
+            }
+            return;
+        }
+        if (!this.loaded && this.cid > 0) {
             retry();
-        } else if (loaded && playing && isAttachedToWindow()) {
-            if (onRecover != null) onRecover.run();
-            spawnIndex = lowerBound(positionMs);
+            return;
+        }
+        if (this.loaded && this.playing && isAttachedToWindow()) {
+            if (this.onRecover != null) {
+                this.onRecover.run();
+            }
+            this.spawnIndex = lowerBound(this.positionMs);
             startTicker();
         }
     }
 
     boolean isDanmakuEnabled() {
-        return enabled;
+        return this.enabled;
     }
 
     private void reset() {
-        spawnIndex = 0;
-        for (Item item : items) item.spawned = false;
+        this.spawnIndex = 0;
+        for (Item item : this.items) {
+            item.spawned = false;
+        }
         clearActive();
     }
 
     private void clearActive() {
-        for (Active item : active) removeView(item.view);
-        active.clear();
-        laneFreeAt.clear();
+        for (Active item : this.active) {
+            removeView(item.view);
+        }
+        this.active.clear();
+        this.laneFreeAt.clear();
     }
 
-    private void tick() {
-        ticking = false;
-        if (!enabled || !playing || !isAttachedToWindow() || !loaded) return;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void tick() {
+        this.ticking = false;
+        if (!this.enabled || !this.playing || !isAttachedToWindow() || !this.loaded) {
+            return;
+        }
         long now = System.currentTimeMillis();
-        while (spawnIndex < items.size()) {
-            Item item = items.get(spawnIndex);
-            if (item.time * 1000.0 > positionMs + 40) break;
-            if (item.time * 1000.0 < positionMs - 900) {
-                spawnIndex += 1;
-                continue;
+        while (this.spawnIndex < this.items.size()) {
+            Item item = this.items.get(this.spawnIndex);
+            if (item.time * 1000.0d > this.positionMs + 40) {
+                break;
             }
-            if (!spawn(item, now)) break;
-            spawnIndex += 1;
+            if (item.time * 1000.0d < this.positionMs - 900) {
+                this.spawnIndex++;
+            } else if (!spawn(item, now)) {
+                break;
+            } else {
+                this.spawnIndex++;
+            }
         }
         float width = getWidth();
-        for (int i = active.size() - 1; i >= 0; i--) {
-            Active item = active.get(i);
-            float elapsed = (now - item.startedAt) / 1000f;
-            float x = width - item.speed * elapsed;
-            item.view.setTranslationX(x);
-            if (x < -item.view.getWidth() - 20) {
-                removeView(item.view);
-                active.remove(i);
+        for (int i = this.active.size() - 1; i >= 0; i--) {
+            Active item2 = this.active.get(i);
+            float elapsed = (now - item2.startedAt) / 1000.0f;
+            float x = width - (item2.speed * elapsed);
+            item2.view.setTranslationX(x);
+            if (x < (-item2.view.getWidth()) - 20) {
+                removeView(item2.view);
+                this.active.remove(i);
             }
         }
         startTicker();
     }
 
     private void startTicker() {
-        if (ticking || !enabled || !playing || !loaded || !isAttachedToWindow() || destroyed()) return;
-        ticking = true;
-        postOnAnimation(ticker);
+        if (this.ticking || !this.enabled || !this.playing || !this.loaded || !isAttachedToWindow() || destroyed()) {
+            return;
+        }
+        this.ticking = true;
+        postOnAnimation(this.ticker);
     }
 
     private boolean spawn(Item item, long now) {
-        float laneHeight = NativeTheme.dp(context, 24);
-        int lanes = Math.max(1, (int) ((getHeight() * 0.55f) / laneHeight));
-        while (laneFreeAt.size() < lanes) laneFreeAt.add(0L);
-        while (laneFreeAt.size() > lanes) laneFreeAt.remove(laneFreeAt.size() - 1);
+        float textSp = Math.max(8.0f, (this.textSizePercent * 13.0f) / 100.0f);
+        float textPx = TypedValue.applyDimension(2, textSp, getResources().getDisplayMetrics());
+        float laneHeight = Math.max(NativeTheme.dp(this.context, 24.0f), NativeTheme.dp(this.context, 6.0f) + textPx);
+        int lanes = Math.max(1, (int) ((getHeight() * this.areaFraction) / laneHeight));
+        while (this.laneFreeAt.size() < lanes) {
+            this.laneFreeAt.add(0L);
+        }
+        while (this.laneFreeAt.size() > lanes) {
+            this.laneFreeAt.remove(this.laneFreeAt.size() - 1);
+        }
         int chosen = -1;
-        // Fill the highest free lane first instead of round-robining across
-        // the whole area.
-        for (int i = 0; i < lanes; i += 1) {
-            if (laneFreeAt.get(i) <= now) {
+        for (int i = 0; i < lanes; i++) {
+            if (this.laneFreeAt.get(i).longValue() <= now) {
                 chosen = i;
                 break;
             }
         }
-        if (chosen < 0) return false;
-        if (active.size() >= MAX_ACTIVE) {
-            Active oldest = active.remove(0);
+        if (chosen < 0) {
+            return false;
+        }
+        if (this.active.size() >= 36) {
+            Active oldest = this.active.remove(0);
             removeView(oldest.view);
         }
-        TextView view = new TextView(context);
+        TextView view = new TextView(this.context);
         view.setText(item.text);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        view.setTextColor(item.color == 0 ? Color.WHITE : (0xFF000000 | item.color));
-        view.setShadowLayer(2, 1, 1, 0xCC000000);
+        view.setTypeface(NativeTheme.bodyTypeface());
+        view.setTextSize(2, textSp);
+        view.setAlpha(this.opacity);
+        view.setTextColor(item.color == 0 ? -1 : (-16777216) | item.color);
+        view.setShadowLayer(2.0f, 1.0f, 1.0f, -872415232);
         view.setSingleLine(true);
         view.setEllipsize(TextUtils.TruncateAt.END);
-        view.setGravity(Gravity.CENTER_VERTICAL);
-        int maxWidth = Math.max(NativeTheme.dp(context, 120), getWidth() - NativeTheme.dp(context, 32));
+        view.setGravity(16);
+        int maxWidth = Math.max(NativeTheme.dp(this.context, 120.0f), getWidth() - NativeTheme.dp(this.context, 32.0f));
         view.setMaxWidth(maxWidth);
-        addView(view, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        float y = NativeTheme.dp(context, 12) + chosen * laneHeight;
+        addView(view, new FrameLayout.LayoutParams(-2, -2));
+        float y = NativeTheme.dp(this.context, 12.0f) + (chosen * laneHeight);
         view.setY(y);
-        view.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
-            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-        float speed = Math.max(NativeTheme.dp(context, 80), getWidth() * 0.18f);
+        view.measure(View.MeasureSpec.makeMeasureSpec(0, 0), View.MeasureSpec.makeMeasureSpec(0, 0));
+        float speed = Math.max(NativeTheme.dp(this.context, 80.0f), getWidth() * 0.18f) * this.speedFactor;
         view.setTranslationX(getWidth());
-        laneFreeAt.set(chosen, now + Math.round(
-            (view.getMeasuredWidth() + NativeTheme.dp(context, 18)) / speed * 1000f));
+        this.laneFreeAt.set(chosen, Long.valueOf(((long) Math.round(((view.getMeasuredWidth() + NativeTheme.dp(this.context, 18.0f)) / speed) * 1000.0f)) + now));
         Active entry = new Active();
         entry.view = view;
         entry.startedAt = now;
         entry.laneY = y;
         entry.speed = speed;
-        active.add(entry);
-        if (!loggedSpawn) {
-            loggedSpawn = true;
-            trace("首条弹幕已显示（视频 "
-                + String.format(java.util.Locale.CHINA, "%.1f", item.time) + " 秒）");
+        this.active.add(entry);
+        if (!this.loggedSpawn) {
+            this.loggedSpawn = true;
+            trace("首条弹幕已显示（视频 " + String.format(Locale.CHINA, "%.1f", Double.valueOf(item.time)) + " 秒）");
+            return true;
         }
         return true;
     }
 
-    void send(String text, long progressMs) {
-        if (cid <= 0 || text == null || text.trim().isEmpty()) return;
-        String value = text.trim();
+    void send(String text, final long progressMs) {
+        if (this.cid <= 0 || text == null || text.trim().isEmpty()) {
+            return;
+        }
+        final String value = text.trim();
         Item item = new Item();
-        item.time = progressMs / 1000.0;
+        item.time = progressMs / 1000.0d;
         item.text = value;
-        item.color = 0xFFFFFF;
+        item.color = ViewCompat.MEASURED_SIZE_MASK;
         item.spawned = true;
-        items.add(item);
+        this.items.add(item);
         spawn(item, System.currentTimeMillis());
-        pool.execute(() -> {
-            // Sending is best-effort; failure is reported by the caller if needed.
-            try {
-                extras.sendDanmaku(cid, value, progressMs);
-            } catch (Throwable ignored) {}
+        this.pool.execute(new Runnable() {
+        final DanmakuView f$0 = DanmakuView.this; // from class: com.o11a1.videotest.DanmakuView$$ExternalSyntheticLambda4
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$send$6(value, progressMs);
+            }
         });
     }
 
-    void destroy() {
-        destroyed = true;
-        loaded = false;
-        playing = false;
-        if (retryRunnable != null) {
-            removeCallbacks(retryRunnable);
-            retryRunnable = null;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$send$6(String value, long progressMs) {
+        try {
+            this.extras.sendDanmaku(this.cid, value, progressMs);
+        } catch (Throwable th) {
         }
-        errorShowing = false;
-        removeCallbacks(loadWatchdog);
-        pool.shutdownNow();
-        removeCallbacks(ticker);
-        ticking = false;
+    }
+
+    void destroy() {
+        this.destroyed = true;
+        this.loaded = false;
+        this.playing = false;
+        NativeTheme.prefs(this.context).unregisterOnSharedPreferenceChangeListener(this.prefListener);
+        if (this.retryRunnable != null) {
+            removeCallbacks(this.retryRunnable);
+            this.retryRunnable = null;
+        }
+        this.errorShowing = false;
+        removeCallbacks(this.loadWatchdog);
+        this.pool.shutdownNow();
+        removeCallbacks(this.ticker);
+        this.ticking = false;
         clearActive();
     }
 }

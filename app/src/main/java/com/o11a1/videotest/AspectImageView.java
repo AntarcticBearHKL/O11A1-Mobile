@@ -2,32 +2,36 @@ package com.o11a1.videotest;
 
 import android.content.Context;
 import android.util.AttributeSet;
+import android.view.View;
 import android.widget.ImageView;
 
-/** ImageView whose height follows a fixed height/width ratio. */
+/* JADX INFO: loaded from: classes3.dex */
 final class AspectImageView extends ImageView {
-    private float ratio = 1f;
+    private float ratio;
 
     AspectImageView(Context context) {
         super(context);
+        this.ratio = 1.0f;
     }
 
     AspectImageView(Context context, AttributeSet attrs) {
         super(context, attrs);
+        this.ratio = 1.0f;
     }
 
     void setAspect(float value) {
-        ratio = value > 0f ? value : 1f;
+        this.ratio = value > 0.0f ? value : 1.0f;
         requestLayout();
     }
 
-    @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        int width = MeasureSpec.getSize(widthSpec);
-        if (MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED) {
+    @Override // android.widget.ImageView, android.view.View
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        int width = View.MeasureSpec.getSize(widthSpec);
+        if (View.MeasureSpec.getMode(widthSpec) == 0) {
             super.onMeasure(widthSpec, heightSpec);
-            return;
+        } else {
+            int height = Math.max(1, Math.round(width * this.ratio));
+            setMeasuredDimension(width, height);
         }
-        int height = Math.max(1, Math.round(width * ratio));
-        setMeasuredDimension(width, height);
     }
 }

@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Account, community, PGC and live APIs used by the native UI. */
 final class BiliExtras {
@@ -28,6 +29,9 @@ final class BiliExtras {
     private long cachedFolderId = 0;
     private String cachedWbiKey = "";
     private long cachedWbiAt = 0;
+    private static final TtlCache<String, JSONObject> dynamicCache = new TtlCache<>(75_000L, 8);
+    private final Map<String, Object> dynamicFlights = new HashMap<>();
+    private final AtomicBoolean dynamicPrefetching = new AtomicBoolean();
 
     BiliExtras(CookieStore cookies, BiliApi api) {
         this.cookies = cookies;
@@ -204,7 +208,99 @@ final class BiliExtras {
         return out;
     }
 
+    void prefetchPlay(VideoItem item, int qn) {
+        try {
+            api.prefetchPlayQuality(item, qn);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    void prefetchDynamic() {
+        if (!cookies.loggedIn() || !dynamicPrefetching.compareAndSet(false, true)) {
+            return;
+        }
+        Thread thread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    dynamicFeed("", "", false);
+                } finally {
+                    dynamicPrefetching.set(false);
+                }
+            }
+        }, "o11a1-dynamic-prefetch");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    void clearDynamicCache() {
+        dynamicCache.clear();
+    }
+
     JSONObject dynamicFeed(String offset, String filter) {
+        return dynamicFeed(offset, filter, false);
+    }
+
+    JSONObject dynamicFeed(String offset, String filter, boolean force) {
+        String key = "d:" + (offset == null ? "" : offset) + ":" + (filter == null ? "" : filter);
+        if (!force) {
+            JSONObject cached = dynamicCache.get(key);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        Object flight;
+        synchronized (dynamicFlights) {
+            flight = dynamicFlights.get(key);
+            if (flight == null) {
+                flight = new Object();
+                dynamicFlights.put(key, flight);
+            }
+        }
+        synchronized (flight) {
+            try {
+                if (!force) {
+                    JSONObject cached = dynamicCache.get(key);
+                    if (cached != null) {
+                        return cached;
+                    }
+                }
+                JSONObject out = dynamicFeedNetwork(offset, filter);
+                if (out != null && out.optBoolean("ok", false)) {
+                    dynamicCache.put(key, out);
+                }
+                return out;
+            } finally {
+                synchronized (dynamicFlights) {
+                    if (dynamicFlights.get(key) == flight) {
+                        dynamicFlights.remove(key);
+                    }
+                }
+            }
+        }
+    }
+
+    JSONObject reportHistory(long aid, long cid, int progressSec) {
+        if (!canWrite()) {
+            return needLogin("请先登录");
+        }
+        if (aid <= 0 || cid <= 0) {
+            return apiFailure(-1, "缺少视频信息");
+        }
+        try {
+            JSONObject json = post("https://api.bilibili.com/x/v2/history/report",
+                form("aid", String.valueOf(aid),
+                    "cid", String.valueOf(cid),
+                    "progress", String.valueOf(Math.max(0, progressSec)),
+                    "platform", "android",
+                    "csrf", csrf()));
+            return writeResult(json, "reported", true);
+        } catch (Throwable error) {
+            return error(error);
+        }
+    }
+
+    JSONObject dynamicFeedNetwork(String offset, String filter) {
         if (!cookies.loggedIn()) return needLogin("登录后查看动态");
         JSONObject out = new JSONObject();
         try {

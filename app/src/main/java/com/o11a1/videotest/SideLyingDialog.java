@@ -5,39 +5,71 @@ import android.content.Context;
 import android.view.MotionEvent;
 import android.widget.FrameLayout;
 
-/** Dialog that also recognizes the global two-finger side-lying gestures. */
+/* JADX INFO: loaded from: classes3.dex */
 final class SideLyingDialog extends Dialog {
     private final MultiFingerGesture gesture;
+    private Runnable onBack;
 
     SideLyingDialog(Context context) {
         super(context);
-        gesture = new MultiFingerGesture(context, this::toggle);
+        this.gesture = new MultiFingerGesture(context, new MultiFingerGesture.Listener() {
+        final SideLyingDialog f$0 = SideLyingDialog.this; // from class: com.o11a1.videotest.SideLyingDialog$$ExternalSyntheticLambda0
+            @Override // com.o11a1.videotest.MultiFingerGesture.Listener
+            public final void onTwoFingerGesture() {
+                this.f$0.toggle();
+            }
+        });
     }
 
     SideLyingDialog(Context context, int themeResId) {
         super(context, themeResId);
-        gesture = new MultiFingerGesture(context, this::toggle);
+        this.gesture = new MultiFingerGesture(context, new MultiFingerGesture.Listener() {
+        final SideLyingDialog f$0 = SideLyingDialog.this; // from class: com.o11a1.videotest.SideLyingDialog$$ExternalSyntheticLambda0
+            @Override // com.o11a1.videotest.MultiFingerGesture.Listener
+            public final void onTwoFingerGesture() {
+                this.f$0.toggle();
+            }
+        });
     }
 
-    @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        boolean swallow = gesture.onTouch(event);
+    void setOnBack(Runnable value) {
+        this.onBack = value;
+    }
+
+    @Override // android.app.Dialog
+    public void onBackPressed() {
+        if (this.onBack != null) {
+            this.onBack.run();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override // android.app.Dialog
+    public void show() {
+        super.show();
+    }
+
+    @Override // android.app.Dialog, android.view.Window.Callback
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        boolean swallow = this.gesture.onTouch(event);
         if (swallow) {
-            if (gesture.takeCancelRequest()) {
+            if (this.gesture.takeCancelRequest()) {
                 MotionEvent cancel = MotionEvent.obtain(event);
-                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                cancel.setAction(3);
                 super.dispatchTouchEvent(cancel);
                 cancel.recycle();
+                return true;
             }
             return true;
         }
         return super.dispatchTouchEvent(event);
     }
 
-    private void toggle() {
-        if (getWindow() == null) return;
-        if (getWindow().getDecorView() instanceof FrameLayout) {
-            SideLyingToggle.toggle(getContext(),
-                (FrameLayout) getWindow().getDecorView());
+    /* JADX INFO: Access modifiers changed from: private */
+    public void toggle() {
+        if (getWindow() != null && (getWindow().getDecorView() instanceof FrameLayout)) {
+            SideLyingToggle.toggle(getContext(), (FrameLayout) getWindow().getDecorView());
         }
     }
 }

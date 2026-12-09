@@ -1,95 +1,86 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
-import android.view.Gravity;
 import android.view.View;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
 import java.lang.ref.WeakReference;
 
-/** Centered frosted confirmation shown when the side-lying shortcut toggles. */
+/* JADX INFO: loaded from: classes3.dex */
 final class SideLyingToast {
     private static final long HOLD_MS = 1450;
-
     private static WeakReference<View> active = new WeakReference<>(null);
 
-    private SideLyingToast() {}
+    private SideLyingToast() {
+    }
 
-    static void show(Context context, FrameLayout host, boolean enabled) {
-        if (host == null) return;
+    static void show(Context context, FrameLayout frameLayout, boolean enabled) {
+        if (frameLayout == null) {
+            return;
+        }
         View previous = active.get();
-        if (previous != null && previous.getParent() instanceof FrameLayout) {
+        if (previous != null && (previous.getParent() instanceof FrameLayout)) {
             ((FrameLayout) previous.getParent()).removeView(previous);
         }
-
-        LinearLayout card = new LinearLayout(context);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(context, 28), dp(context, 18),
-            dp(context, 28), dp(context, 18));
-        card.setMinimumWidth(dp(context, 210));
-        card.setMinimumHeight(dp(context, 64));
-        card.setAlpha(0f);
-        card.setScaleX(0.90f);
-        card.setScaleY(0.90f);
+        final LinearLayout card = new LinearLayout(context);
+        card.setOrientation(1);
+        card.setGravity(17);
+        card.setPadding(dp(context, 28.0f), dp(context, 18.0f), dp(context, 28.0f), dp(context, 18.0f));
+        card.setMinimumWidth(dp(context, 210.0f));
+        card.setMinimumHeight(dp(context, 64.0f));
+        card.setAlpha(0.0f);
+        card.setScaleX(0.9f);
+        card.setScaleY(0.9f);
         card.setClickable(false);
         card.setFocusable(false);
-        card.setElevation(dp(context, 12));
-        GradientDrawable background = NativeTheme.rounded(
-            NativeTheme.isDark(context) ? 0xB3000000 : 0xB3FFFFFF,
-            dp(context, 18));
+        card.setElevation(dp(context, 12.0f));
+        GradientDrawable background = NativeTheme.rounded(NativeTheme.isDark(context) ? -1811939328 : 1476395007, dp(context, 18.0f));
         card.setBackground(background);
-
         TextView title = new TextView(context);
         title.setText(enabled ? "侧躺模式" : "正常模式");
-        title.setTextColor(enabled ? NativeTheme.navBlue(context)
-            : Color.WHITE);
-        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTextColor(enabled ? NativeTheme.navBlue(context) : -1);
+        title.setTextSize(2, 16.0f);
         title.setTypeface(NativeTheme.titleTypeface());
-        title.setGravity(Gravity.CENTER);
+        title.setGravity(17);
         title.setSingleLine(true);
-        card.addView(title, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT);
-        params.gravity = Gravity.CENTER;
-        host.addView(card, params);
-        host.bringChildToFront(card);
+        card.addView(title, new LinearLayout.LayoutParams(-2, -2));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2);
+        params.gravity = 17;
+        frameLayout.addView(card, params);
+        frameLayout.bringChildToFront(card);
         active = new WeakReference<>(card);
-
-        card.animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(220)
-            .setInterpolator(new OvershootInterpolator(1.35f))
-            .start();
-
-        card.postDelayed(() -> {
-            if (active.get() != card) return;
-            card.animate()
-                .alpha(0f)
-                .scaleX(0.96f)
-                .scaleY(0.96f)
-                .setDuration(200)
-                .setInterpolator(new AccelerateInterpolator())
-                .withEndAction(() -> {
-                    if (card.getParent() instanceof FrameLayout) {
-                        ((FrameLayout) card.getParent()).removeView(card);
-                    }
-                    if (active.get() == card) active = new WeakReference<>(null);
-                })
-                .start();
+        card.animate().alpha(1.0f).scaleX(1.0f).scaleY(1.0f).setDuration(340L).setInterpolator(new OvershootInterpolator(0.9f)).start();
+        card.postDelayed(new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                SideLyingToast.lambda$show$1(card);
+            }
         }, HOLD_MS);
+    }
+
+    static /* synthetic */ void lambda$show$1(final LinearLayout card) {
+        if (active.get() != card) {
+            return;
+        }
+        card.animate().alpha(0.0f).scaleX(0.96f).scaleY(0.96f).setDuration(220L).setInterpolator(new AccelerateInterpolator()).withEndAction(new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                SideLyingToast.lambda$show$0(card);
+            }
+        }).start();
+    }
+
+    static /* synthetic */ void lambda$show$0(LinearLayout card) {
+        if (card.getParent() instanceof FrameLayout) {
+            ((FrameLayout) card.getParent()).removeView(card);
+        }
+        if (active.get() == card) {
+            active = new WeakReference<>(null);
+        }
     }
 
     private static int dp(Context context, float value) {

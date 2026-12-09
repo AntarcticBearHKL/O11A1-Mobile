@@ -2,79 +2,92 @@ package com.o11a1.videotest;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-
-import org.json.JSONObject;
-
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import org.json.JSONObject;
 
-/**
- * Shared follow-state ledger, mirroring iOS FollowStateStore. Every page reads
- * the cached value immediately, then refreshes it from the relation endpoint
- * and publishes the result to the other pages.
- */
+/* JADX INFO: loaded from: classes3.dex */
 final class FollowStore {
-    interface Listener {
-        void onFollowChanged(long mid, boolean followed);
-    }
-
     private static final String KEY = "o11a1_follow_state_v1";
-    private static final Map<Long, Boolean> states = new HashMap<>();
-    private static final Map<Long, Integer> generation = new HashMap<>();
-    private static final List<Listener> listeners = new ArrayList<>();
     private static SharedPreferences prefs;
+    private static final Map<Long, Boolean> states = new HashMap();
+    private static final Map<Long, Integer> generation = new HashMap();
+    private static final List<Listener> listeners = new ArrayList();
     private static int epoch = 0;
 
-    private FollowStore() {}
+    interface Listener {
+        void onFollowChanged(long j, boolean z);
+    }
+
+    private FollowStore() {
+    }
 
     static synchronized void init(Context context) {
-        if (prefs != null) return;
-        prefs = context.getApplicationContext()
-            .getSharedPreferences("o11a1_native_ui", Context.MODE_PRIVATE);
+        if (prefs != null) {
+            return;
+        }
+        prefs = context.getApplicationContext().getSharedPreferences("o11a1_native_ui", 0);
         String raw = prefs.getString(KEY, "");
-        if (raw == null || raw.isEmpty()) return;
+        if (raw == null || raw.isEmpty()) {
+            return;
+        }
         try {
             JSONObject json = new JSONObject(raw);
-            java.util.Iterator<String> keys = json.keys();
+            Iterator<String> keys = json.keys();
             while (keys.hasNext()) {
                 String key = keys.next();
-                try {
-                    states.put(Long.parseLong(key), json.optBoolean(key, false));
-                } catch (Throwable ignored) {}
+                states.put(Long.valueOf(Long.parseLong(key)), Boolean.valueOf(json.optBoolean(key, false)));
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable th) {
+        }
     }
 
     static synchronized Boolean cached(long mid) {
-        if (mid <= 0) return null;
-        return states.get(mid);
+        if (mid <= 0) {
+            return null;
+        }
+        return states.get(Long.valueOf(mid));
     }
 
     static synchronized int beginRefresh(long mid) {
-        if (mid <= 0) return 0;
-        Integer value = generation.get(mid);
-        return epoch * 1_000_000 + (value == null ? 0 : value);
+        int iIntValue = 0;
+        if (mid <= 0) {
+            return 0;
+        }
+        Integer value = generation.get(Long.valueOf(mid));
+        int i = epoch * 1000000;
+        if (value != null) {
+            iIntValue = value.intValue();
+        }
+        return i + iIntValue;
     }
 
     static synchronized boolean applyRemote(long mid, boolean followed, int token) {
-        if (mid <= 0) return false;
-        int current = epoch * 1_000_000 + (generation.containsKey(mid)
-            ? generation.get(mid) : 0);
-        if (token != current) return false;
-        states.put(mid, followed);
+        if (mid <= 0) {
+            return false;
+        }
+        int current = (epoch * 1000000) + (generation.containsKey(Long.valueOf(mid)) ? generation.get(Long.valueOf(mid)).intValue() : 0);
+        if (token != current) {
+            return false;
+        }
+        states.put(Long.valueOf(mid), Boolean.valueOf(followed));
         persistLocked();
-        boolean applied = true;
-        if (applied) notifyListeners(mid, followed);
-        return applied;
+        if (1 != 0) {
+            notifyListeners(mid, followed);
+        }
+        return true;
     }
 
     static synchronized void set(long mid, boolean followed) {
-        if (mid <= 0) return;
-        states.put(mid, followed);
-        Integer value = generation.get(mid);
-        generation.put(mid, (value == null ? 0 : value) + 1);
+        if (mid <= 0) {
+            return;
+        }
+        states.put(Long.valueOf(mid), Boolean.valueOf(followed));
+        Integer value = generation.get(Long.valueOf(mid));
+        generation.put(Long.valueOf(mid), Integer.valueOf((value == null ? 0 : value.intValue()) + 1));
         persistLocked();
         notifyListeners(mid, followed);
     }
@@ -82,14 +95,20 @@ final class FollowStore {
     static synchronized void clear() {
         states.clear();
         generation.clear();
-        epoch += 1;
-        if (prefs != null) prefs.edit().remove(KEY).apply();
+        epoch++;
+        if (prefs != null) {
+            prefs.edit().remove(KEY).apply();
+        }
     }
 
     static void addListener(Listener listener) {
-        if (listener == null) return;
+        if (listener == null) {
+            return;
+        }
         synchronized (listeners) {
-            if (!listeners.contains(listener)) listeners.add(listener);
+            if (!listeners.contains(listener)) {
+                listeners.add(listener);
+            }
         }
     }
 
@@ -104,17 +123,22 @@ final class FollowStore {
         synchronized (listeners) {
             copy = new ArrayList<>(listeners);
         }
-        for (Listener listener : copy) listener.onFollowChanged(mid, followed);
+        for (Listener listener : copy) {
+            listener.onFollowChanged(mid, followed);
+        }
     }
 
     private static void persistLocked() {
-        if (prefs == null) return;
+        if (prefs == null) {
+            return;
+        }
         JSONObject json = new JSONObject();
         try {
             for (Map.Entry<Long, Boolean> entry : states.entrySet()) {
                 json.put(String.valueOf(entry.getKey()), entry.getValue());
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable th) {
+        }
         prefs.edit().putString(KEY, json.toString()).apply();
     }
 }

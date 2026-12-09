@@ -3,117 +3,153 @@ package com.o11a1.videotest;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
+import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-
+import androidx.core.view.GravityCompat;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.extractor.metadata.dvbsi.AppInfoTableDecoder;
 import com.bumptech.glide.Glide;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.IntConsumer;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/**
- * Detail page under the player, ported from iOS VideoDetailViewController:
- * hero card, metadata, stacked owner deck, pastel action row, playback
- * settings, description, and the “UP最新视频” / “UP最赞视频” pools.
- */
-final class PlayerDetailView extends FrameLayout implements FollowStore.Listener,
-    FavoriteFolderDrawer.Host {
-    interface Listener {
-        void onOpenProfile(long mid);
-        void onOpenVideo(VideoItem item);
-        void onQuality(int qn);
-        void onDanmaku(boolean on);
-        void onLoop(boolean on);
-    }
-
-    private final Context context;
+/* JADX INFO: loaded from: classes3.dex */
+final class PlayerDetailView extends FrameLayout implements FollowStore.Listener, FavoriteFolderDrawer.Host {
     private final BiliApi api;
-    private final BiliExtras extras;
-    private final VideoItem item;
-    private final ExecutorService pool = Executors.newSingleThreadExecutor();
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private final LinearLayout stack;
-    private final TextView heroTitle;
-    private final TextView heroMeta;
-    private final TextView playLabel;
-    private final TextView dateLabel;
-    private final TextView likeValue;
-    private final TextView coinValue;
-    private final TextView favValue;
-    private final TextView shareLabel;
-    private final ImageView likeIcon;
+    private long coinCount;
     private final CoinStateView coinIcon;
-    private final ImageView favIcon;
+    private boolean coinRequesting;
+    private final TextView coinValue;
+    private final Context context;
     private final ImageView cover;
-    private final TextView durationChip;
-    private final TextView descLabel;
-    private final LinearLayout latestStack;
-    private final LinearLayout popularStack;
-    private final View latestSection;
-    private final View popularSection;
-    private final OwnerDeckView ownerDeck;
-    private final TextView qualityValue;
+    private boolean danmakuOn;
     private final TextView danmakuValue;
-    private final TextView loopValue;
-    private final List<VideoOwner> owners = new ArrayList<>();
-    private final Map<Long, List<VideoItem>> latestPools = new HashMap<>();
-    private final Map<Long, List<VideoItem>> popularPools = new HashMap<>();
-    private final List<VideoItem> relatedFallback = new ArrayList<>();
-    private final Set<Long> requestedLatest = new HashSet<>();
-    private final Set<Long> requestedPopular = new HashSet<>();
-    private final Set<Long> requestedFollow = new HashSet<>();
-    private final Set<Long> requestedFans = new HashSet<>();
-    private boolean relatedRequested = false;
-    private int pendingOwnerRequests = 0;
-    private boolean likeOn = false;
-    private boolean favOn = false;
-    private int userCoins = 0;
-    private boolean likeRequesting = false;
-    private boolean coinRequesting = false;
-    private final List<FavoriteFolder> favoriteFolders = new ArrayList<>();
+    private final TextView dateLabel;
+    private final TextView descLabel;
+    private boolean destroyed;
+    private long detailAid;
+    private String detailBvid;
+    private final TextView durationChip;
+    private final BiliExtras extras;
+    private long favCount;
+    private final ImageView favIcon;
+    private boolean favOn;
+    private final TextView favValue;
     private FavoriteFolderDrawer favoriteDrawer;
-    private long likeCount = 0;
-    private long favCount = 0;
-    private long coinCount = 0;
-    private long detailAid = 0;
-    private String detailBvid = "";
-    private int quality = 80;
-    private boolean danmakuOn = true;
-    private boolean loopOn = false;
+    private final List<FavoriteFolder> favoriteFolders;
+    private final TextView heroMeta;
+    private final TextView heroTitle;
+    private final VideoItem item;
+    private final Map<Long, List<VideoItem>> latestPools;
+    private final View latestSection;
+    private final LinearLayout latestStack;
+    private long likeCount;
+    private final ImageView likeIcon;
+    private boolean likeOn;
+    private boolean likeRequesting;
+    private final TextView likeValue;
     private Listener listener;
+    private boolean loopOn;
+    private final TextView loopValue;
+    private final Handler main;
+    private final OwnerDeckView ownerDeck;
+    private final List<VideoOwner> owners;
+    private int pendingOwnerRequests;
+    private final TextView playLabel;
+    private final ExecutorService pool;
+    private final Map<Long, List<VideoItem>> popularPools;
+    private final View popularSection;
+    private final LinearLayout popularStack;
+    private int quality;
+    private final TextView qualityValue;
+    private final List<VideoItem> relatedFallback;
+    private boolean relatedRequested;
+    private final Set<Long> requestedFans;
+    private final Set<Long> requestedFollow;
+    private final Set<Long> requestedLatest;
+    private final Set<Long> requestedPopular;
     private ContentScrollListener scrollListener;
-    private java.util.function.IntConsumer swipeListener;
-    private float swipeDownX = 0;
-    private float swipeDownY = 0;
-    private boolean swipeTracking = false;
-    private boolean swipeHorizontal = false;
-    private boolean destroyed = false;
+    private final TextView shareLabel;
+    private final LinearLayout stack;
+    private float swipeDownX;
+    private float swipeDownY;
+    private boolean swipeHorizontal;
+    private IntConsumer swipeListener;
+    private boolean swipeTracking;
+    private int userCoins;
+
+    interface Listener {
+        void onDanmaku(boolean z);
+
+        void onLoop(boolean z);
+
+        void onOpenProfile(long j);
+
+        void onOpenVideo(VideoItem videoItem);
+
+        void onQuality(int i);
+    }
 
     PlayerDetailView(Context context, BiliApi api, BiliExtras extras, VideoItem item) {
         super(context);
+        View.OnClickListener[] clicks;
+        FrostedBackdropView headerBlur;
+        View headerLine;
+        this.pool = Executors.newSingleThreadExecutor();
+        this.main = new Handler(Looper.getMainLooper());
+        this.owners = new ArrayList();
+        this.latestPools = new HashMap();
+        this.popularPools = new HashMap();
+        this.relatedFallback = new ArrayList();
+        this.requestedLatest = new HashSet();
+        this.requestedPopular = new HashSet();
+        this.requestedFollow = new HashSet();
+        this.requestedFans = new HashSet();
+        this.relatedRequested = false;
+        this.pendingOwnerRequests = 0;
+        this.likeOn = false;
+        this.favOn = false;
+        this.userCoins = 0;
+        this.likeRequesting = false;
+        this.coinRequesting = false;
+        this.favoriteFolders = new ArrayList();
+        this.likeCount = 0L;
+        this.favCount = 0L;
+        this.coinCount = 0L;
+        this.detailAid = 0L;
+        this.detailBvid = "";
+        this.quality = AppInfoTableDecoder.APPLICATION_INFORMATION_TABLE_ID;
+        this.danmakuOn = true;
+        this.loopOn = false;
+        this.swipeDownX = 0.0f;
+        this.swipeDownY = 0.0f;
+        this.swipeTracking = false;
+        this.swipeHorizontal = false;
+        this.destroyed = false;
         this.context = context;
         this.api = api;
         this.extras = extras;
@@ -122,375 +158,415 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.detailBvid = item.bvid;
         setBackgroundColor(NativeTheme.surface(context));
         FollowStore.addListener(this);
-
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
         scroll.setFocusable(false);
-        scroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        scroll.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-            int dy = scrollY - oldScrollY;
-            if (dy != 0 && scrollListener != null) {
-                scrollListener.onContentScroll(dy, scrollY);
+        scroll.setDescendantFocusability(393216);
+        scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda23
+            @Override // android.view.View.OnScrollChangeListener
+            public final void onScrollChange(View view, int i, int i2, int i3, int i4) {
+                this.f$0.lambda$new$0(view, i, i2, i3, i4);
             }
         });
-        scroll.setPadding(0, NativeTheme.dp(context, 56), 0,
-            NativeTheme.dp(context, 150));
-        addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        FrostedBackdropView headerBlur = new FrostedBackdropView(context);
-        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
-        headerBlurParams.gravity = Gravity.TOP;
-        addView(headerBlur, headerBlurParams);
-
-        // Embedded page header mirrors the 56dp frosted strip on iOS.
+        scroll.setPadding(0, NativeTheme.dp(context, 56.0f), 0, NativeTheme.dp(context, 96.0f));
+        FrameLayout contentHost = new FrameLayout(context);
+        contentHost.setBackgroundColor(NativeTheme.surface(context));
+        contentHost.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        addView(contentHost, new FrameLayout.LayoutParams(-1, -1));
+        FrostedBackdropView headerBlur2 = new FrostedBackdropView(context);
+        headerBlur2.setSource(contentHost);
+        headerBlur2.setSolidColor(NativeTheme.solidGlassColor(context));
+        headerBlur2.setFrameIntervalMs(30L);
+        headerBlur2.setBlurRadiusDp(44.0f);
+        headerBlur2.setGpuBlurEnabled(false);
+        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 56.0f));
+        headerBlurParams.gravity = 48;
+        addView(headerBlur2, headerBlurParams);
         FrameLayout headerBar = new FrameLayout(context);
-        headerBar.setBackgroundColor(NativeTheme.isDark(context)
-            ? 0x94000000 : 0x57FFFFFF);
-        FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
-        headerParams.gravity = Gravity.TOP;
+        headerBar.setBackgroundColor(NativeTheme.glassBarColor(context));
+        FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 56.0f));
+        headerParams.gravity = 48;
         addView(headerBar, headerParams);
         TextView headerTitle = new TextView(context);
         headerTitle.setText("详情");
         headerTitle.setTextColor(NativeTheme.foreground(context));
-        headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        headerTitle.setTypeface(NativeTheme.titleTypeface());
-        headerTitle.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout.LayoutParams headerTitleParams = new FrameLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT);
-        headerTitleParams.leftMargin = NativeTheme.dp(context, 10);
+        headerTitle.setTextSize(2, 15.0f);
+        headerTitle.setTypeface(NativeTheme.bodyTypeface());
+        headerTitle.setGravity(16);
+        FrameLayout.LayoutParams headerTitleParams = new FrameLayout.LayoutParams(-2, -1);
+        headerTitleParams.leftMargin = NativeTheme.dp(context, 10.0f);
         headerBar.addView(headerTitle, headerTitleParams);
-        View headerLine = new View(context);
-        headerLine.setBackgroundColor(NativeTheme.hairline(context));
-        FrameLayout.LayoutParams headerLineParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
-        headerLineParams.gravity = Gravity.BOTTOM;
-        headerLineParams.leftMargin = NativeTheme.dp(context, 10);
-        headerLineParams.rightMargin = NativeTheme.dp(context, 10);
-        headerBar.addView(headerLine, headerLineParams);
-
-        stack = new LinearLayout(context);
-        stack.setOrientation(LinearLayout.VERTICAL);
-        stack.setPadding(NativeTheme.dp(context, 10), NativeTheme.dp(context, 12),
-            NativeTheme.dp(context, 10), NativeTheme.dp(context, 32));
-        scroll.addView(stack, new ScrollView.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
+        View headerLine2 = new View(context);
+        headerLine2.setBackgroundColor(NativeTheme.hairline(context));
+        FrameLayout.LayoutParams headerLineParams = new FrameLayout.LayoutParams(-1, Math.max(1, NativeTheme.dp(context, 0.5f)));
+        headerLineParams.gravity = 80;
+        headerLineParams.leftMargin = NativeTheme.dp(context, 10.0f);
+        headerLineParams.rightMargin = NativeTheme.dp(context, 10.0f);
+        headerBar.addView(headerLine2, headerLineParams);
+        this.stack = new LinearLayout(context);
+        this.stack.setOrientation(1);
+        this.stack.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 12.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 16.0f));
+        scroll.addView(this.stack, new FrameLayout.LayoutParams(-1, -2));
         FrameLayout hero = new FrameLayout(context);
         hero.setClipChildren(true);
-        GradientDrawable heroBg = NativeTheme.rounded(
-            0xFFE4E7EC, NativeTheme.videoCornerRadius(context));
+        GradientDrawable heroBg = NativeTheme.rounded(NativeTheme.mediaPlaceholder(context), NativeTheme.videoCornerRadius(context));
         hero.setBackground(heroBg);
-        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, 0);
-        heroParams.height = Math.round((context.getResources().getDisplayMetrics().widthPixels
-            - NativeTheme.dp(context, 32)) * 9f / 16f);
-        stack.addView(hero, heroParams);
-        // The player stage already shows the video; iOS hides the duplicate
-        // cover on the embedded detail page.
-        hero.setVisibility(View.GONE);
-
-        cover = new ImageView(context);
-        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        hero.addView(cover, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        Glide.with(this).load(item.pic).centerCrop().into(cover);
-
-        durationChip = new TextView(context);
-        durationChip.setTextColor(Color.WHITE);
-        durationChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        durationChip.setTypeface(NativeTheme.numberTypeface());
-        durationChip.setGravity(Gravity.CENTER);
-        durationChip.setPadding(NativeTheme.dp(context, 7), NativeTheme.dp(context, 2),
-            NativeTheme.dp(context, 7), NativeTheme.dp(context, 2));
-        durationChip.setBackground(NativeTheme.rounded(0xC7000000,
-            NativeTheme.dp(context, 4)));
-        FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-        durationParams.gravity = Gravity.END | Gravity.BOTTOM;
-        durationParams.rightMargin = NativeTheme.dp(context, 8);
-        durationParams.bottomMargin = NativeTheme.dp(context, 8);
-        durationChip.setText(item.duration);
-        hero.addView(durationChip, durationParams);
-
-        heroTitle = new TextView(context);
-        heroTitle.setText(item.title);
-        heroTitle.setTextColor(NativeTheme.foreground(context));
-        heroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
-        heroTitle.setTypeface(NativeTheme.titleTypeface());
-        heroTitle.setLineSpacing(NativeTheme.dp(context, 3), 1.12f);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        stack.addView(heroTitle, titleParams);
-
+        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(-1, 0);
+        heroParams.height = Math.round(((context.getResources().getDisplayMetrics().widthPixels - NativeTheme.dp(context, 32.0f)) * 9.0f) / 16.0f);
+        this.stack.addView(hero, heroParams);
+        hero.setVisibility(8);
+        this.cover = new ImageView(context);
+        this.cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        hero.addView(this.cover, new FrameLayout.LayoutParams(-1, -1));
+        Glide.with(this).load(item.pic).centerCrop().into(this.cover);
+        this.durationChip = new TextView(context);
+        this.durationChip.setTextColor(-1);
+        this.durationChip.setTextSize(2, 11.0f);
+        this.durationChip.setTypeface(NativeTheme.numberTypeface());
+        this.durationChip.setGravity(17);
+        this.durationChip.setPadding(NativeTheme.dp(context, 7.0f), NativeTheme.dp(context, 2.0f), NativeTheme.dp(context, 7.0f), NativeTheme.dp(context, 2.0f));
+        this.durationChip.setBackground(NativeTheme.rounded(-956301312, NativeTheme.dp(context, 4.0f)));
+        FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(-2, -2);
+        durationParams.gravity = 8388693;
+        durationParams.rightMargin = NativeTheme.dp(context, 8.0f);
+        durationParams.bottomMargin = NativeTheme.dp(context, 8.0f);
+        this.durationChip.setText(item.duration);
+        hero.addView(this.durationChip, durationParams);
+        this.heroTitle = new TextView(context);
+        this.heroTitle.setText(item.title);
+        this.heroTitle.setTextColor(NativeTheme.foreground(context));
+        this.heroTitle.setTextSize(2, 17.0f);
+        this.heroTitle.setTypeface(NativeTheme.boldTypeface());
+        NativeTheme.applyIosLineHeight(this.heroTitle, 20.0f);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
+        this.stack.addView(this.heroTitle, titleParams);
         LinearLayout metaRow = new LinearLayout(context);
-        metaRow.setOrientation(LinearLayout.HORIZONTAL);
-        metaRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        metaParams.topMargin = NativeTheme.dp(context, 14);
-        stack.addView(metaRow, metaParams);
-
-        heroMeta = new TextView(context);
-        heroMeta.setText(item.bvid);
-        heroMeta.setTextColor(NativeTheme.tertiary(context));
-        heroMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        heroMeta.setTypeface(NativeTheme.numberTypeface());
-        heroMeta.setSingleLine(true);
-        heroMeta.setEllipsize(TextUtils.TruncateAt.END);
-        metaRow.addView(heroMeta, new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-
+        metaRow.setOrientation(0);
+        metaRow.setGravity(16);
+        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
+        metaParams.topMargin = NativeTheme.dp(context, 14.0f);
+        this.stack.addView(metaRow, metaParams);
+        this.heroMeta = new TextView(context);
+        this.heroMeta.setText(item.bvid);
+        this.heroMeta.setTextColor(NativeTheme.tertiary(context));
+        this.heroMeta.setTextSize(2, 11.0f);
+        this.heroMeta.setTypeface(NativeTheme.numberTypeface());
+        this.heroMeta.setSingleLine(true);
+        this.heroMeta.setEllipsize(TextUtils.TruncateAt.END);
+        metaRow.addView(this.heroMeta, new LinearLayout.LayoutParams(-2, -2));
         TextView copy = new TextView(context);
-        copy.setText("⧉");
+        copy.setText("复制");
         copy.setTextColor(NativeTheme.tertiary(context));
-        copy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        copy.setGravity(Gravity.CENTER);
-        copy.setPadding(NativeTheme.dp(context, 4), 0, NativeTheme.dp(context, 4), 0);
-        copy.setOnClickListener(v -> copyBvid());
-        metaRow.addView(copy, new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-
+        copy.setTextSize(2, 11.0f);
+        copy.setGravity(17);
+        copy.setPadding(NativeTheme.dp(context, 4.0f), 0, NativeTheme.dp(context, 4.0f), 0);
+        copy.setOnClickListener(new View.OnClickListener() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda24
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$1(view);
+            }
+        });
+        metaRow.addView(copy, new LinearLayout.LayoutParams(-2, -2));
         View metaSpacer = new View(context);
-        metaRow.addView(metaSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        playLabel = new TextView(context);
-        playLabel.setTextColor(NativeTheme.playColor(item.play));
-        playLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        playLabel.setTypeface(NativeTheme.numberTypeface());
-        metaRow.addView(playLabel, new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        if (item.play > 0) playLabel.setText(NativeTheme.count(item.play) + "播放");
-
+        metaRow.addView(metaSpacer, new LinearLayout.LayoutParams(0, 1, 1.0f));
+        this.playLabel = new TextView(context);
+        this.playLabel.setTextColor(NativeTheme.playColor(context, item.play));
+        this.playLabel.setTextSize(2, 11.0f);
+        this.playLabel.setTypeface(NativeTheme.numberTypeface());
+        metaRow.addView(this.playLabel, new LinearLayout.LayoutParams(-2, -2));
+        if (item.play > 0) {
+            this.playLabel.setText(NativeTheme.count(item.play) + "播放");
+        }
         TextView metaDot = new TextView(context);
         metaDot.setText("·");
         metaDot.setTextColor(NativeTheme.tertiary(context));
-        metaDot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        metaDot.setTextSize(2, 11.0f);
         metaDot.setTypeface(NativeTheme.numberTypeface());
-        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        dotParams.leftMargin = NativeTheme.dp(context, 4);
-        dotParams.rightMargin = NativeTheme.dp(context, 4);
+        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(-2, -2);
+        dotParams.leftMargin = NativeTheme.dp(context, 4.0f);
+        dotParams.rightMargin = NativeTheme.dp(context, 4.0f);
         metaRow.addView(metaDot, dotParams);
-
-        dateLabel = new TextView(context);
-        dateLabel.setText(dateText(item.pubdate));
-        dateLabel.setTextColor(NativeTheme.freshnessColor(item.pubdate));
-        dateLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        dateLabel.setTypeface(NativeTheme.numberTypeface());
-        metaRow.addView(dateLabel, new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-
-        ownerDeck = new OwnerDeckView(context);
-        LinearLayout.LayoutParams deckParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 108));
-        deckParams.topMargin = NativeTheme.dp(context, 14);
-        stack.addView(ownerDeck, deckParams);
-        ownerDeck.setListener(new OwnerDeckView.Listener() {
-            @Override public void onOpenProfile(long mid) {
-                if (listener != null) listener.onOpenProfile(mid);
+        this.dateLabel = new TextView(context);
+        this.dateLabel.setText(dateText(item.pubdate));
+        this.dateLabel.setTextColor(NativeTheme.freshnessColor(item.pubdate));
+        this.dateLabel.setTextSize(2, 11.0f);
+        this.dateLabel.setTypeface(NativeTheme.numberTypeface());
+        metaRow.addView(this.dateLabel, new LinearLayout.LayoutParams(-2, -2));
+        this.ownerDeck = new OwnerDeckView(context);
+        LinearLayout.LayoutParams deckParams = new LinearLayout.LayoutParams(-1, NativeTheme.dp(context, 108.0f));
+        deckParams.topMargin = NativeTheme.dp(context, 14.0f);
+        this.stack.addView(this.ownerDeck, deckParams);
+        this.ownerDeck.setListener(new OwnerDeckView.Listener() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView.1
+            @Override // com.o11a1.videotest.OwnerDeckView.Listener
+            public void onOpenProfile(long mid) {
+                if (PlayerDetailView.this.listener != null) {
+                    PlayerDetailView.this.listener.onOpenProfile(mid);
+                }
             }
 
-            @Override public void onFollow(VideoOwner owner, boolean next) {
-                toggleFollow(owner, next);
+            @Override // com.o11a1.videotest.OwnerDeckView.Listener
+            public void onFollow(VideoOwner owner, boolean next) {
+                PlayerDetailView.this.toggleFollow(owner, next);
             }
         });
         if (item.mid > 0) {
-            List<VideoOwner> initial = new ArrayList<>();
+            ArrayList<VideoOwner> initial = new ArrayList<>();
             VideoOwner single = new VideoOwner();
             single.mid = item.mid;
             single.name = item.owner;
             single.face = item.ownerFace;
             initial.add(single);
-            ownerDeck.setOwners(initial);
-            owners.add(single);
+            this.ownerDeck.setOwners(initial);
+            this.owners.add(single);
         }
-
-        LinearLayout actions = new LinearLayout(context);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.CENTER_VERTICAL);
-        actions.setPadding(NativeTheme.dp(context, 10), NativeTheme.dp(context, 7),
-            NativeTheme.dp(context, 10), NativeTheme.dp(context, 7));
-        actions.setBackground(NativeTheme.rounded(NativeTheme.background(context),
-            NativeTheme.dp(context, 10)));
-        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 80));
-        actionParams.topMargin = NativeTheme.dp(context, 14);
-        stack.addView(actions, actionParams);
-
-        likeIcon = new ImageView(context);
-        coinIcon = new CoinStateView(context);
-        favIcon = new ImageView(context);
-        TextView[] values = new TextView[4];
-        likeValue = new TextView(context);
-        coinValue = new TextView(context);
-        favValue = new TextView(context);
-        shareLabel = new TextView(context);
-        values[0] = likeValue;
-        values[1] = coinValue;
-        values[2] = favValue;
-        values[3] = shareLabel;
-
-        int[] icons = {R.drawable.ic_heart, R.drawable.ic_coin, R.drawable.ic_star,
-            R.drawable.ic_share};
-        int[] tints = {0xFFF99FB7, 0xFFFACD72, 0xFFFAB080, 0xFF8BCDEC};
-        String[] labels = {"点赞", "投币", "收藏", "分享"};
-        ImageView[] iconViews = {likeIcon, null, favIcon, null};
-        View.OnClickListener[] clicks = {
-            v -> toggleLike(),
-            v -> addCoin(),
-            v -> toggleFavorite(),
-            v -> share()
-        };
-        for (int i = 0; i < 4; i++) {
+        LinearLayout linearLayout = new LinearLayout(context);
+        linearLayout.setOrientation(0);
+        linearLayout.setGravity(16);
+        linearLayout.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 7.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 7.0f));
+        linearLayout.setBackground(NativeTheme.rounded(NativeTheme.background(context), NativeTheme.dp(context, 10.0f)));
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, NativeTheme.dp(context, 80.0f));
+        actionParams.topMargin = NativeTheme.dp(context, 14.0f);
+        this.stack.addView(linearLayout, actionParams);
+        this.likeIcon = new ImageView(context);
+        this.coinIcon = new CoinStateView(context);
+        this.favIcon = new ImageView(context);
+        this.likeValue = new TextView(context);
+        this.coinValue = new TextView(context);
+        this.favValue = new TextView(context);
+        this.shareLabel = new TextView(context);
+        TextView[] values = {this.likeValue, this.coinValue, this.favValue, this.shareLabel};
+        int[] icons = {R.drawable.ic_thumb_up, R.drawable.ic_coin, R.drawable.ic_star, R.drawable.ic_share};
+        int[] tints = {-417865, -340622, -348800, -7614996};
+        String[] strArr = {"点赞", "投币", "收藏", "分享"};
+        ImageView[] iconViews = {this.likeIcon, null, this.favIcon, null};
+        View.OnClickListener[] clicks2 = {new View.OnClickListener() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda25
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$2(view);
+            }
+        }, new View.OnClickListener() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda26
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$3(view);
+            }
+        }, new View.OnClickListener() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda27
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$4(view);
+            }
+        }, new View.OnClickListener() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda28
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$5(view);
+            }
+        }};
+        int i = 0;
+        while (true) {
+            TextView headerTitle2 = headerTitle;
+            if (i >= 4) {
+                break;
+            }
             LinearLayout group = new LinearLayout(context);
-            group.setOrientation(LinearLayout.VERTICAL);
-            group.setGravity(Gravity.CENTER);
-            group.setOnClickListener(clicks[i]);
+            FrameLayout contentHost2 = contentHost;
+            group.setOrientation(1);
+            group.setGravity(17);
+            group.setOnClickListener(clicks2[i]);
             if (i == 1) {
-                group.addView(coinIcon, new LinearLayout.LayoutParams(
-                    NativeTheme.dp(context, 24), NativeTheme.dp(context, 24)));
-            } else if (iconViews[i] != null) {
-                iconViews[i].setImageResource(icons[i]);
-                iconViews[i].setColorFilter(tints[i]);
-                group.addView(iconViews[i], new LinearLayout.LayoutParams(
-                    NativeTheme.dp(context, 24), NativeTheme.dp(context, 24)));
+                clicks = clicks2;
+                headerBlur = headerBlur2;
+                headerLine = headerLine2;
+                group.addView(this.coinIcon, new LinearLayout.LayoutParams(NativeTheme.dp(context, 24.0f), NativeTheme.dp(context, 24.0f)));
             } else {
-                ImageView shareIcon = new ImageView(context);
-                shareIcon.setImageResource(icons[i]);
-                shareIcon.setColorFilter(tints[i]);
-                group.addView(shareIcon, new LinearLayout.LayoutParams(
-                    NativeTheme.dp(context, 24), NativeTheme.dp(context, 24)));
+                clicks = clicks2;
+                headerBlur = headerBlur2;
+                headerLine = headerLine2;
+                if (iconViews[i] != null) {
+                    iconViews[i].setImageResource(icons[i]);
+                    iconViews[i].setColorFilter(tints[i]);
+                    group.addView(iconViews[i], new LinearLayout.LayoutParams(NativeTheme.dp(context, 24.0f), NativeTheme.dp(context, 24.0f)));
+                } else {
+                    ImageView shareIcon = new ImageView(context);
+                    shareIcon.setImageResource(icons[i]);
+                    shareIcon.setColorFilter(tints[i]);
+                    group.addView(shareIcon, new LinearLayout.LayoutParams(NativeTheme.dp(context, 24.0f), NativeTheme.dp(context, 24.0f)));
+                }
             }
             values[i].setTextColor(NativeTheme.secondary(context));
-            values[i].setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            values[i].setTypeface(Typeface.create("monospace", Typeface.BOLD));
-            values[i].setGravity(Gravity.CENTER);
+            values[i].setTextSize(2, 11.0f);
+            values[i].setTypeface(NativeTheme.numberTypeface());
+            values[i].setGravity(17);
             values[i].setSingleLine(true);
             values[i].setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            valueParams.topMargin = NativeTheme.dp(context, 5);
+            LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(-2, -2);
+            valueParams.topMargin = NativeTheme.dp(context, 5.0f);
             group.addView(values[i], valueParams);
-            actions.addView(group, new LinearLayout.LayoutParams(0,
-                LayoutParams.WRAP_CONTENT, 1f));
+            linearLayout.addView(group, new LinearLayout.LayoutParams(0, -2, 1.0f));
+            i++;
+            icons = icons;
+            headerTitle = headerTitle2;
+            contentHost = contentHost2;
+            clicks2 = clicks;
+            headerBlur2 = headerBlur;
+            headerLine2 = headerLine;
         }
-        shareLabel.setText("分享");
-        shareLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        shareLabel.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-
-        qualityValue = new TextView(context);
-        danmakuValue = new TextView(context);
-        loopValue = new TextView(context);
+        this.shareLabel.setText("分享");
+        this.shareLabel.setTextSize(2, 11.0f);
+        this.shareLabel.setTypeface(NativeTheme.titleTypeface());
+        this.qualityValue = new TextView(context);
+        this.danmakuValue = new TextView(context);
+        this.loopValue = new TextView(context);
         updateSettings();
-
         LinearLayout descCard = new LinearLayout(context);
-        descCard.setOrientation(LinearLayout.VERTICAL);
-        descCard.setPadding(NativeTheme.dp(context, 10), NativeTheme.dp(context, 14),
-            NativeTheme.dp(context, 10), NativeTheme.dp(context, 14));
-        descCard.setBackground(NativeTheme.rounded(NativeTheme.background(context),
-            NativeTheme.dp(context, 10)));
-        LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        descParams.topMargin = NativeTheme.dp(context, 14);
-        stack.addView(descCard, descParams);
-        descLabel = new TextView(context);
-        descLabel.setTextColor(NativeTheme.secondary(context));
-        descLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        descLabel.setLineSpacing(NativeTheme.dp(context, 5), 1.1f);
-        descCard.addView(descLabel, new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        descLabel.setText(item.desc == null || item.desc.isEmpty() ? "暂无简介" : item.desc);
-
+        descCard.setOrientation(1);
+        descCard.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 14.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 14.0f));
+        descCard.setBackground(NativeTheme.rounded(NativeTheme.background(context), NativeTheme.dp(context, 10.0f)));
+        LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(-1, -2);
+        descParams.topMargin = NativeTheme.dp(context, 14.0f);
+        this.stack.addView(descCard, descParams);
+        this.descLabel = new TextView(context);
+        this.descLabel.setTextColor(NativeTheme.secondary(context));
+        this.descLabel.setTextSize(2, 14.0f);
+        NativeTheme.applyIosLineHeight(this.descLabel, 22.0f);
+        descCard.addView(this.descLabel, new LinearLayout.LayoutParams(-1, -2));
+        this.descLabel.setText((item.desc == null || item.desc.isEmpty()) ? "暂无简介" : item.desc);
         LinearLayout latestSectionBox = new LinearLayout(context);
-        latestSectionBox.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams latestParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        latestParams.topMargin = NativeTheme.dp(context, 14);
-        stack.addView(latestSectionBox, latestParams);
+        latestSectionBox.setOrientation(1);
+        LinearLayout.LayoutParams latestParams = new LinearLayout.LayoutParams(-1, -2);
+        latestParams.topMargin = NativeTheme.dp(context, 14.0f);
+        this.stack.addView(latestSectionBox, latestParams);
         TextView latestTitle = sectionTitle("UP最新视频");
         latestSectionBox.addView(latestTitle);
-        latestStack = new LinearLayout(context);
-        latestStack.setOrientation(LinearLayout.VERTICAL);
-        latestSectionBox.addView(latestStack);
-        latestSection = latestSectionBox;
-        latestSection.setVisibility(View.GONE);
-
+        this.latestStack = new LinearLayout(context);
+        this.latestStack.setOrientation(1);
+        latestSectionBox.addView(this.latestStack);
+        this.latestSection = latestSectionBox;
+        this.latestSection.setVisibility(8);
         LinearLayout popularSectionBox = new LinearLayout(context);
-        popularSectionBox.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams popularParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        popularParams.topMargin = NativeTheme.dp(context, 14);
-        stack.addView(popularSectionBox, popularParams);
+        popularSectionBox.setOrientation(1);
+        LinearLayout.LayoutParams popularParams = new LinearLayout.LayoutParams(-1, -2);
+        popularParams.topMargin = NativeTheme.dp(context, 14.0f);
+        this.stack.addView(popularSectionBox, popularParams);
         popularSectionBox.addView(sectionTitle("UP最赞视频"));
-        popularStack = new LinearLayout(context);
-        popularStack.setOrientation(LinearLayout.VERTICAL);
-        popularSectionBox.addView(popularStack);
-        popularSection = popularSectionBox;
-        popularSection.setVisibility(View.GONE);
-
-        heroMeta.setText(metaLine(item.pubdate, item.bvid, item.duration));
+        this.popularStack = new LinearLayout(context);
+        this.popularStack.setOrientation(1);
+        popularSectionBox.addView(this.popularStack);
+        this.popularSection = popularSectionBox;
+        this.popularSection.setVisibility(8);
+        this.heroMeta.setText(metaLine(item.pubdate, item.bvid, item.duration));
         loadDetail();
     }
 
-    void setListener(Listener value) {
-        listener = value;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0(View view, int scrollX, int scrollY, int oldScrollX, int oldScrollY) {
+        final PlayerDetailView f$0 = PlayerDetailView.this;
+        int dy = scrollY - oldScrollY;
+        if (dy != 0 && this.scrollListener != null) {
+            this.scrollListener.onContentScroll(dy, scrollY);
+        }
     }
 
-    void setOnSwipeListener(java.util.function.IntConsumer value) {
-        swipeListener = value;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$1(View v) {
+        final PlayerDetailView f$0 = PlayerDetailView.this;
+        copyBvid();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$2(View v) {
+        final PlayerDetailView f$0 = PlayerDetailView.this;
+        toggleLike();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$3(View v) {
+        final PlayerDetailView f$0 = PlayerDetailView.this;
+        addCoin();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$4(View v) {
+        final PlayerDetailView f$0 = PlayerDetailView.this;
+        toggleFavorite();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$5(View v) {
+        final PlayerDetailView f$0 = PlayerDetailView.this;
+        share();
+    }
+
+    void setListener(Listener value) {
+        this.listener = value;
+    }
+
+    void setOnSwipeListener(IntConsumer value) {
+        this.swipeListener = value;
     }
 
     void setOnContentScrollListener(ContentScrollListener value) {
-        scrollListener = value;
+        this.scrollListener = value;
     }
 
-    @Override public boolean onInterceptTouchEvent(android.view.MotionEvent event) {
+    @Override // android.view.ViewGroup
+    public boolean onInterceptTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
-            case android.view.MotionEvent.ACTION_DOWN:
-                swipeDownX = event.getX();
-                swipeDownY = event.getY();
-                swipeTracking = true;
-                swipeHorizontal = false;
+            case 0:
+                this.swipeDownX = event.getX();
+                this.swipeDownY = event.getY();
+                this.swipeTracking = true;
+                this.swipeHorizontal = false;
                 return false;
-            case android.view.MotionEvent.ACTION_MOVE:
-                if (!swipeTracking) return false;
-                float dx = event.getX() - swipeDownX;
-                float dy = event.getY() - swipeDownY;
-                float slop = NativeTheme.dp(context, 14);
+            case 1:
+            default:
+                return false;
+            case 2:
+                if (!this.swipeTracking) {
+                    return false;
+                }
+                float dx = event.getX() - this.swipeDownX;
+                float dy = event.getY() - this.swipeDownY;
+                float slop = NativeTheme.dp(this.context, 14.0f);
                 if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                     int[] deck = new int[2];
-                    ownerDeck.getLocationInWindow(deck);
+                    this.ownerDeck.getLocationInWindow(deck);
                     int[] self = new int[2];
                     getLocationInWindow(self);
                     float deckTop = deck[1] - self[1];
-                    float deckBottom = deckTop + ownerDeck.getHeight();
-                    if (event.getY() < deckTop || event.getY() > deckBottom) {
-                        swipeHorizontal = true;
+                    float deckBottom = this.ownerDeck.getHeight() + deckTop;
+                    boolean startedOnDeck = this.swipeDownY >= deckTop && this.swipeDownY <= deckBottom;
+                    if (!startedOnDeck || !this.ownerDeck.isStacked()) {
+                        this.swipeHorizontal = true;
                         return true;
                     }
                 }
                 return false;
-            default:
-                return false;
         }
     }
 
-    @Override public boolean onTouchEvent(android.view.MotionEvent event) {
-        if (!swipeHorizontal) return super.onTouchEvent(event);
+    @Override // android.view.View
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!this.swipeHorizontal) {
+            return super.onTouchEvent(event);
+        }
         switch (event.getActionMasked()) {
-            case android.view.MotionEvent.ACTION_MOVE:
-                return true;
-            case android.view.MotionEvent.ACTION_UP:
-            case android.view.MotionEvent.ACTION_CANCEL:
-                float dx = event.getX() - swipeDownX;
-                if (Math.abs(dx) > NativeTheme.dp(context, 40) && swipeListener != null) {
-                    swipeListener.accept(dx < 0 ? 1 : -1);
+            case 1:
+            case 3:
+                float dx = event.getX() - this.swipeDownX;
+                if (Math.abs(dx) > NativeTheme.dp(this.context, 40.0f) && this.swipeListener != null) {
+                    this.swipeListener.accept(dx < 0.0f ? 1 : -1);
                 }
-                swipeHorizontal = false;
-                swipeTracking = false;
+                this.swipeHorizontal = false;
+                this.swipeTracking = false;
+                return true;
+            case 2:
                 return true;
             default:
                 return true;
@@ -505,461 +581,720 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     }
 
     private void updateSettings() {
-        qualityValue.setText(qualityLabel(quality));
-        qualityValue.setTextColor(NativeTheme.navBlue(context));
-        danmakuValue.setText(danmakuOn ? "开" : "关");
-        danmakuValue.setTextColor(danmakuOn ? NativeTheme.navBlue(context)
-            : NativeTheme.tertiary(context));
-        loopValue.setText(loopOn ? "开" : "关");
-        loopValue.setTextColor(loopOn ? NativeTheme.navBlue(context)
-            : NativeTheme.tertiary(context));
+        this.qualityValue.setText(qualityLabel(this.quality));
+        this.qualityValue.setTextColor(NativeTheme.navBlue(this.context));
+        this.danmakuValue.setText(this.danmakuOn ? "开" : "关");
+        this.danmakuValue.setTextColor(this.danmakuOn ? NativeTheme.navBlue(this.context) : NativeTheme.tertiary(this.context));
+        this.loopValue.setText(this.loopOn ? "开" : "关");
+        this.loopValue.setTextColor(this.loopOn ? NativeTheme.navBlue(this.context) : NativeTheme.tertiary(this.context));
     }
 
     private void cycleQuality() {
-        if (quality > 64) quality = 64;
-        else if (quality > 32) quality = 32;
-        else quality = 80;
+        int i = 80;
+        if (this.quality < 116) {
+            if (this.quality >= 80) {
+                i = 64;
+            } else {
+                i = 32;
+                if (this.quality < 64) {
+                    i = this.quality >= 32 ? 16 : 116;
+                }
+            }
+        }
+        this.quality = i;
         updateSettings();
-        if (listener != null) listener.onQuality(quality);
+        if (this.listener != null) {
+            this.listener.onQuality(this.quality);
+        }
     }
 
     private static String qualityLabel(int qn) {
-        if (qn >= 80) return "1080P";
-        if (qn >= 64) return "720P";
-        if (qn >= 32) return "480P";
+        if (qn >= 116) {
+            return "1080P60";
+        }
+        if (qn >= 112) {
+            return "1080P+";
+        }
+        if (qn >= 80) {
+            return "1080P";
+        }
+        if (qn >= 74) {
+            return "720P60";
+        }
+        if (qn >= 64) {
+            return "720P";
+        }
+        if (qn >= 32) {
+            return "480P";
+        }
         return "360P";
     }
 
     private TextView sectionTitle(String text) {
-        TextView title = new TextView(context);
+        TextView title = new TextView(this.context);
         title.setText(text);
-        title.setTextColor(NativeTheme.foreground(context));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        title.setTextColor(NativeTheme.foreground(this.context));
+        title.setTextSize(2, 14.0f);
         title.setTypeface(NativeTheme.titleTypeface());
         return title;
     }
 
-    private View settingRow(String title, TextView value, View.OnClickListener click) {
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(NativeTheme.dp(context, 10), 0, NativeTheme.dp(context, 10), 0);
-        row.setMinimumHeight(NativeTheme.dp(context, 44));
-        row.setOnClickListener(click);
-        TextView label = new TextView(context);
+    private View settingRow(String title, TextView value, final View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this.context);
+        row.setOrientation(0);
+        row.setGravity(16);
+        row.setPadding(NativeTheme.dp(this.context, 10.0f), 0, NativeTheme.dp(this.context, 10.0f), 0);
+        row.setMinimumHeight(NativeTheme.dp(this.context, 44.0f));
+        row.setOnClickListener(new View.OnClickListener() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda16
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                PlayerDetailView.lambda$settingRow$6(click, view);
+            }
+        });
+        TextView label = new TextView(this.context);
         label.setText(title);
-        label.setTextColor(NativeTheme.foreground(context));
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        row.addView(label, new LinearLayout.LayoutParams(0,
-            LayoutParams.WRAP_CONTENT, 1f));
-        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        label.setTextColor(NativeTheme.foreground(this.context));
+        label.setTextSize(2, 13.0f);
+        label.setTypeface(NativeTheme.titleTypeface());
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        value.setTextSize(2, 11.0f);
         value.setTypeface(NativeTheme.numberTypeface());
-        row.addView(value, new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        ImageView chevron = new ImageView(context);
+        row.addView(value, new LinearLayout.LayoutParams(-2, -2));
+        ImageView chevron = new ImageView(this.context);
         chevron.setImageResource(R.drawable.ic_chevron_down);
-        chevron.setColorFilter(NativeTheme.tertiary(context));
-        chevron.setRotation(-90f);
-        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 16), NativeTheme.dp(context, 16));
-        chevronParams.leftMargin = NativeTheme.dp(context, 4);
+        chevron.setColorFilter(NativeTheme.tertiary(this.context));
+        chevron.setRotation(-90.0f);
+        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(NativeTheme.dp(this.context, 16.0f), NativeTheme.dp(this.context, 16.0f));
+        chevronParams.leftMargin = NativeTheme.dp(this.context, 4.0f);
         row.addView(chevron, chevronParams);
         return row;
     }
 
+    static /* synthetic */ void lambda$settingRow$6(View.OnClickListener click, View v) {
+        Haptics.tap(v);
+        click.onClick(v);
+    }
+
     private View settingDivider() {
-        View line = new View(context);
-        line.setBackgroundColor(NativeTheme.hairline(context));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
-        params.leftMargin = NativeTheme.dp(context, 10);
-        params.rightMargin = NativeTheme.dp(context, 10);
+        View line = new View(this.context);
+        line.setBackgroundColor(NativeTheme.hairline(this.context));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, Math.max(1, NativeTheme.dp(this.context, 0.5f)));
+        params.leftMargin = NativeTheme.dp(this.context, 10.0f);
+        params.rightMargin = NativeTheme.dp(this.context, 10.0f);
         line.setLayoutParams(params);
         return line;
     }
 
     private static String dateText(long pubdate) {
-        if (pubdate <= 0) return "";
-        long seconds = pubdate > 100_000_000_000L ? pubdate / 1000 : pubdate;
-        java.text.SimpleDateFormat format =
-            new java.text.SimpleDateFormat("yyyy年M月d日", java.util.Locale.CHINA);
-        return format.format(new java.util.Date(seconds * 1000));
+        if (pubdate <= 0) {
+            return "";
+        }
+        long seconds = pubdate > 100000000000L ? pubdate / 1000 : pubdate;
+        SimpleDateFormat format = new SimpleDateFormat("yyyy年M月d日", Locale.CHINA);
+        return format.format(new Date(1000 * seconds));
     }
 
     private void copyBvid() {
-        String bvid = detailBvid == null || detailBvid.isEmpty() ? item.bvid : detailBvid;
-        if (bvid == null || bvid.isEmpty()) return;
-        ClipboardManager clipboard =
-            (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+        String bvid = (this.detailBvid == null || this.detailBvid.isEmpty()) ? this.item.bvid : this.detailBvid;
+        if (bvid == null || bvid.isEmpty()) {
+            return;
+        }
+        ClipboardManager clipboard = (ClipboardManager) this.context.getSystemService("clipboard");
         if (clipboard != null) {
             clipboard.setPrimaryClip(ClipData.newPlainText("bvid", bvid));
         }
-        Toast.makeText(context, "已复制 BV 号", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this.context, "已复制 BV 号", 0).show();
+        Haptics.tap(this);
     }
 
     private static String metaLine(long pubdate, String bvid, String duration) {
         StringBuilder text = new StringBuilder();
-        long seconds = pubdate > 100_000_000_000L ? pubdate / 1000 : pubdate;
+        long seconds = pubdate > 100000000000L ? pubdate / 1000 : pubdate;
         if (seconds > 0) {
-            java.text.SimpleDateFormat format =
-                new java.text.SimpleDateFormat("yyyy年M月d日", java.util.Locale.CHINA);
-            text.append(format.format(new java.util.Date(seconds * 1000)));
+            SimpleDateFormat format = new SimpleDateFormat("yyyy年M月d日", Locale.CHINA);
+            text.append(format.format(new Date(1000 * seconds)));
         }
         if (bvid != null && !bvid.isEmpty()) {
-            if (text.length() > 0) text.append("  ·  ");
+            if (text.length() > 0) {
+                text.append("  ·  ");
+            }
             text.append(bvid);
         }
         if (duration != null && !duration.isEmpty()) {
-            if (text.length() > 0) text.append("  ·  ");
+            if (text.length() > 0) {
+                text.append("  ·  ");
+            }
             text.append(duration);
         }
         return text.toString();
     }
 
     private void loadDetail() {
-        final String bvid = item.bvid;
-        pool.execute(() -> {
-            JSONObject value = extras.videoInfo(bvid);
-            main.post(() -> {
-                if (destroyed) return;
-                if (value == null || !value.optBoolean("ok", false)) return;
-                applyDetail(value);
-            });
+        final String bvid = this.item.bvid;
+        this.pool.execute(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadDetail$8(bvid);
+            }
         });
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadDetail$8(String bvid) {
+        final JSONObject value = this.extras.videoInfo(bvid);
+        this.main.post(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda20
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadDetail$7(value);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadDetail$7(JSONObject value) {
+        if (this.destroyed || value == null || !value.optBoolean("ok", false)) {
+            return;
+        }
+        applyDetail(value);
+    }
+
     private void applyDetail(JSONObject value) {
+        JSONObject stat;
+        String desc;
+        String pic;
         String title = value.optString("title", "");
         if (!title.isEmpty()) {
-            heroTitle.setText(title);
-            item.title = title;
+            this.heroTitle.setText(title);
+            this.item.title = title;
         }
-        String desc = value.optString("desc", "");
-        if (!desc.isEmpty()) {
-            descLabel.setText(desc);
-            item.desc = desc;
+        String strOptString = value.optString("desc", "");
+        String desc2 = strOptString;
+        if (!strOptString.isEmpty()) {
+            this.descLabel.setText(desc2);
+            this.item.desc = desc2;
         }
-        String pic = value.optString("pic", "");
-        if (!pic.isEmpty()) {
-            Glide.with(this).load(pic).centerCrop().into(cover);
-            item.pic = pic;
+        String strOptString2 = value.optString("pic", "");
+        String pic2 = strOptString2;
+        if (!strOptString2.isEmpty()) {
+            Glide.with(this).load(pic2).centerCrop().into(this.cover);
+            this.item.pic = pic2;
         }
-        detailAid = value.optLong("aid", detailAid);
-        detailBvid = value.optString("bvid", detailBvid);
-        item.aid = detailAid;
+        this.detailAid = value.optLong("aid", this.detailAid);
+        this.detailBvid = value.optString("bvid", this.detailBvid);
+        this.item.aid = this.detailAid;
+        this.api.prefetchShareContent(this.detailAid, this.item.title);
         String duration = value.optString("duration", "");
         if (!duration.isEmpty()) {
-            durationChip.setText(duration);
-            item.duration = duration;
+            this.durationChip.setText(duration);
+            this.item.duration = duration;
         }
-        long pubdate = value.optLong("pubdate", item.pubdate);
-        item.pubdate = pubdate;
-        heroMeta.setText(detailBvid);
-        dateLabel.setText(dateText(pubdate));
-        dateLabel.setTextColor(NativeTheme.freshnessColor(pubdate));
-        JSONObject stat = value.optJSONObject("stat");
-        if (stat != null) {
-            long views = stat.optLong("view", 0);
-            item.play = views;
-            playLabel.setText(NativeTheme.count(views) + "播放");
-            playLabel.setTextColor(NativeTheme.playColor(views));
-            likeCount = stat.optLong("like", 0);
-            favCount = stat.optLong("favorite", 0);
-            coinCount = stat.optLong("coin", 0);
+        VideoItem videoItem = this.item;
+        long pubdate = value.optLong("pubdate", this.item.pubdate);
+        videoItem.pubdate = pubdate;
+        this.heroMeta.setText(this.detailBvid);
+        this.dateLabel.setText(dateText(pubdate));
+        this.dateLabel.setTextColor(NativeTheme.freshnessColor(pubdate));
+        JSONObject stat2 = value.optJSONObject("stat");
+        if (stat2 != null) {
+            VideoItem videoItem2 = this.item;
+            long views = stat2.optLong("view", 0L);
+            videoItem2.play = views;
+            this.playLabel.setText(NativeTheme.count(views) + "播放");
+            this.playLabel.setTextColor(NativeTheme.playColor(this.context, views));
+            this.likeCount = stat2.optLong("like", 0L);
+            this.favCount = stat2.optLong("favorite", 0L);
+            this.coinCount = stat2.optLong("coin", 0L);
             updateActions();
         }
-        likeOn = value.optBoolean("liked", false);
-        favOn = value.optBoolean("faved", false);
-        userCoins = Math.max(0, Math.min(2, value.optInt("coined", 0)));
-        favoriteFolders.clear();
+        this.likeOn = value.optBoolean("liked", false);
+        this.favOn = value.optBoolean("faved", false);
+        this.userCoins = Math.max(0, Math.min(2, value.optInt("coined", 0)));
+        this.favoriteFolders.clear();
         JSONArray folderRows = value.optJSONArray("favoriteFolders");
         if (folderRows != null) {
-            for (int i = 0; i < folderRows.length(); i += 1) {
-                JSONObject folder = folderRows.optJSONObject(i);
-                if (folder == null) continue;
-                FavoriteFolder entry = new FavoriteFolder();
-                entry.id = folder.optLong("id", 0);
-                entry.title = folder.optString("title", "收藏夹");
-                entry.count = folder.optInt("count", 0);
-                entry.faved = folder.optBoolean("faved", false);
-                if (entry.id > 0) favoriteFolders.add(entry);
+            int i = 0;
+            while (i < folderRows.length()) {
+                JSONObject jSONObject = folderRows.optJSONObject(i);
+                if (jSONObject == null) {
+                    stat = stat2;
+                    desc = desc2;
+                    pic = pic2;
+                } else {
+                    FavoriteFolder entry = new FavoriteFolder();
+                    stat = stat2;
+                    desc = desc2;
+                    pic = pic2;
+                    entry.id = jSONObject.optLong("id", 0L);
+                    entry.title = jSONObject.optString("title", "收藏夹");
+                    entry.count = jSONObject.optInt("count", 0);
+                    entry.faved = jSONObject.optBoolean("faved", false);
+                    if (entry.id > 0) {
+                        this.favoriteFolders.add(entry);
+                    }
+                }
+                i++;
+                stat2 = stat;
+                desc2 = desc;
+                pic2 = pic;
             }
         }
-        if (favoriteFolders.size() > 0) {
-            for (FavoriteFolder folder : favoriteFolders) {
-                if (folder.faved) {
-                    favOn = true;
+        if (this.favoriteFolders.size() > 0) {
+            for (FavoriteFolder favoriteFolder : this.favoriteFolders) {
+                if (favoriteFolder.faved) {
+                    this.favOn = true;
                     break;
                 }
             }
         }
         updateActions();
         JSONArray ownerRows = value.optJSONArray("owners");
-        List<VideoOwner> parsed = new ArrayList<>();
+        ArrayList<VideoOwner> arrayList = new ArrayList<>();
         if (ownerRows != null) {
-            for (int i = 0; i < ownerRows.length(); i++) {
-                VideoOwner owner = VideoOwner.from(ownerRows.optJSONObject(i));
-                if (owner.mid > 0) parsed.add(owner);
+            for (int i2 = 0; i2 < ownerRows.length(); i2++) {
+                VideoOwner owner = VideoOwner.from(ownerRows.optJSONObject(i2));
+                if (owner.mid > 0) {
+                    arrayList.add(owner);
+                }
             }
         }
-        if (parsed.isEmpty() && item.mid > 0) {
+        if (arrayList.isEmpty() && this.item.mid > 0) {
             VideoOwner single = new VideoOwner();
-            single.mid = item.mid;
-            single.name = item.owner;
-            single.face = item.ownerFace;
-            parsed.add(single);
+            single.mid = this.item.mid;
+            single.name = this.item.owner;
+            single.face = this.item.ownerFace;
+            arrayList.add(single);
         }
-        if (!parsed.isEmpty()) {
-            owners.clear();
-            owners.addAll(parsed);
-            ownerDeck.setOwners(owners);
-            for (VideoOwner owner : owners) {
-                Boolean cached = FollowStore.cached(owner.mid);
-                if (cached != null) ownerDeck.setFollowState(owner.mid, cached);
-                refreshFollow(owner.mid);
-                refreshFans(owner.mid);
-                loadOwnerVideos(owner.mid, "pubdate", true);
-                loadOwnerVideos(owner.mid, "click", false);
+        if (!arrayList.isEmpty()) {
+            this.owners.clear();
+            this.owners.addAll(arrayList);
+            this.ownerDeck.setOwners(this.owners);
+            for (VideoOwner owner2 : this.owners) {
+                Boolean cached = FollowStore.cached(owner2.mid);
+                if (cached != null) {
+                    this.ownerDeck.setFollowState(owner2.mid, cached.booleanValue());
+                }
+                refreshFollow(owner2.mid);
+                refreshFans(owner2.mid);
+                loadOwnerVideos(owner2.mid, "pubdate", true);
+                loadOwnerVideos(owner2.mid, "click", false);
             }
-            pendingOwnerRequests = owners.size() * 2;
+            this.pendingOwnerRequests = this.owners.size() * 2;
             loadRelatedFallback();
         }
-        if (value.has("followed") && item.mid > 0) {
-            FollowStore.set(item.mid, value.optBoolean("followed", false));
+        if (value.has("followed") && this.item.mid > 0) {
+            FollowStore.set(this.item.mid, value.optBoolean("followed", false));
         }
     }
 
-    private void refreshFollow(long mid) {
-        if (mid <= 0 || !requestedFollow.add(mid)) return;
+    private void refreshFollow(final long mid) {
+        if (mid <= 0 || !this.requestedFollow.add(Long.valueOf(mid))) {
+            return;
+        }
         final int token = FollowStore.beginRefresh(mid);
-        pool.execute(() -> {
-            JSONObject value = extras.relation(mid);
-            main.post(() -> {
-                if (destroyed) return;
-                if (value != null && value.optBoolean("ok", false)) {
-                    FollowStore.applyRemote(mid, value.optBoolean("followed", false), token);
-                }
-            });
+        this.pool.execute(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda29
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$refreshFollow$10(mid, token);
+            }
         });
     }
 
-    private void refreshFans(long mid) {
-        if (mid <= 0 || !requestedFans.add(mid)) return;
-        pool.execute(() -> {
-            JSONObject value = extras.fans(mid);
-            main.post(() -> {
-                if (destroyed) return;
-                if (value != null && value.optBoolean("ok", false)) {
-                    VideoOwner update = new VideoOwner();
-                    update.mid = mid;
-                    update.follower = value.optLong("follower", 0);
-                    ownerDeck.updateOwner(update);
-                }
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$refreshFollow$10(final long mid, final int token) {
+        final JSONObject value = this.extras.relation(mid);
+        this.main.post(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$refreshFollow$9(value, mid, token);
+            }
         });
     }
 
-    /**
-     * The space API throttles aggressively. Related videos carry the uploader
-     * mid, so they keep both recommendation sections populated even when the
-     * UP feed returns -799/-352.
-     */
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$refreshFollow$9(JSONObject value, long mid, int token) {
+        if (!this.destroyed && value != null && value.optBoolean("ok", false)) {
+            FollowStore.applyRemote(mid, value.optBoolean("followed", false), token);
+        }
+    }
+
+    private void refreshFans(final long mid) {
+        if (mid <= 0 || !this.requestedFans.add(Long.valueOf(mid))) {
+            return;
+        }
+        this.pool.execute(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda30
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$refreshFans$12(mid);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$refreshFans$12(final long mid) {
+        final JSONObject value = this.extras.fans(mid);
+        this.main.post(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda12
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$refreshFans$11(value, mid);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$refreshFans$11(JSONObject value, long mid) {
+        if (!this.destroyed && value != null && value.optBoolean("ok", false)) {
+            VideoOwner update = new VideoOwner();
+            update.mid = mid;
+            update.follower = value.optLong("follower", 0L);
+            this.ownerDeck.updateOwner(update);
+        }
+    }
+
     private void loadRelatedFallback() {
-        if (relatedRequested) return;
-        relatedRequested = true;
-        pool.execute(() -> {
-            JSONObject value = extras.related(item.bvid);
-            main.post(() -> {
-                if (destroyed) return;
-                relatedFallback.clear();
-                if (value != null && value.optBoolean("ok", false)) {
-                    JSONArray array = value.optJSONArray("items");
-                    if (array != null) {
-                        for (int i = 0; i < array.length(); i++) {
-                            JSONObject row = array.optJSONObject(i);
-                            if (row == null) continue;
-                            VideoItem video = VideoItem.from(row);
-                            if (video.bvid.isEmpty() || video.bvid.equals(item.bvid)) continue;
-                            relatedFallback.add(video);
-                        }
-                    }
-                }
-                for (VideoOwner owner : owners) {
-                    List<VideoItem> mine = new ArrayList<>();
-                    for (VideoItem video : relatedFallback) {
-                        if (video.mid == owner.mid) mine.add(video);
-                    }
-                    if (mine.isEmpty()) continue;
-                    List<VideoItem> latest = new ArrayList<>(mine);
-                    latest.sort((a, b) -> Long.compare(b.pubdate, a.pubdate));
-                    List<VideoItem> popular = new ArrayList<>(mine);
-                    popular.sort((a, b) -> Long.compare(b.play, a.play));
-                    List<VideoItem> existingLatest = latestPools.get(owner.mid);
-                    List<VideoItem> existingPopular = popularPools.get(owner.mid);
-                    if (existingLatest == null || existingLatest.isEmpty()) {
-                        latestPools.put(owner.mid, latest);
-                    }
-                    if (existingPopular == null || existingPopular.isEmpty()) {
-                        popularPools.put(owner.mid, popular);
-                    }
-                }
-                renderRecommendations();
-            });
+        if (this.relatedRequested) {
+            return;
+        }
+        this.relatedRequested = true;
+        this.pool.execute(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda11
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadRelatedFallback$16();
+            }
         });
     }
 
-    private void loadOwnerVideos(long mid, String order, boolean latest) {
-        Set<Long> requested = latest ? requestedLatest : requestedPopular;
-        if (mid <= 0 || !requested.add(mid)) return;
-        pool.execute(() -> {
-            JSONObject value = extras.space(mid, 1, order);
-            main.post(() -> {
-                if (destroyed) return;
-                List<VideoItem> rows = new ArrayList<>();
-                if (value != null && value.optBoolean("ok", false)) {
-                    if (value.has("follower")) {
-                        VideoOwner update = new VideoOwner();
-                        update.mid = mid;
-                        update.follower = value.optLong("follower", 0);
-                        ownerDeck.updateOwner(update);
-                    }
-                    JSONArray items = value.optJSONArray("items");
-                    if (items != null) {
-                        for (int i = 0; i < items.length(); i++) {
-                            JSONObject row = items.optJSONObject(i);
-                            if (row != null) rows.add(VideoItem.from(row));
-                        }
-                    }
-                }
-                if (latest) {
-                    if (!rows.isEmpty() || !latestPools.containsKey(mid)) {
-                        latestPools.put(mid, rows);
-                    }
-                } else {
-                    if (!rows.isEmpty() || !popularPools.containsKey(mid)) {
-                        popularPools.put(mid, rows);
-                    }
-                }
-                pendingOwnerRequests = Math.max(0, pendingOwnerRequests - 1);
-                renderRecommendations();
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadRelatedFallback$16() {
+        final JSONObject value = this.extras.related(this.item.bvid);
+        this.main.post(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda31
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadRelatedFallback$15(value);
+            }
         });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadRelatedFallback$15(JSONObject value) {
+        JSONArray array;
+        if (this.destroyed) {
+            return;
+        }
+        this.relatedFallback.clear();
+        if (value != null && value.optBoolean("ok", false) && (array = value.optJSONArray("items")) != null) {
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject row = array.optJSONObject(i);
+                if (row != null) {
+                    VideoItem video = VideoItem.from(row);
+                    if (!video.bvid.isEmpty() && !video.bvid.equals(this.item.bvid)) {
+                        this.relatedFallback.add(video);
+                    }
+                }
+            }
+        }
+        for (VideoOwner owner : this.owners) {
+            ArrayList<VideoItem> mine = new ArrayList<>();
+            for (VideoItem video2 : this.relatedFallback) {
+                if (video2.mid == owner.mid) {
+                    mine.add(video2);
+                }
+            }
+            if (!mine.isEmpty()) {
+                ArrayList<VideoItem> latest = new ArrayList<>(mine);
+                latest.sort(new Comparator() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda34
+                    @Override // java.util.Comparator
+                    public final int compare(Object obj, Object obj2) {
+                        return Long.compare(((VideoItem) obj2).pubdate, ((VideoItem) obj).pubdate);
+                    }
+                });
+                ArrayList<VideoItem> popular = new ArrayList<>(mine);
+                popular.sort(new Comparator() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda35
+                    @Override // java.util.Comparator
+                    public final int compare(Object obj, Object obj2) {
+                        return Long.compare(((VideoItem) obj2).play, ((VideoItem) obj).play);
+                    }
+                });
+                List<VideoItem> existingLatest = this.latestPools.get(Long.valueOf(owner.mid));
+                List<VideoItem> existingPopular = this.popularPools.get(Long.valueOf(owner.mid));
+                if (existingLatest == null || existingLatest.isEmpty()) {
+                    this.latestPools.put(Long.valueOf(owner.mid), latest);
+                }
+                if (existingPopular == null || existingPopular.isEmpty()) {
+                    this.popularPools.put(Long.valueOf(owner.mid), popular);
+                }
+            }
+        }
+        renderRecommendations();
+    }
+
+    private void loadOwnerVideos(final long mid, final String order, final boolean latest) {
+        Set<Long> requested = latest ? this.requestedLatest : this.requestedPopular;
+        if (mid <= 0 || !requested.add(Long.valueOf(mid))) {
+            return;
+        }
+        this.pool.execute(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda14
+            @Override // java.lang.Runnable
+            public final void run() {
+                try {
+                    this.f$0.lambda$loadOwnerVideos$18(mid, order, latest);
+                } catch (Exception ignored) {
+                }
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadOwnerVideos$18(final long mid, String order, final boolean latest) throws Exception {
+        final JSONObject value = this.extras.space(mid, 1, order);
+        this.main.post(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda4
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadOwnerVideos$17(value, mid, latest);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadOwnerVideos$17(JSONObject value, long mid, boolean latest) {
+        if (this.destroyed) {
+            return;
+        }
+        ArrayList<VideoItem> rows = new ArrayList<>();
+        if (value != null && value.optBoolean("ok", false)) {
+            if (value.has("follower")) {
+                VideoOwner update = new VideoOwner();
+                update.mid = mid;
+                update.follower = value.optLong("follower", 0L);
+                this.ownerDeck.updateOwner(update);
+            }
+            JSONArray items = value.optJSONArray("items");
+            if (items != null) {
+                for (int i = 0; i < items.length(); i++) {
+                    JSONObject row = items.optJSONObject(i);
+                    if (row != null) {
+                        rows.add(VideoItem.from(row));
+                    }
+                }
+            }
+        }
+        if (latest) {
+            if (!rows.isEmpty() || !this.latestPools.containsKey(Long.valueOf(mid))) {
+                this.latestPools.put(Long.valueOf(mid), rows);
+            }
+        } else if (!rows.isEmpty() || !this.popularPools.containsKey(Long.valueOf(mid))) {
+            this.popularPools.put(Long.valueOf(mid), rows);
+        }
+        this.pendingOwnerRequests = Math.max(0, this.pendingOwnerRequests - 1);
+        renderRecommendations();
     }
 
     private void renderRecommendations() {
-        for (VideoOwner owner : owners) {
-            List<VideoItem> latestPool = latestPools.get(owner.mid);
-            List<VideoItem> popularPool = popularPools.get(owner.mid);
-            if ((latestPool == null || latestPool.isEmpty())
-                && popularPool != null && !popularPool.isEmpty()) {
-                List<VideoItem> fallback = new ArrayList<>(popularPool);
-                fallback.sort((a, b) -> Long.compare(b.pubdate, a.pubdate));
-                latestPools.put(owner.mid, fallback);
+        for (VideoOwner owner : this.owners) {
+            List<VideoItem> latestPool = this.latestPools.get(Long.valueOf(owner.mid));
+            List<VideoItem> popularPool = this.popularPools.get(Long.valueOf(owner.mid));
+            if ((latestPool == null || latestPool.isEmpty()) && popularPool != null && !popularPool.isEmpty()) {
+                ArrayList<VideoItem> fallback = new ArrayList<>(popularPool);
+                fallback.sort(new Comparator() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda22
+                    @Override // java.util.Comparator
+                    public final int compare(Object obj, Object obj2) {
+                        return Long.compare(((VideoItem) obj2).pubdate, ((VideoItem) obj).pubdate);
+                    }
+                });
+                this.latestPools.put(Long.valueOf(owner.mid), fallback);
             }
-            latestPool = latestPools.get(owner.mid);
-            popularPool = popularPools.get(owner.mid);
-            if ((popularPool == null || popularPool.isEmpty())
-                && latestPool != null && !latestPool.isEmpty()) {
-                List<VideoItem> fallback = new ArrayList<>(latestPool);
-                fallback.sort((a, b) -> Long.compare(b.play, a.play));
-                popularPools.put(owner.mid, fallback);
+            List<VideoItem> latestPool2 = this.latestPools.get(Long.valueOf(owner.mid));
+            List<VideoItem> popularPool2 = this.popularPools.get(Long.valueOf(owner.mid));
+            if (popularPool2 == null || popularPool2.isEmpty()) {
+                if (latestPool2 != null && !latestPool2.isEmpty()) {
+                    ArrayList<VideoItem> fallback2 = new ArrayList<>(latestPool2);
+                    fallback2.sort(new Comparator() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda32
+                        @Override // java.util.Comparator
+                        public final int compare(Object obj, Object obj2) {
+                            return Long.compare(((VideoItem) obj2).play, ((VideoItem) obj).play);
+                        }
+                    });
+                    this.popularPools.put(Long.valueOf(owner.mid), fallback2);
+                }
             }
         }
-        Set<String> seen = new HashSet<>();
+        HashSet<String> seen = new HashSet<>();
         List<VideoItem> latest = pickLatest(seen);
         latest.addAll(pickLatestFill(latest, seen));
         List<VideoItem> popular = pickPopular(latest, seen);
-        populate(latestStack, latest);
-        populate(popularStack, popular);
-        latestSection.setVisibility(latest.isEmpty() ? View.GONE : View.VISIBLE);
-        popularSection.setVisibility(popular.isEmpty() ? View.GONE : View.VISIBLE);
+        populate(this.latestStack, latest);
+        populate(this.popularStack, popular);
+        this.latestSection.setVisibility(latest.isEmpty() ? 8 : 0);
+        this.popularSection.setVisibility(popular.isEmpty() ? 8 : 0);
     }
 
     private List<VideoItem> pickLatest(Set<String> seen) {
-        List<List<VideoItem>> pools = new ArrayList<>();
-        for (VideoOwner owner : owners) {
-            List<VideoItem> source = latestPools.get(owner.mid);
-            if (source == null) continue;
-            List<VideoItem> filtered = new ArrayList<>();
-            for (VideoItem video : source) {
-                if (recommendable(video)) filtered.add(video);
+        ArrayList<List<VideoItem>> pools = new ArrayList<>();
+        for (VideoOwner owner : this.owners) {
+            List<VideoItem> source = this.latestPools.get(Long.valueOf(owner.mid));
+            if (source != null) {
+                ArrayList<VideoItem> filtered = new ArrayList<>();
+                for (VideoItem video : source) {
+                    if (recommendable(video)) {
+                        filtered.add(video);
+                    }
+                }
+                filtered.sort(new Comparator() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda17
+                    @Override // java.util.Comparator
+                    public final int compare(Object obj, Object obj2) {
+                        return Long.compare(((VideoItem) obj2).pubdate, ((VideoItem) obj).pubdate);
+                    }
+                });
+                if (!filtered.isEmpty()) {
+                    pools.add(filtered);
+                }
             }
-            filtered.sort((a, b) -> Long.compare(b.pubdate, a.pubdate));
-            if (!filtered.isEmpty()) pools.add(filtered);
         }
         List<VideoItem> selected = roundRobin(pools, 5, seen);
-        selected.sort((a, b) -> Long.compare(b.pubdate, a.pubdate));
+        selected.sort(new Comparator() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda18
+            @Override // java.util.Comparator
+            public final int compare(Object obj, Object obj2) {
+                return Long.compare(((VideoItem) obj2).pubdate, ((VideoItem) obj).pubdate);
+            }
+        });
         return selected;
     }
 
     private List<VideoItem> pickLatestFill(List<VideoItem> selected, Set<String> seen) {
-        if (selected.size() >= 5) return new ArrayList<>();
-        List<VideoItem> rest = new ArrayList<>();
-        for (List<VideoItem> pool : latestPools.values()) rest.addAll(pool);
-        rest.sort((a, b) -> Long.compare(b.pubdate, a.pubdate));
-        List<VideoItem> fill = new ArrayList<>();
+        if (selected.size() >= 5) {
+            return new ArrayList();
+        }
+        ArrayList<VideoItem> rest = new ArrayList<>();
+        for (List<VideoItem> pool : this.latestPools.values()) {
+            rest.addAll(pool);
+        }
+        rest.sort(new Comparator() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda13
+            @Override // java.util.Comparator
+            public final int compare(Object obj, Object obj2) {
+                return Long.compare(((VideoItem) obj2).pubdate, ((VideoItem) obj).pubdate);
+            }
+        });
+        ArrayList<VideoItem> fill = new ArrayList<>();
         for (VideoItem video : rest) {
-            if (selected.size() + fill.size() >= 5) break;
-            if (recommendable(video) && seen.add(video.bvid)) fill.add(video);
+            if (selected.size() + fill.size() >= 5) {
+                break;
+            }
+            if (recommendable(video) && seen.add(video.bvid)) {
+                fill.add(video);
+            }
         }
         return fill;
     }
 
     private List<VideoItem> pickPopular(List<VideoItem> latest, Set<String> seen) {
-        List<List<VideoItem>> pools = new ArrayList<>();
-        for (VideoOwner owner : owners) {
-            List<VideoItem> source = popularPools.get(owner.mid);
-            if (source == null) source = latestPools.get(owner.mid);
-            if (source == null) continue;
-            List<VideoItem> filtered = new ArrayList<>();
-            boolean usesLikes = false;
-            for (VideoItem video : source) {
-                if (video.like > 0) usesLikes = true;
-                if (recommendable(video)) filtered.add(video);
+        ArrayList<List<VideoItem>> pools = new ArrayList<>();
+        for (VideoOwner owner : this.owners) {
+            List<VideoItem> source = this.popularPools.get(Long.valueOf(owner.mid));
+            if (source == null) {
+                source = this.latestPools.get(Long.valueOf(owner.mid));
             }
-            final boolean likes = usesLikes;
-            filtered.sort((a, b) -> Long.compare(
-                likes && a.like > 0 ? a.like : a.play,
-                likes && b.like > 0 ? b.like : b.play) * -1);
-            if (!filtered.isEmpty()) pools.add(filtered);
+            if (source != null) {
+                ArrayList<VideoItem> arrayList = new ArrayList<>();
+                boolean usesLikes = false;
+                for (VideoItem video : source) {
+                    if (video.like > 0) {
+                        usesLikes = true;
+                    }
+                    if (recommendable(video)) {
+                        arrayList.add(video);
+                    }
+                }
+                final boolean likes = usesLikes;
+                arrayList.sort(new Comparator() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda37
+                    @Override // java.util.Comparator
+                    public final int compare(Object obj, Object obj2) {
+                        return PlayerDetailView.lambda$pickPopular$24(likes, (VideoItem) obj, (VideoItem) obj2);
+                    }
+                });
+                if (!arrayList.isEmpty()) {
+                    pools.add(arrayList);
+                }
+            }
         }
         List<VideoItem> selected = roundRobin(pools, 5, seen);
         if (selected.size() < 5) {
-            List<VideoItem> rest = new ArrayList<>();
-            for (List<VideoItem> pool : pools) rest.addAll(pool);
-            rest.sort((a, b) -> Long.compare(
-                a.like > 0 ? a.like : a.play,
-                b.like > 0 ? b.like : b.play) * -1);
-            for (VideoItem video : rest) {
-                if (selected.size() >= 5) break;
-                if (seen.add(video.bvid)) selected.add(video);
+            ArrayList<VideoItem> rest = new ArrayList<>();
+            for (List<VideoItem> list : pools) {
+                rest.addAll(list);
+            }
+            rest.sort(new Comparator() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda38
+                @Override // java.util.Comparator
+                public final int compare(Object obj, Object obj2) {
+                    return PlayerDetailView.lambda$pickPopular$25((VideoItem) obj, (VideoItem) obj2);
+                }
+            });
+            for (VideoItem videoItem : rest) {
+                if (selected.size() >= 5) {
+                    break;
+                }
+                if (seen.add(videoItem.bvid)) {
+                    selected.add(videoItem);
+                }
             }
         }
         return selected;
     }
 
-    private boolean recommendable(VideoItem video) {
-        return video != null && !video.bvid.isEmpty()
-            && !video.bvid.equals(item.bvid);
+    static /* synthetic */ int lambda$pickPopular$24(boolean likes, VideoItem a, VideoItem b) {
+        return Long.compare((!likes || a.like <= 0) ? a.play : a.like, (!likes || b.like <= 0) ? b.play : b.like) * (-1);
     }
 
-    private List<VideoItem> roundRobin(List<List<VideoItem>> pools, int limit,
-                                       Set<String> seen) {
-        List<VideoItem> selected = new ArrayList<>();
-        if (pools.isEmpty()) return selected;
-        int round = 0;
+    static /* synthetic */ int lambda$pickPopular$25(VideoItem a, VideoItem b) {
+        return Long.compare(a.like > 0 ? a.like : a.play, b.like > 0 ? b.like : b.play) * (-1);
+    }
+
+    private boolean recommendable(VideoItem video) {
+        return (video == null || video.bvid.isEmpty() || video.bvid.equals(this.item.bvid)) ? false : true;
+    }
+
+    private List<VideoItem> roundRobin(List<List<VideoItem>> pools, int limit, Set<String> seen) {
+        ArrayList<VideoItem> selected = new ArrayList<>();
+        if (pools.isEmpty()) {
+            return selected;
+        }
         int max = 0;
-        for (List<VideoItem> pool : pools) max = Math.max(max, pool.size());
-        while (selected.size() < limit && round < max) {
+        Iterator<List<VideoItem>> it = pools.iterator();
+        while (it.hasNext()) {
+            max = Math.max(max, it.next().size());
+        }
+        for (int round = 0; selected.size() < limit && round < max; round++) {
             for (List<VideoItem> pool : pools) {
-                if (round >= pool.size()) continue;
-                VideoItem video = pool.get(round);
-                if (seen.add(video.bvid)) {
-                    selected.add(video);
-                    if (selected.size() == limit) break;
+                if (round < pool.size()) {
+                    VideoItem video = pool.get(round);
+                    if (seen.add(video.bvid)) {
+                        selected.add(video);
+                        if (selected.size() == limit) {
+                            break;
+                        }
+                    } else {
+                        continue;
+                    }
                 }
             }
-            round += 1;
         }
         return selected;
     }
@@ -969,107 +1304,107 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         for (int i = 0; i < videos.size(); i++) {
             VideoItem video = videos.get(i);
             View row = videoRow(video);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            if (i > 0) params.topMargin = 0;
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) {
+                params.topMargin = 0;
+            }
             container.addView(row, params);
         }
     }
 
-    private View videoRow(VideoItem video) {
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.TOP);
-        row.setPadding(0, NativeTheme.dp(context, 6), 0, NativeTheme.dp(context, 6));
-        row.setOnClickListener(v -> {
-            if (listener != null) listener.onOpenVideo(video);
+    private View videoRow(final VideoItem video) {
+        LinearLayout linearLayout = new LinearLayout(this.context);
+        linearLayout.setOrientation(0);
+        linearLayout.setGravity(48);
+        linearLayout.setPadding(0, NativeTheme.dp(this.context, 6.0f), 0, NativeTheme.dp(this.context, 6.0f));
+        linearLayout.setOnClickListener(new View.OnClickListener() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda10
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$videoRow$26(video, view);
+            }
         });
-
-        FrameLayout thumb = new FrameLayout(context);
-        thumb.setBackground(NativeTheme.rounded(
-            0xFFE4E7EC, NativeTheme.videoCornerRadius(context)));
+        FrameLayout thumb = new FrameLayout(this.context);
+        thumb.setBackground(NativeTheme.rounded(NativeTheme.mediaPlaceholder(this.context), NativeTheme.videoCornerRadius(this.context)));
         thumb.setClipToOutline(true);
-        row.addView(thumb, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 124), NativeTheme.dp(context, 70)));
-        ImageView image = new ImageView(context);
+        linearLayout.addView(thumb, new LinearLayout.LayoutParams(NativeTheme.dp(this.context, 124.0f), NativeTheme.dp(this.context, 70.0f)));
+        ImageView image = new ImageView(this.context);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumb.addView(image, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        thumb.addView(image, new FrameLayout.LayoutParams(-1, -1));
         Glide.with(this).load(video.pic).centerCrop().into(image);
-
-        TextView duration = new TextView(context);
+        TextView duration = new TextView(this.context);
         duration.setText(video.duration);
-        duration.setTextColor(Color.WHITE);
-        duration.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        duration.setTextColor(-1);
+        duration.setTextSize(2, 11.0f);
         duration.setTypeface(NativeTheme.numberTypeface());
-        duration.setPadding(NativeTheme.dp(context, 4), 0,
-            NativeTheme.dp(context, 4), 0);
-        duration.setBackground(NativeTheme.rounded(0xB3000000,
-            NativeTheme.dp(context, 4)));
-        FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-        durationParams.gravity = Gravity.END | Gravity.BOTTOM;
-        durationParams.rightMargin = NativeTheme.dp(context, 4);
-        durationParams.bottomMargin = NativeTheme.dp(context, 4);
+        duration.setPadding(NativeTheme.dp(this.context, 4.0f), 0, NativeTheme.dp(this.context, 4.0f), 0);
+        duration.setBackground(NativeTheme.rounded(-1291845632, NativeTheme.dp(this.context, 4.0f)));
+        FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(-2, -2);
+        durationParams.gravity = 8388693;
+        durationParams.rightMargin = NativeTheme.dp(this.context, 4.0f);
+        durationParams.bottomMargin = NativeTheme.dp(this.context, 4.0f);
         thumb.addView(duration, durationParams);
-
-        LinearLayout copy = new LinearLayout(context);
-        copy.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
-            0, LayoutParams.WRAP_CONTENT, 1f);
-        copyParams.leftMargin = NativeTheme.dp(context, 10);
-        row.addView(copy, copyParams);
-
-        TextView title = new TextView(context);
+        LinearLayout linearLayout2 = new LinearLayout(this.context);
+        linearLayout2.setOrientation(1);
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        copyParams.leftMargin = NativeTheme.dp(this.context, 10.0f);
+        linearLayout.addView(linearLayout2, copyParams);
+        TextView title = new TextView(this.context);
         title.setText(video.title);
-        title.setTextColor(NativeTheme.foreground(context));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        title.setTextColor(NativeTheme.foreground(this.context));
+        title.setTextSize(2, 14.0f);
+        title.setTypeface(NativeTheme.bodyTypeface());
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setLineSpacing(0, 1.15f);
-        copy.addView(title, new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        TextView owner = new TextView(context);
+        NativeTheme.applyIosLineHeight(title, 17.0f);
+        linearLayout2.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        TextView owner = new TextView(this.context);
         owner.setText(video.owner);
-        owner.setTextColor(NativeTheme.secondary(context));
-        owner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        owner.setTextColor(NativeTheme.secondary(this.context));
+        owner.setTextSize(2, 11.0f);
         owner.setSingleLine(true);
         owner.setEllipsize(TextUtils.TruncateAt.END);
-        owner.setVisibility(video.owner.isEmpty() ? GONE : VISIBLE);
-        LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        ownerParams.topMargin = NativeTheme.dp(context, 2);
-        copy.addView(owner, ownerParams);
-
-        LinearLayout metaRow = new LinearLayout(context);
-        metaRow.setOrientation(LinearLayout.HORIZONTAL);
-        metaRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        metaParams.topMargin = NativeTheme.dp(context, 3);
-        copy.addView(metaRow, metaParams);
-
-        TextView play = new TextView(context);
-        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        owner.setVisibility(video.owner.isEmpty() ? 8 : 0);
+        LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(-1, -2);
+        ownerParams.topMargin = NativeTheme.dp(this.context, 2.0f);
+        linearLayout2.addView(owner, ownerParams);
+        LinearLayout metaRow = new LinearLayout(this.context);
+        metaRow.setOrientation(0);
+        metaRow.setGravity(16);
+        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
+        metaParams.topMargin = NativeTheme.dp(this.context, 3.0f);
+        linearLayout2.addView(metaRow, metaParams);
+        TextView play = new TextView(this.context);
+        play.setTextSize(2, 11.0f);
+        play.setTypeface(NativeTheme.bodyTypeface());
         play.setSingleLine(true);
-        play.setTextColor(NativeTheme.playColor(video.play));
-        if (video.play > 0) play.setText(NativeTheme.count(video.play) + "播放");
-        else play.setVisibility(GONE);
+        play.setTextColor(NativeTheme.playColor(this.context, video.play));
+        if (video.play > 0) {
+            play.setText(NativeTheme.count(video.play) + "播放");
+        } else {
+            play.setVisibility(8);
+        }
         metaRow.addView(play);
-
-        View metaGap = new View(context);
-        metaRow.addView(metaGap, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        TextView fresh = new TextView(context);
-        fresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        View metaGap = new View(this.context);
+        metaRow.addView(metaGap, new LinearLayout.LayoutParams(0, 1, 1.0f));
+        TextView fresh = new TextView(this.context);
+        fresh.setTextSize(2, 11.0f);
+        fresh.setTypeface(NativeTheme.bodyTypeface());
         fresh.setSingleLine(true);
-        fresh.setGravity(Gravity.END);
+        fresh.setGravity(GravityCompat.END);
         fresh.setText(NativeTheme.freshness(video.pubdate));
         fresh.setTextColor(NativeTheme.freshnessColor(video.pubdate));
-        fresh.setVisibility(fresh.getText().length() == 0 ? GONE : VISIBLE);
+        fresh.setVisibility(fresh.getText().length() == 0 ? 8 : 0);
         metaRow.addView(fresh);
-        return row;
+        return linearLayout;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$videoRow$26(VideoItem video, View v) {
+        Haptics.tap(v);
+        if (this.listener != null) {
+            this.listener.onOpenVideo(video);
+        }
     }
 
     private void updateActions() {
@@ -1077,293 +1412,395 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     }
 
     private void updateActions(boolean animateCoin) {
-        likeValue.setText(NativeTheme.count(likeCount));
-        coinValue.setText(NativeTheme.count(coinCount));
-        favValue.setText(NativeTheme.count(favCount));
-        likeIcon.setColorFilter(likeOn ? 0xFFE9638D : 0xFFF99FB7);
-        favIcon.setColorFilter(favOn ? 0xFFE87F4F : 0xFFFAB080);
-        coinIcon.setCoins(userCoins, animateCoin);
+        this.likeValue.setText(NativeTheme.count(this.likeCount));
+        this.coinValue.setText(NativeTheme.count(this.coinCount));
+        this.favValue.setText(NativeTheme.count(this.favCount));
+        this.likeIcon.setImageResource(this.likeOn ? R.drawable.ic_thumb_up_filled : R.drawable.ic_thumb_up);
+        this.likeIcon.setColorFilter(this.likeOn ? -1219699 : -417865);
+        this.favIcon.setImageResource(this.favOn ? R.drawable.ic_star_filled : R.drawable.ic_star);
+        this.favIcon.setColorFilter(this.favOn ? -1540273 : -348800);
+        this.coinIcon.setCoins(this.userCoins, animateCoin);
     }
 
-    private void toggleFollow(VideoOwner owner, boolean next) {
-        if (owner == null || owner.mid <= 0) return;
-        ownerDeck.setFollowBusy(owner.mid, true);
-        pool.execute(() -> {
-            JSONObject value = extras.follow(owner.mid, next);
-            main.post(() -> {
-                if (destroyed) return;
-                ownerDeck.setFollowBusy(owner.mid, false);
-                boolean ok = value != null && value.optBoolean("ok", false);
-                if (ok) FollowStore.set(owner.mid, next);
-                else Toast.makeText(context, value == null ? "关注失败"
-                    : value.optString("error", "关注失败"), Toast.LENGTH_SHORT).show();
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public void toggleFollow(final VideoOwner owner, final boolean next) {
+        if (owner == null || owner.mid <= 0) {
+            return;
+        }
+        this.ownerDeck.setFollowBusy(owner.mid, true);
+        this.pool.execute(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda8
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$toggleFollow$28(owner, next);
+            }
         });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$toggleFollow$28(final VideoOwner owner, final boolean next) {
+        final JSONObject value = this.extras.follow(owner.mid, next);
+        this.main.post(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda7
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$toggleFollow$27(owner, value, next);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$toggleFollow$27(VideoOwner owner, JSONObject value, boolean next) {
+        if (this.destroyed) {
+            return;
+        }
+        this.ownerDeck.setFollowBusy(owner.mid, false);
+        boolean ok = value != null && value.optBoolean("ok", false);
+        if (ok) {
+            FollowStore.set(owner.mid, next);
+            Haptics.tap(this);
+        } else {
+            Toast.makeText(this.context, value != null ? value.optString("error", "关注失败") : "关注失败", 0).show();
+        }
     }
 
     private void toggleLike() {
-        if (likeRequesting) return;
-        final long aid = detailAid > 0 ? detailAid : item.aid;
-        if (aid <= 0) return;
-        final boolean next = !likeOn;
-        likeRequesting = true;
-        pool.execute(() -> {
-            JSONObject value = extras.like(aid, next);
-            main.post(() -> {
-                likeRequesting = false;
-                if (destroyed) return;
-                if (value != null && value.optBoolean("ok", false)) {
-                    likeOn = next;
-                    likeCount = Math.max(0, likeCount + (next ? 1 : -1));
-                    updateActions();
-                    animateLike(next);
-                }
-            });
+        if (this.likeRequesting) {
+            return;
+        }
+        final long aid = this.detailAid > 0 ? this.detailAid : this.item.aid;
+        if (aid <= 0) {
+            return;
+        }
+        final boolean next = !this.likeOn;
+        this.likeRequesting = true;
+        this.pool.execute(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda15
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$toggleLike$30(aid, next);
+            }
         });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$toggleLike$30(long aid, final boolean next) {
+        final JSONObject value = this.extras.like(aid, next);
+        this.main.post(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda19
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$toggleLike$29(value, next);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$toggleLike$29(JSONObject value, boolean next) {
+        this.likeRequesting = false;
+        if (!this.destroyed && value != null && value.optBoolean("ok", false)) {
+            this.likeOn = next;
+            this.likeCount = Math.max(0L, this.likeCount + ((long) (next ? 1 : -1)));
+            updateActions();
+            animateLike(next);
+            Haptics.tap(this);
+        }
     }
 
     private void addCoin() {
-        if (coinRequesting) return;
-        final long aid = detailAid > 0 ? detailAid : item.aid;
-        if (aid <= 0) return;
-        if (userCoins >= 2) {
-            Toast.makeText(context, "最多投 2 个币", Toast.LENGTH_SHORT).show();
+        if (this.coinRequesting) {
             return;
         }
-        coinRequesting = true;
-        pool.execute(() -> {
-            JSONObject value = extras.coin(aid, 1, false);
-            main.post(() -> {
-                coinRequesting = false;
-                if (destroyed) return;
-                if (value == null || !value.optBoolean("ok", false)) {
-                    Toast.makeText(context, value == null ? "投币失败"
-                        : value.optString("error", "投币失败"), Toast.LENGTH_SHORT).show();
-                    return;
+        final long aid = this.detailAid > 0 ? this.detailAid : this.item.aid;
+        if (aid <= 0) {
+            return;
+        }
+        if (this.userCoins >= 2) {
+            Haptics.warning(this);
+            Toast.makeText(this.context, "最多投 2 个币", 0).show();
+        } else {
+            this.coinRequesting = true;
+            this.pool.execute(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda33
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$addCoin$32(aid);
                 }
-                userCoins = Math.min(2, userCoins + 1);
-                coinCount += 1;
-                updateActions(true);
-                playCoinAnimation();
             });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$addCoin$32(long aid) {
+        final JSONObject value = this.extras.coin(aid, 1, false);
+        this.main.post(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda21
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$addCoin$31(value);
+            }
         });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$addCoin$31(JSONObject value) {
+        this.coinRequesting = false;
+        if (this.destroyed) {
+            return;
+        }
+        if (value == null || !value.optBoolean("ok", false)) {
+            Toast.makeText(this.context, value != null ? value.optString("error", "投币失败") : "投币失败", 0).show();
+            return;
+        }
+        this.userCoins = Math.min(2, this.userCoins + 1);
+        this.coinCount++;
+        updateActions(true);
+        playCoinAnimation();
+        Haptics.medium(this);
     }
 
     private void toggleFavorite() {
-        final long aid = detailAid > 0 ? detailAid : item.aid;
-        if (aid <= 0) return;
-        if (favoriteDrawer != null && favoriteDrawer.isShowing()) return;
-        favoriteDrawer = new FavoriteFolderDrawer(context, this, favoriteFolders);
-        favoriteDrawer.show();
+        long aid = this.detailAid > 0 ? this.detailAid : this.item.aid;
+        if (aid <= 0) {
+            return;
+        }
+        if (this.favoriteDrawer != null && this.favoriteDrawer.isShowing()) {
+            return;
+        }
+        Haptics.tap(this);
+        this.favoriteDrawer = new FavoriteFolderDrawer(this.context, this, this.favoriteFolders);
+        this.favoriteDrawer.show();
     }
 
     private void animateLike(boolean on) {
-        likeIcon.animate().cancel();
-        likeIcon.setScaleX(on ? 0.7f : 1.18f);
-        likeIcon.setScaleY(on ? 0.7f : 1.18f);
-        likeIcon.animate()
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(on ? 280 : 180)
-            .setInterpolator(new android.view.animation.OvershootInterpolator(3f))
-            .start();
-        if (on) playLikeRipple();
-    }
-
-    private void playLikeRipple() {
-        int[] icon = new int[2];
-        int[] root = new int[2];
-        likeIcon.getLocationInWindow(icon);
-        getLocationInWindow(root);
-        int centerX = icon[0] - root[0] + likeIcon.getWidth() / 2;
-        int centerY = icon[1] - root[1] + likeIcon.getHeight() / 2;
-        int size = NativeTheme.dp(context, 26);
-        View ripple = new View(context);
-        GradientDrawable ring = new GradientDrawable();
-        ring.setShape(GradientDrawable.OVAL);
-        ring.setColor(Color.TRANSPARENT);
-        ring.setStroke(Math.max(1, NativeTheme.dp(context, 1.5f)), 0xB3E9638D);
-        ripple.setBackground(ring);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size);
-        params.leftMargin = centerX - size / 2;
-        params.topMargin = centerY - size / 2;
-        addView(ripple, params);
-        ripple.setAlpha(0.9f);
-        ripple.animate()
-            .scaleX(2.1f)
-            .scaleY(2.1f)
-            .alpha(0f)
-            .setDuration(480)
-            .withEndAction(() -> removeView(ripple))
-            .start();
+        this.likeIcon.animate().cancel();
+        this.likeIcon.setScaleX(on ? 0.7f : 1.18f);
+        this.likeIcon.setScaleY(on ? 0.7f : 1.18f);
+        this.likeIcon.animate().scaleX(1.0f).scaleY(1.0f).setDuration(on ? 280L : 180L).setInterpolator(new OvershootInterpolator(3.0f)).start();
     }
 
     private void playCoinAnimation() {
-        coinValue.animate().cancel();
-        coinValue.setScaleX(0.72f);
-        coinValue.setScaleY(0.72f);
-        coinValue.animate()
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(300)
-            .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f))
-            .start();
+        this.coinValue.animate().cancel();
+        this.coinValue.setScaleX(0.72f);
+        this.coinValue.setScaleY(0.72f);
+        this.coinValue.animate().scaleX(1.0f).scaleY(1.0f).setDuration(300L).setInterpolator(new OvershootInterpolator(2.6f)).start();
     }
 
-    @Override public void loadFolders(FavoriteFolderDrawer.LoadCallback done) {
-        final long aid = detailAid > 0 ? detailAid : item.aid;
-        pool.execute(() -> {
-            JSONObject value = extras.favoriteFolders(aid);
-            main.post(() -> {
-                if (destroyed) {
-                    done.done(null, "页面已关闭");
-                    return;
-                }
-                if (value == null || !value.optBoolean("ok", false)) {
-                    done.done(null, value == null ? "收藏夹加载失败"
-                        : value.optString("error", "收藏夹加载失败"));
-                    return;
-                }
-                List<FavoriteFolder> list = parseFolders(value.optJSONArray("folders"));
-                boolean wasFaved = favOn;
-                favoriteFolders.clear();
-                favoriteFolders.addAll(list);
-                favOn = anyFaved();
-                if (favOn != wasFaved) {
-                    favCount = Math.max(0, favCount + (favOn ? 1 : -1));
-                }
-                updateActions();
-                done.done(list, null);
-            });
+    @Override // com.o11a1.videotest.FavoriteFolderDrawer.Host
+    public void loadFolders(final FavoriteFolderDrawer.LoadCallback done) {
+        final long aid = this.detailAid > 0 ? this.detailAid : this.item.aid;
+        this.pool.execute(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda36
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadFolders$34(aid, done);
+            }
         });
     }
 
-    @Override public void toggleFolder(FavoriteFolder folder, boolean on,
-                                       FavoriteFolderDrawer.ToggleCallback done) {
-        final long aid = detailAid > 0 ? detailAid : item.aid;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadFolders$34(long aid, final FavoriteFolderDrawer.LoadCallback done) {
+        final JSONObject value = this.extras.favoriteFolders(aid);
+        this.main.post(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadFolders$33(done, value);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadFolders$33(FavoriteFolderDrawer.LoadCallback done, JSONObject value) {
+        if (this.destroyed) {
+            done.done(null, "页面已关闭");
+            return;
+        }
+        if (value == null || !value.optBoolean("ok", false)) {
+            done.done(null, value != null ? value.optString("error", "收藏夹加载失败") : "收藏夹加载失败");
+            return;
+        }
+        List<FavoriteFolder> list = parseFolders(value.optJSONArray("folders"));
+        boolean wasFaved = this.favOn;
+        this.favoriteFolders.clear();
+        this.favoriteFolders.addAll(list);
+        this.favOn = anyFaved();
+        if (this.favOn != wasFaved) {
+            this.favCount = Math.max(0L, this.favCount + ((long) (this.favOn ? 1 : -1)));
+        }
+        updateActions();
+        done.done(list, null);
+    }
+
+    @Override // com.o11a1.videotest.FavoriteFolderDrawer.Host
+    public void toggleFolder(final FavoriteFolder folder, final boolean on, final FavoriteFolderDrawer.ToggleCallback done) {
+        final long aid = this.detailAid > 0 ? this.detailAid : this.item.aid;
         if (aid <= 0 || folder == null || folder.id <= 0) {
+            done.done(false);
+        } else {
+            this.pool.execute(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda9
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$toggleFolder$36(aid, folder, on, done);
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$toggleFolder$36(long aid, final FavoriteFolder folder, final boolean on, final FavoriteFolderDrawer.ToggleCallback done) {
+        final JSONObject value = this.extras.favorite(aid, folder.id, on);
+        this.main.post(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$toggleFolder$35(done, value, folder, on);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$toggleFolder$35(FavoriteFolderDrawer.ToggleCallback done, JSONObject value, FavoriteFolder folder, boolean on) {
+        if (this.destroyed) {
             done.done(false);
             return;
         }
-        pool.execute(() -> {
-            JSONObject value = extras.favorite(aid, folder.id, on);
-            main.post(() -> {
-                if (destroyed) {
-                    done.done(false);
-                    return;
-                }
-                if (value == null || !value.optBoolean("ok", false)) {
-                    done.done(false);
-                    return;
-                }
-                folder.faved = on;
-                ensureFolder(folder);
-                boolean wasFaved = favOn;
-                favOn = anyFaved();
-                if (favOn != wasFaved) {
-                    favCount = Math.max(0, favCount + (favOn ? 1 : -1));
-                }
-                updateActions();
-                done.done(true);
-            });
+        if (value == null || !value.optBoolean("ok", false)) {
+            done.done(false);
+            return;
+        }
+        folder.faved = on;
+        ensureFolder(folder);
+        boolean wasFaved = this.favOn;
+        this.favOn = anyFaved();
+        if (this.favOn != wasFaved) {
+            this.favCount = Math.max(0L, this.favCount + ((long) (this.favOn ? 1 : -1)));
+        }
+        updateActions();
+        done.done(true);
+    }
+
+    @Override // com.o11a1.videotest.FavoriteFolderDrawer.Host
+    public void createFolder(final String name, final FavoriteFolderDrawer.CreateCallback done) {
+        this.pool.execute(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda5
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$createFolder$38(name, done);
+            }
         });
     }
 
-    @Override public void createFolder(String name, FavoriteFolderDrawer.CreateCallback done) {
-        pool.execute(() -> {
-            JSONObject value = extras.createFavoriteFolder(name);
-            main.post(() -> {
-                if (destroyed) {
-                    done.done(null, "页面已关闭");
-                    return;
-                }
-                if (value == null || !value.optBoolean("ok", false)) {
-                    done.done(null, value == null ? "新建收藏夹失败"
-                        : value.optString("error", "新建收藏夹失败"));
-                    return;
-                }
-                FavoriteFolder folder = new FavoriteFolder();
-                folder.id = value.optLong("id", 0);
-                folder.title = value.optString("title", name);
-                folder.count = value.optInt("count", 0);
-                folder.faved = false;
-                done.done(folder, null);
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$createFolder$38(final String name, final FavoriteFolderDrawer.CreateCallback done) {
+        final JSONObject value = this.extras.createFavoriteFolder(name);
+        this.main.post(new Runnable() {
+        final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.o11a1.videotest.PlayerDetailView$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$createFolder$37(done, value, name);
+            }
         });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$createFolder$37(FavoriteFolderDrawer.CreateCallback done, JSONObject value, String name) {
+        if (this.destroyed) {
+            done.done(null, "页面已关闭");
+            return;
+        }
+        if (value == null || !value.optBoolean("ok", false)) {
+            done.done(null, value != null ? value.optString("error", "新建收藏夹失败") : "新建收藏夹失败");
+            return;
+        }
+        FavoriteFolder folder = new FavoriteFolder();
+        folder.id = value.optLong("id", 0L);
+        folder.title = value.optString("title", name);
+        folder.count = value.optInt("count", 0);
+        folder.faved = false;
+        done.done(folder, null);
     }
 
     private List<FavoriteFolder> parseFolders(JSONArray rows) {
-        List<FavoriteFolder> result = new ArrayList<>();
-        if (rows == null) return result;
-        for (int i = 0; i < rows.length(); i += 1) {
+        ArrayList<FavoriteFolder> result = new ArrayList<>();
+        if (rows == null) {
+            return result;
+        }
+        for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
-            if (row == null) continue;
-            FavoriteFolder folder = new FavoriteFolder();
-            folder.id = row.optLong("id", 0);
-            folder.title = row.optString("title", "收藏夹");
-            folder.count = row.optInt("count", 0);
-            folder.faved = row.optBoolean("faved", false);
-            if (folder.id > 0) result.add(folder);
+            if (row != null) {
+                FavoriteFolder folder = new FavoriteFolder();
+                folder.id = row.optLong("id", 0L);
+                folder.title = row.optString("title", "收藏夹");
+                folder.count = row.optInt("count", 0);
+                folder.faved = row.optBoolean("faved", false);
+                if (folder.id > 0) {
+                    result.add(folder);
+                }
+            }
         }
         return result;
     }
 
     private boolean anyFaved() {
-        for (FavoriteFolder folder : favoriteFolders) {
-            if (folder.faved) return true;
+        for (FavoriteFolder folder : this.favoriteFolders) {
+            if (folder.faved) {
+                return true;
+            }
         }
         return false;
     }
 
     private void ensureFolder(FavoriteFolder folder) {
-        for (FavoriteFolder existing : favoriteFolders) {
-            if (existing.id == folder.id) return;
+        for (FavoriteFolder existing : this.favoriteFolders) {
+            if (existing.id == folder.id) {
+                return;
+            }
         }
-        favoriteFolders.add(folder);
+        this.favoriteFolders.add(folder);
     }
 
     private void share() {
-        if (destroyed) return;
-        String bvid = detailBvid.isEmpty() ? item.bvid : detailBvid;
-        long aid = detailAid > 0 ? detailAid : item.aid;
-        if (bvid.isEmpty() && aid <= 0) return;
-        final String title = item.title == null ? "" : item.title.trim();
-        final String link = bvid.isEmpty()
-            ? "https://www.bilibili.com/video/av" + aid
-            : "https://www.bilibili.com/video/" + bvid;
-        final String fallback = title.isEmpty()
-            ? link : "【" + title + "】 " + link;
-        shareLabel.setText("处理中");
-        pool.execute(() -> {
-            String content = api.shareContent(aid, title);
-            final String text = content == null || content.trim().isEmpty()
-                ? fallback : content.trim();
-            main.post(() -> {
-                if (destroyed) return;
-                ClipboardManager manager = (ClipboardManager) context.getSystemService(
-                    Context.CLIPBOARD_SERVICE);
-                if (manager != null) {
-                    manager.setPrimaryClip(ClipData.newPlainText("video", text));
-                    Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show();
-                }
-                shareLabel.setText("分享");
-            });
-        });
+        if (this.destroyed) {
+            return;
+        }
+        String bvid = this.detailBvid.isEmpty() ? this.item.bvid : this.detailBvid;
+        long aid = this.detailAid > 0 ? this.detailAid : this.item.aid;
+        if (bvid.isEmpty() && aid <= 0) {
+            return;
+        }
+        String title = this.item.title == null ? "" : this.item.title.trim();
+        String link = (bvid.isEmpty() ? new StringBuilder().append("https://www.bilibili.com/video/av").append(aid) : new StringBuilder().append("https://www.bilibili.com/video/").append(bvid)).toString();
+        String fallback = title.isEmpty() ? link : "【" + title + "】" + link;
+        String cached = this.api.cachedShareContent(aid, title);
+        String text = (cached == null || cached.trim().isEmpty()) ? fallback : cached.trim();
+        ClipboardManager manager = (ClipboardManager) this.context.getSystemService("clipboard");
+        if (manager != null) {
+            manager.setPrimaryClip(ClipData.newPlainText(MimeTypes.BASE_TYPE_VIDEO, text));
+            Toast.makeText(this.context, "已复制", 0).show();
+            Haptics.tap(this);
+        }
+        if (cached == null || cached.trim().isEmpty()) {
+            this.api.prefetchShareContent(aid, title);
+        }
+        this.shareLabel.setText("分享");
     }
 
-    @Override public void onFollowChanged(long mid, boolean followed) {
-        ownerDeck.setFollowState(mid, followed);
+    @Override // com.o11a1.videotest.FollowStore.Listener
+    public void onFollowChanged(long mid, boolean followed) {
+        this.ownerDeck.setFollowState(mid, followed);
     }
 
     void destroy() {
-        destroyed = true;
+        this.destroyed = true;
         FollowStore.removeListener(this);
-        ownerDeck.destroy();
-        if (favoriteDrawer != null) {
-            favoriteDrawer.dismiss();
-            favoriteDrawer = null;
+        this.ownerDeck.destroy();
+        if (this.favoriteDrawer != null) {
+            this.favoriteDrawer.dismiss();
+            this.favoriteDrawer = null;
         }
-        pool.shutdownNow();
-        main.removeCallbacksAndMessages(null);
+        this.pool.shutdownNow();
+        this.main.removeCallbacksAndMessages(null);
     }
 }

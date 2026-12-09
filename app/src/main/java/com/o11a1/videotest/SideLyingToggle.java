@@ -1,18 +1,19 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-import android.view.HapticFeedbackConstants;
+import android.os.Build;
 import android.widget.FrameLayout;
 
-/** Shared side-lying toggle used by the activity and every dialog. */
+/* JADX INFO: loaded from: classes3.dex */
 final class SideLyingToggle {
-    private SideLyingToggle() {}
+    private SideLyingToggle() {
+    }
 
     static void toggle(Context context, FrameLayout host) {
         boolean next = !SideLyingMode.enabled(context);
         SideLyingMode.setEnabled(context, next);
         if (host != null) {
-            host.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            host.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? 16 : 1);
             SideLyingToast.show(context, host, next);
         }
     }

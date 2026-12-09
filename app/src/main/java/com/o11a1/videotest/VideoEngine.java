@@ -1,291 +1,413 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
-
-import androidx.media3.common.C;
+import android.util.Log;
+import android.view.View;
+import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
-import androidx.media3.datasource.DataSource;
+import androidx.media3.common.VideoSize;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.dash.DashMediaSource;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.MediaSource;
-import androidx.media3.exoplayer.source.MergingMediaSource;
-import androidx.media3.exoplayer.source.ProgressiveMediaSource;
-import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
-
-import java.util.HashMap;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.vectordrawable.graphics.drawable.PathInterpolatorCompat;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
-
 import okhttp3.OkHttpClient;
+import org.json.JSONObject;
 
+/* JADX INFO: loaded from: classes3.dex */
 final class VideoEngine {
-    // The Bilibili CDN answers 403 to the Android WebView UA on DASH byte
-    // ranges; a desktop browser UA is accepted (verified on device). API
-    // requests keep their existing UA, only media requests use this one.
-    private static final String MEDIA_UA =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-            + "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-
-    interface Listener {
-        void onProgress(long positionMs, long durationMs, boolean playing);
-        void onReady();
-        void onFirstFrame();
-        void onError(String message);
-    }
-
+    private static final Object WARM_LOCK = new Object();
+    private static VideoEngine warmEngine;
     private final Context context;
     private final CookieStore cookies;
-    private final boolean preview;
+    private JSONObject currentSource;
+    private final OkHttpClient http;
+    private Listener listener;
     private final ExoPlayer player;
     private final PlayerView playerView;
+    private final boolean preview;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private Listener listener;
     private String currentUrl = "";
-    private String backupUrl = "";
     private String currentAudioUrl = "";
-    private String currentAudioBackupUrl = "";
-    private boolean retriedBackup = false;
     private boolean released = false;
     private long pendingStartMs = 0;
     private boolean wantPlay = false;
-
+    private int loadGeneration = 0;
+    private volatile long prepareStartedAt = 0;
+    private String localToken = "";
+    private volatile boolean firstFrameSeen = false;
+    private volatile float videoAspect = 0.0f;
     private final Runnable ticker = new Runnable() {
-        @Override public void run() {
-            if (released) return;
-            if (listener != null) {
-                listener.onProgress(
-                    Math.max(0, player.getCurrentPosition()),
-                    Math.max(0, player.getDuration()),
-                    player.isPlaying()
-                );
+        final VideoEngine f$0 = VideoEngine.this; // from class: com.o11a1.videotest.VideoEngine.1
+        @Override // java.lang.Runnable
+        public void run() {
+            if (VideoEngine.this.released) {
+                return;
             }
-            main.postDelayed(this, 250);
+            if (VideoEngine.this.listener != null) {
+                VideoEngine.this.listener.onProgress(Math.max(0L, VideoEngine.this.player.getCurrentPosition()), Math.max(0L, VideoEngine.this.player.getDuration()), VideoEngine.this.player.isPlaying());
+            }
+            VideoEngine.this.main.postDelayed(this, 250L);
         }
     };
 
-    VideoEngine(Context context, CookieStore cookies, boolean preview) {
+    interface Listener {
+        void onError(String str);
+
+        void onFirstFrame();
+
+        void onProgress(long j, long j2, boolean z);
+
+        void onReady();
+
+        default void onVideoSizeChanged(float aspect) {
+        }
+    }
+
+    static VideoEngine acquire(Context context, CookieStore cookies) {
+        VideoEngine value;
+        synchronized (WARM_LOCK) {
+            value = warmEngine;
+            warmEngine = null;
+        }
+        if (value != null && !value.released) {
+            Log.i("O11A1Start", "warm player acquired");
+            value.player.stop();
+            value.player.clearMediaItems();
+            value.currentSource = null;
+            value.pendingStartMs = 0L;
+            value.wantPlay = false;
+            value.firstFrameSeen = false;
+            value.videoAspect = 0.0f;
+            value.releaseProxyTokens();
+            return value;
+        }
+        return new VideoEngine(context, cookies, false);
+    }
+
+    static void warmOne(Context context, CookieStore cookies) {
+        if (context == null || cookies == null || Looper.myLooper() != Looper.getMainLooper()) {
+            return;
+        }
+        synchronized (WARM_LOCK) {
+            if (warmEngine == null || warmEngine.released) {
+                try {
+                    warmEngine = new VideoEngine(context, cookies, false);
+                    Log.i("O11A1Start", "warm player ready");
+                } catch (Throwable error) {
+                    warmEngine = null;
+                    Log.w("O11A1Start", "warm player failed", error);
+                }
+            }
+        }
+    }
+
+    VideoEngine(Context context, CookieStore cookies, final boolean preview) {
         this.context = context.getApplicationContext();
         this.cookies = cookies;
         this.preview = preview;
-        OkHttpClient http = new OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .build();
-        Map<String, String> headers = new HashMap<>();
-        headers.put("User-Agent", MEDIA_UA);
-        headers.put("Referer", "https://www.bilibili.com/");
-        headers.put("Origin", "https://www.bilibili.com");
-        headers.put("Accept", "*/*");
-        String cookie = cookies.header();
-        if (cookie != null && !cookie.isEmpty()) headers.put("Cookie", cookie);
-
-        OkHttpDataSource.Factory sourceFactory = new OkHttpDataSource.Factory(http)
-            .setDefaultRequestProperties(headers);
-        player = new ExoPlayer.Builder(context)
-            .setLoadControl(new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(preview ? 8000 : 30000,
-                    preview ? 30000 : 120000,
-                    preview ? 700 : 1500,
-                    preview ? 1200 : 3000)
-                .build())
-            .build();
-        player.setHandleAudioBecomingNoisy(true);
-        player.setVolume(preview ? 0f : 1f);
-        player.addListener(new Player.Listener() {
-            @Override public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_READY) {
-                    if (pendingStartMs > 0) {
-                        player.seekTo(pendingStartMs);
-                        pendingStartMs = 0;
+        this.http = MediaProxy.get(this.context).client();
+        this.player = new ExoPlayer.Builder(context).setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(preview ? PathInterpolatorCompat.MAX_NUM_POINTS : 4000, preview ? 15000 : 30000, preview ? 120 : 200, preview ? ItemTouchHelper.Callback.DEFAULT_SWIPE_ANIMATION_DURATION : 400).setPrioritizeTimeOverSizeThresholds(true).build()).build();
+        this.player.setHandleAudioBecomingNoisy(true);
+        if (!preview) {
+            requestAudioFocus(this.player);
+        }
+        this.player.setVolume(preview ? 0.0f : 1.0f);
+        this.player.addListener(new Player.Listener() {
+        final VideoEngine f$0 = VideoEngine.this; // from class: com.o11a1.videotest.VideoEngine.2
+            @Override // androidx.media3.common.Player.Listener
+            public void onPlaybackStateChanged(int state) {
+                if (state == 3) {
+                    VideoEngine.this.updateVideoAspect(VideoEngine.this.player.getVideoSize());
+                    if (VideoEngine.this.wantPlay) {
+                        VideoEngine.this.player.setPlayWhenReady(true);
                     }
-                    if (wantPlay) player.setPlayWhenReady(true);
-                    if (listener != null) listener.onReady();
+                    if (VideoEngine.this.prepareStartedAt > 0) {
+                        Log.i("O11A1Start", (preview ? "preview" : "player") + " ready +" + (System.currentTimeMillis() - VideoEngine.this.prepareStartedAt) + "ms");
+                    }
+                    if (VideoEngine.this.listener != null) {
+                        VideoEngine.this.listener.onReady();
+                    }
                 }
             }
 
-            @Override public void onRenderedFirstFrame() {
-                if (listener != null) listener.onFirstFrame();
+            @Override // androidx.media3.common.Player.Listener
+            public void onVideoSizeChanged(VideoSize videoSize) {
+                VideoEngine.this.updateVideoAspect(videoSize);
             }
 
-            @Override public void onPlayerError(PlaybackException error) {
-                if (!retriedBackup) {
-                    String video = backupUrl != null && !backupUrl.isEmpty()
-                        ? backupUrl : currentUrl;
-                    String audio = currentAudioBackupUrl != null
-                        && !currentAudioBackupUrl.isEmpty()
-                        ? currentAudioBackupUrl : currentAudioUrl;
-                    boolean changed = !video.equals(currentUrl)
-                        || !audio.equals(currentAudioUrl);
-                    if (changed && video != null && !video.isEmpty()) {
-                        retriedBackup = true;
-                        loadInternal(video, currentUrl, audio, currentAudioUrl, true);
-                        return;
-                    }
+            @Override // androidx.media3.common.Player.Listener
+            public void onRenderedFirstFrame() {
+                VideoEngine.this.firstFrameSeen = true;
+                if (VideoEngine.this.prepareStartedAt > 0) {
+                    Log.i("O11A1Start", (preview ? "preview" : "player") + " first frame +" + (System.currentTimeMillis() - VideoEngine.this.prepareStartedAt) + "ms");
                 }
-                if (listener != null) {
-                    listener.onError(error == null ? "播放失败" : String.valueOf(error.getMessage()));
+                if (VideoEngine.this.listener != null) {
+                    VideoEngine.this.listener.onFirstFrame();
+                }
+            }
+
+            @Override // androidx.media3.common.Player.Listener
+            public void onPlayerError(PlaybackException error) {
+                if (VideoEngine.this.listener != null) {
+                    VideoEngine.this.listener.onError(error == null ? "播放失败" : String.valueOf(error.getMessage()));
                 }
             }
         });
-        playerView = new PlayerView(context);
-        playerView.setUseController(false);
-        playerView.setPlayer(player);
-        playerView.setShutterBackgroundColor(Color.TRANSPARENT);
-        playerView.setResizeMode(preview
-            ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        this.playerView = new PlayerView(context);
+        this.playerView.setUseController(false);
+        this.playerView.setPlayer(this.player);
+        this.playerView.setBackgroundColor(0);
+        this.playerView.setShutterBackgroundColor(0);
+        this.playerView.setResizeMode(preview ? 4 : 0);
     }
 
     PlayerView view() {
-        return playerView;
+        return this.playerView;
     }
 
-    /** Show the whole frame instead of cropping it to fill the feed page. */
+    View videoSurface() {
+        return this.playerView.getVideoSurfaceView();
+    }
+
     void setFitMode() {
-        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        this.playerView.setResizeMode(0);
     }
 
-    /** Continue this preview engine as the full player's playback engine. */
+    float videoAspect() {
+        return this.videoAspect;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateVideoAspect(VideoSize size) {
+        if (size == null || size.width <= 0 || size.height <= 0) {
+            return;
+        }
+        float aspect = (size.width * size.pixelWidthHeightRatio) / size.height;
+        int rotation = size.unappliedRotationDegrees;
+        if (rotation == 90 || rotation == 270) {
+            aspect = 1.0f / aspect;
+        }
+        if (aspect <= 0.15f || aspect >= 8.0f || Math.abs(aspect - this.videoAspect) < 0.005f) {
+            return;
+        }
+        this.videoAspect = aspect;
+        if (this.listener != null) {
+            this.listener.onVideoSizeChanged(aspect);
+        }
+    }
+
     void adoptAsPlayer() {
         setFitMode();
-        player.setVolume(1f);
-        player.setRepeatMode(Player.REPEAT_MODE_OFF);
+        MediaProxy.get(this.context).setActiveTrack(this.currentUrl, this.currentAudioUrl);
+        requestAudioFocus(this.player);
+        this.player.setVolume(1.0f);
+        this.player.setRepeatMode(0);
+    }
+
+    private static void requestAudioFocus(ExoPlayer target) {
+        target.setAudioAttributes(new AudioAttributes.Builder().setUsage(1).setContentType(3).build(), true);
     }
 
     ExoPlayer player() {
-        return player;
+        return this.player;
     }
 
     boolean isPlaying() {
-        return player.isPlaying() || player.getPlayWhenReady();
+        return this.player.isPlaying() || this.player.getPlayWhenReady();
+    }
+
+    boolean hasRenderedFirstFrame() {
+        return this.firstFrameSeen;
+    }
+
+    String currentVideoUrl() {
+        return this.currentUrl;
+    }
+
+    String currentAudioUrl() {
+        return this.currentAudioUrl;
     }
 
     void setListener(Listener value) {
-        listener = value;
+        this.listener = value;
     }
 
     void load(String url, String backup, boolean autoplay, boolean muted, boolean loop, long startMs) {
-        load(url, backup, "", "", autoplay, muted, loop, startMs);
+        load(url, backup, "", "", autoplay, muted, loop, startMs, null);
     }
 
-    /**
-     * DASH is delivered as two separate fragmented MP4 tracks; merging them
-     * gives the player one timeline with both video and audio.
-     */
-    void load(String url, String backup, String audio, String audioBackup,
-              boolean autoplay, boolean muted, boolean loop, long startMs) {
-        currentUrl = url == null ? "" : url;
-        backupUrl = backup == null ? "" : backup;
-        currentAudioUrl = audio == null ? "" : audio;
-        currentAudioBackupUrl = audioBackup == null ? "" : audioBackup;
-        retriedBackup = false;
-        pendingStartMs = Math.max(0, startMs);
-        wantPlay = autoplay;
-        loadInternal(currentUrl, backupUrl, currentAudioUrl, currentAudioBackupUrl, false);
-        player.setRepeatMode(loop ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
-        player.setVolume(muted ? 0f : 1f);
-        main.removeCallbacks(ticker);
-        main.postDelayed(ticker, 250);
+    void load(String url, String backup, String audio, String audioBackup, boolean autoplay, boolean muted, boolean loop, long startMs) {
+        load(url, backup, audio, audioBackup, autoplay, muted, loop, startMs, null);
     }
 
-    private void loadInternal(String url, String backup, String audio,
-                              String audioBackup, boolean autoplay) {
-        if (url == null || url.isEmpty()) {
-            if (listener != null) listener.onError("播放地址为空");
+    void load(String str, String str2, String str3, String str4, boolean z, boolean z2, boolean z3, long j, JSONObject jSONObject) {
+        this.currentUrl = str == null ? "" : str;
+        this.currentAudioUrl = str3 != null ? str3 : "";
+        this.currentSource = jSONObject;
+        this.firstFrameSeen = false;
+        this.pendingStartMs = Math.max(0L, j);
+        this.wantPlay = z;
+        this.player.setRepeatMode(z3 ? 1 : 0);
+        this.player.setVolume(z2 ? 0.0f : 1.0f);
+        this.main.removeCallbacks(this.ticker);
+        this.main.postDelayed(this.ticker, 250L);
+        startPrepare();
+    }
+
+    private void startPrepare() {
+        if (this.currentUrl.isEmpty()) {
+            if (this.listener != null) {
+                this.listener.onError("播放地址为空");
+                return;
+            }
             return;
         }
-        currentUrl = url;
-        backupUrl = backup == null ? "" : backup;
-        currentAudioUrl = audio == null ? "" : audio;
-        currentAudioBackupUrl = audioBackup == null ? "" : audioBackup;
-        player.stop();
-        player.clearMediaItems();
-        OkHttpClient http = new OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .build();
-        Map<String, String> headers = new HashMap<>();
-        headers.put("User-Agent", MEDIA_UA);
-        headers.put("Referer", "https://www.bilibili.com/");
-        headers.put("Origin", "https://www.bilibili.com");
-        String cookie = cookies.header();
-        if (cookie != null && !cookie.isEmpty()) headers.put("Cookie", cookie);
-        OkHttpDataSource.Factory factory = new OkHttpDataSource.Factory(http)
-            .setDefaultRequestProperties(headers);
-        MediaSource videoSource = buildSource(factory, url);
-        MediaSource source = videoSource;
-        if (!currentAudioUrl.isEmpty()) {
-            MediaSource audioSource = buildSource(factory, currentAudioUrl);
-            source = new MergingMediaSource(videoSource, audioSource);
+        this.prepareStartedAt = System.currentTimeMillis();
+        int generation = this.loadGeneration + 1;
+        this.loadGeneration = generation;
+        this.player.stop();
+        this.player.clearMediaItems();
+        releaseProxyTokens();
+        Prepared prepared = null;
+        try {
+            prepared = prepare();
+        } catch (Throwable error) {
+            Log.w("O11A1Start", "primary prepare failed", error);
         }
-        player.setMediaSource(source);
-        player.prepare();
-        player.setPlayWhenReady(autoplay);
+        applyPrepared(prepared, generation);
     }
 
-    private static MediaSource buildSource(DataSource.Factory factory, String url) {
-        if (url.contains(".m3u8")) {
-            return new HlsMediaSource.Factory(factory)
-                .createMediaSource(MediaItem.fromUri(url));
+    private Prepared prepare() {
+        Map<String, String> headers = MediaProxy.mediaHeaders(this.cookies);
+        OkHttpDataSource.Factory upstream = new OkHttpDataSource.Factory(this.http).setDefaultRequestProperties(headers);
+        if (this.currentAudioUrl.isEmpty() && this.currentUrl.contains(".m3u8")) {
+            return new Prepared(new HlsMediaSource.Factory(upstream).createMediaSource(MediaItem.fromUri(this.currentUrl)), "", "");
         }
-        return new ProgressiveMediaSource.Factory(factory)
-            .createMediaSource(MediaItem.fromUri(url));
+        if (this.currentSource == null) {
+            return null;
+        }
+        MediaProxy proxy = MediaProxy.get(this.context);
+        proxy.setActiveTrack(this.currentUrl, this.currentAudioUrl);
+        MediaProxy.PreparedLocal local = proxy.prepareLocalDash(this.currentUrl, this.currentAudioUrl, headers, this.currentSource);
+        if (local == null) {
+            return null;
+        }
+        OkHttpDataSource.Factory localFactory = new OkHttpDataSource.Factory(this.http);
+        MediaSource media = new DashMediaSource.Factory(localFactory).createMediaSource(MediaItem.fromUri(local.manifestUrl));
+        return new Prepared(media, local.token, "");
+    }
+
+    private void applyPrepared(Prepared result, int generation) {
+        if (generation != this.loadGeneration || this.released) {
+            releasePrepared(result);
+            return;
+        }
+        if (result == null) {
+            if (this.listener != null) {
+                this.listener.onError("主播放链路不可用");
+                return;
+            }
+            return;
+        }
+        this.localToken = result.videoToken;
+        long start = this.pendingStartMs;
+        this.pendingStartMs = 0L;
+        if (start > 0) {
+            this.player.setMediaSource(result.source, start);
+        } else {
+            this.player.setMediaSource(result.source);
+        }
+        this.player.prepare();
+        this.player.setPlayWhenReady(this.wantPlay);
+    }
+
+    private void releaseProxyTokens() {
+        if (this.localToken.isEmpty()) {
+            return;
+        }
+        MediaProxy.get(this.context).release(this.localToken);
+        this.localToken = "";
+    }
+
+    private void releasePrepared(Prepared prepared) {
+        if (prepared != null && !prepared.videoToken.isEmpty()) {
+            MediaProxy.get(this.context).release(prepared.videoToken);
+        }
+    }
+
+    private static final class Prepared {
+        final String audioToken;
+        final MediaSource source;
+        final String videoToken;
+
+        Prepared(MediaSource source, String videoToken, String audioToken) {
+            this.source = source;
+            this.videoToken = videoToken;
+            this.audioToken = audioToken;
+        }
     }
 
     void play() {
-        wantPlay = true;
-        player.setPlayWhenReady(true);
+        this.wantPlay = true;
+        this.player.setPlayWhenReady(true);
     }
 
     void pause() {
-        wantPlay = false;
-        player.setPlayWhenReady(false);
+        this.wantPlay = false;
+        this.player.setPlayWhenReady(false);
     }
 
-    /** The viewer's playback intent, unaffected by transient buffering. */
     boolean isWantPlay() {
-        return wantPlay;
+        return this.wantPlay;
     }
 
     void toggle() {
-        if (isPlaying()) pause(); else play();
+        if (isPlaying()) {
+            pause();
+        } else {
+            play();
+        }
     }
 
     void seekTo(long positionMs) {
-        pendingStartMs = 0;
-        player.seekTo(Math.max(0, positionMs));
+        this.pendingStartMs = 0L;
+        this.player.seekTo(Math.max(0L, positionMs));
     }
 
     void setSpeed(float speed) {
-        player.setPlaybackParameters(new PlaybackParameters(Math.max(0.1f, Math.min(4f, speed)), 1f));
+        this.player.setPlaybackParameters(new PlaybackParameters(Math.max(0.1f, Math.min(4.0f, speed)), 1.0f));
     }
 
     void setMuted(boolean muted) {
-        player.setVolume(muted ? 0f : 1f);
+        this.player.setVolume(muted ? 0.0f : 1.0f);
     }
 
     void stop() {
-        player.setPlayWhenReady(false);
-        player.stop();
-        player.clearMediaItems();
-        main.removeCallbacks(ticker);
+        this.loadGeneration++;
+        this.player.setPlayWhenReady(false);
+        this.player.stop();
+        this.player.clearMediaItems();
+        this.main.removeCallbacks(this.ticker);
+        releaseProxyTokens();
     }
 
     void release() {
-        released = true;
-        main.removeCallbacks(ticker);
-        player.setPlayWhenReady(false);
-        player.release();
+        this.released = true;
+        this.loadGeneration++;
+        this.main.removeCallbacks(this.ticker);
+        this.player.setPlayWhenReady(false);
+        this.player.release();
+        releaseProxyTokens();
     }
 }

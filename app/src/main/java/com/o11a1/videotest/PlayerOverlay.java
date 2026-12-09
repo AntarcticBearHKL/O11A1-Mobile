@@ -1,20 +1,38 @@
 package com.o11a1.videotest;
 
-import android.content.Context;
-import android.content.res.ColorStateList;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.DialogInterface;
+import android.content.res.ColorStateList;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.TypedValue;
-import android.view.Gravity;
+import android.provider.Settings;
+import android.text.SpannableString;
+import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.util.Log;
+import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
@@ -22,177 +40,341 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
-
-import androidx.media3.common.Player;
-
+import androidx.core.view.ViewCompat;
+import androidx.media3.common.C;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.exoplayer.upstream.CmcdConfiguration;
+import androidx.media3.ui.DefaultTimeBar;
 import com.bumptech.glide.Glide;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.LongConsumer;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/**
- * Portrait player page, matching iOS PlayerViewController: a 16:9 stage on
- * top, the scrollable detail/comments/related pages under it, and the floating
- * glass tab dock. Includes drag-anywhere seeking, frosted seek bubble/loading
- * pill, edge-faded wheel, resume position, and profile pause/resume.
- */
-final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
-    private static final int TAB_DETAIL = 0;
-    private static final int TAB_COMMENTS = 1;
-    private static final int TAB_RELATED = 2;
-    private static final int[] TAB_SOFT = {0xFFF6C9D5, 0xFFCDEBDD, 0xFFFBE9C6};
-    private static final int[] TAB_DEEP = {0xFFB65D78, 0xFF4E8B6E, 0xFFA17C32};
-
-    private final BiliApi api;
-    private final CookieStore cookies;
-    private final BiliExtras extras;
-    private final VideoItem item;
-    private final Runnable onClose;
-    private final LongConsumer onProfile;
-    private Consumer<VideoItem> onOpenVideo;
-    private final VideoEngine engine;
-    private final View sourceView;
-    private final boolean handedOff;
-    private final String handoffQualityLabel;
-    private boolean returningToFeed = false;
-    private boolean handedBack = false;
-    private boolean openingTransition = false;
-    private boolean openingStarted = false;
-    private ValueAnimator openingAnimator;
-    private final FrameLayout videoStage;
-    private final FrameLayout contentHost;
-    private final ImageView poster;
-    private final View dim;
-    private final LinearLayout topBar;
-    private final LinearLayout bottomPanel;
-    private final LinearLayout qualityToolbar;
-    private final LinearLayout qualityOptions;
-    private boolean qualityToolbarVisible = false;
-    private boolean twoFingerTracking = false;
-    private float twoFingerStartY = 0f;
-    private final TextView titleView;
-    private final TextView followButton;
-    private final TextView ownerText;
-    private final TextView ownerLink;
-    private final TextView quality;
-    private final TextView speed;
-    private final TextView dmToggle;
-    private final TextView dmSend;
-    private final TextView seekBubble;
-    private final LinearLayout loadingPill;
-    private final TextView loadingText;
-    private final ProgressBar loadingSpinner;
-    private final ImageView loadingError;
-    private final TextView danmakuError;
-    private android.app.AlertDialog danmakuDialog;
-    private long danmakuErrorCid = 0;
-    private long danmakuErrorAt = 0;
-    private boolean cidResolveScheduled = false;
-    private boolean cidResolveInFlight = false;
-    private int cidResolveAttempts = 0;
-    private boolean missingCidReported = false;
-    private final LinearLayout danmakuLogPanel;
-    private final TextView danmakuLogText;
-    private final List<String> danmakuLogLines = new ArrayList<>();
-    private long danmakuLogStartedAt = 0;
-    private boolean danmakuLogHidden = false;
-    // Diagnostics overlay is a debug aid; keep it off the video.
+/* JADX INFO: loaded from: classes3.dex */
+final class PlayerOverlay extends FrameLayout {
+    private static final float EDGE_LANE_DP = 64.0f;
     private static final boolean SHOW_DANMAKU_LOG = false;
-    private final ProgressWheelView wheel;
-    private final GridProgressView grid;
-    private final DanmakuView danmaku;
-    private final ImageButton playButton;
-    private final LinearLayout liveChat;
-    private final LinearLayout tabDock;
-    private final TextView[] tabButtons = new TextView[3];
-    private final ExecutorService pool = Executors.newSingleThreadExecutor();
-    private final Handler main = new Handler(Looper.getMainLooper());
-
-    private PlayerDetailView detailView;
+    private static final int TAB_COMMENTS = 1;
+    private static final int TAB_DETAIL = 0;
+    private static final int TAB_RELATED = 2;
+    private static final String TAG = "O11A1Player";
+    private final BiliApi api;
+    private final List<Integer> availableQualities;
+    private final LinearLayout bottomPanel;
+    private int cidResolveAttempts;
+    private boolean cidResolveInFlight;
+    private boolean cidResolveScheduled;
+    private boolean closing;
     private CommentsPanelView commentsView;
-    private RelatedView relatedView;
-    private LiveChatClient liveChatClient;
-    private final java.util.List<String[]> liveMessages = new java.util.ArrayList<>();
-    private final int statusInset;
-    private final int navInset;
-    private int selectedTab = TAB_COMMENTS;
-    private long tabLockUntil = 0;
-    private boolean dockHidden = false;
-    private int dockAccumulator = 0;
-    private long dockLastChange = 0;
-    private int contentScrollPosition = 0;
-    private int qualityQn;
-    private final List<Integer> availableQualities = new ArrayList<>();
-    private boolean dashSource = false;
-    private boolean dashFallbackTried = false;
-    private boolean preferProgressive = false;
-    private int loadToken = 0;
-    private long initialStartMs = 0;
-    private long durationMs = 0;
-    private long lastSaveAt = 0;
-    private long lastLiveSeekAt = 0;
-    private long touchStartAt = 0;
-    private float touchStartX = 0;
-    private float touchStartY = 0;
-    private float scrubStartRatio = 0;
-    private float scrubRatio = 0;
-    private boolean started = false;
-    private boolean destroyed = false;
-    private boolean closing = false;
-    private boolean connecting = true;
-    private boolean loadingVisible = false;
-    private boolean errorMode = false;
-    private boolean scrubbing = false;
-    private boolean wasPlayingBeforeScrub = false;
-    private boolean dragging = false;
-    private boolean pulling = false;
-    private boolean longPressed = false;
-    private float pullProgress = 0;
-    private boolean controlsVisible = true;
-    private boolean following = false;
-    private boolean danmakuOn = true;
-    private boolean loopOn = false;
-    private boolean live = false;
-    private boolean profilePaused = false;
-    private boolean profileWasPlaying = false;
-    private boolean progressSaved = false;
-    private boolean lastPlaybackPlaying = false;
-    private boolean singleTapPending = false;
-    private boolean edgeClosing = false;
-    private boolean immersiveEdgeClose = false;
-    private int edgeCloseStartTop = 0;
-    private int edgeCloseStartHeight = 0;
-    private float edgeStartX = 0;
-    private long lastTapAt = 0;
-    private final float[] speeds = {1f, 1.25f, 1.5f, 2f};
-    private int speedIndex = 0;
-    private float playbackSpeed = 1f;
-    private int videoBottomPx = 0;
-    private int panelTopPx = 0;
-    private int topBarBottomPx = 0;
-    private boolean videoGestureTracked = false;
-    private final Runnable longPressRunnable;
-    private final Runnable singleTapRunnable;
+    private boolean connecting;
+    private final FrameLayout contentHost;
+    private int contentScrollPosition;
+    private boolean contentSwipePending;
+    private long contentSwipeStartAt;
+    private float contentSwipeStartX;
+    private float contentSwipeStartY;
+    private boolean controlsVisible;
+    private final CookieStore cookies;
+    private final ImageView coverBackdrop;
+    private long currentPageCid;
+    private final DanmakuView danmaku;
+    private AlertDialog danmakuDialog;
+    private final TextView danmakuError;
+    private long danmakuErrorAt;
+    private long danmakuErrorCid;
+    private boolean danmakuLogHidden;
+    private final List<String> danmakuLogLines;
+    private final LinearLayout danmakuLogPanel;
+    private long danmakuLogStartedAt;
+    private final TextView danmakuLogText;
+    private boolean danmakuOn;
+    private boolean destroyed;
+    private PlayerDetailView detailView;
+    private final View dim;
+    private float dismissDirection;
+    private boolean dismissFromPull;
+    private int dockAccumulator;
+    private final FrostedBackdropView dockBlur;
+    private boolean dockHidden;
+    private long dockLastChange;
+    private boolean dragging;
+    private long durationMs;
+    private int edgeCloseStartHeight;
+    private int edgeCloseStartTop;
+    private boolean edgeClosing;
+    private float edgeStartX;
+    private final VideoEngine engine;
+    private EpisodesView episodesView;
+    private boolean errorMode;
+    private final BiliExtras extras;
+    private boolean fastClose;
+    private boolean firstFrameRendered;
+    private boolean forcePlayRefresh;
+    private float gestureOffset;
+    private final GridProgressView grid;
+    private boolean handedBack;
+    private final boolean handedOff;
     private final Runnable hideControlsRunnable;
+    private boolean immersiveEdgeClose;
+    private long initialStartMs;
+    private final VideoItem item;
+    private boolean landscapeControlLocked;
+    private float landscapeControlStart;
+    private int landscapeControlType;
+    private boolean landscapeReturnDrag;
+    private boolean landscapeStage;
+    private final TextView landscapeValue;
+    private final Runnable landscapeValueHider;
+    private int landscapeVolumeStart;
+    private long lastEpisodesRefreshAt;
+    private long lastHistoryReportAt;
+    private long lastLiveSeekAt;
+    private boolean lastPlaybackPlaying;
+    private long lastRenderedProgress;
+    private long lastSaveAt;
+    private long lastTapAt;
+    private boolean live;
+    private final LinearLayout liveChat;
+    private LiveChatClient liveChatClient;
+    private final List<String[]> liveMessages;
+    private int loadToken;
+    private boolean mediaRequested;
+    private final TextView loadingDetail;
+    private final ImageView loadingError;
+    private final LinearLayout loadingPill;
+    private final ProgressBar loadingSpinner;
+    private final TextView loadingText;
+    private boolean loadingVisible;
+    private final Runnable longPressRunnable;
+    private boolean longPressed;
+    private boolean loopOn;
+    private final Handler main;
+    private boolean missingCidReported;
+    private boolean multiTouchGesture;
+    private final int navInset;
+    private int networkRetry;
+    private final Runnable onClose;
+    private Consumer<VideoItem> onOpenVideo;
+    private final LongConsumer onProfile;
+    private final long openedAt;
+    private ValueAnimator openingAnimator;
+    private boolean openingStarted;
+    private boolean openingTransition;
+    private int pagesToken;
+    private final FrostedBackdropView panelBlur;
+    private int panelTopPx;
+    private final FrostedGlyphView playButton;
+    private final ExecutorService playbackPool;
+    private int playbackRetry;
+    private float playbackSpeed;
+    private final ExecutorService pool;
+    private boolean portraitFullscreen;
+    private boolean portraitFullscreenEdgeReturnDrag;
+    private boolean portraitFullscreenReturnDrag;
+    private boolean portraitStageAnimating;
+    private ValueAnimator portraitStageAnimator;
+    private float portraitStageFraction;
+    private final ImageView poster;
+    private boolean profilePaused;
+    private boolean profileWasPlaying;
+    private boolean progressSaved;
+    private final Choreographer.FrameCallback progressTicker;
+    private boolean progressTicking;
+    private float pullProgress;
+    private boolean pulling;
+    private final LinearLayout qualityOptions;
+    private int qualityQn;
+    private final LinearLayout qualityToolbar;
+    private boolean qualityToolbarVisible;
+    private RelatedView relatedView;
+    private boolean returningToFeed;
+    private float scrubRatio;
+    private float scrubStartRatio;
+    private boolean scrubbing;
+    private final TextView seekBubble;
+    private int selectedTab;
+    private boolean sidePullLandscape;
+    private float sidePullProgress;
+    private boolean singleTapPending;
+    private final Runnable singleTapRunnable;
+    private final View sourceView;
+    private boolean started;
+    private final int statusInset;
+    private final LinearLayout[] tabButtons;
+    private final LinearLayout tabDock;
+    private final ImageView[] tabIconViews;
+    private final TextView[] tabLabels;
+    private long tabLockUntil;
+    private ValueAnimator tabSwitchAnimator;
+    private long touchStartAt;
+    private float touchStartX;
+    private float touchStartY;
+    private float twoFingerStartY;
+    private boolean twoFingerTracking;
+    private float videoAspect;
+    private final LiveVideoBackdropView videoBackdrop;
+    private int videoBottomPx;
+    private boolean videoGestureTracked;
+    private final List<VideoPage> videoPages;
+    private final FrameLayout videoStage;
+    private int warmTabsTries;
+    private boolean wasPlayingBeforeScrub;
+    private final ProgressWheelView wheel;
+    private static final int[] TAB_SOFT = {-603691, -3281955, -2369548, -267834};
+    private static final int[] TAB_DEEP = {-4825736, -11629714, -9476955, -6194126};
 
-    PlayerOverlay(Context context, BiliApi api, CookieStore cookies, VideoItem item,
-                  View sourceView, ImmersiveFeedView.Handoff handoff,
-                  Runnable onClose, LongConsumer onProfile) {
+    static /* synthetic */ Thread lambda$new$0(Runnable r) {
+        Thread thread = new Thread(r, "o11a1-playback-open");
+        thread.setDaemon(true);
+        return thread;
+    }
+
+    PlayerOverlay(Context context, BiliApi api, CookieStore cookies, final VideoItem item, View sourceView, ImmersiveFeedView.Handoff handoff, Runnable onClose, LongConsumer onProfile) {
         super(context);
+        boolean bl;
+        boolean handoffMedia;
+        boolean z;
+        this.returningToFeed = false;
+        this.handedBack = false;
+        this.openingTransition = false;
+        this.openingStarted = false;
+        this.qualityToolbarVisible = false;
+        this.twoFingerTracking = false;
+        this.multiTouchGesture = false;
+        this.twoFingerStartY = 0.0f;
+        this.danmakuErrorCid = 0L;
+        this.danmakuErrorAt = 0L;
+        this.cidResolveScheduled = false;
+        this.cidResolveInFlight = false;
+        this.cidResolveAttempts = 0;
+        this.missingCidReported = false;
+        this.danmakuLogLines = new ArrayList();
+        this.danmakuLogStartedAt = 0L;
+        this.danmakuLogHidden = false;
+        this.tabButtons = new LinearLayout[4];
+        this.tabIconViews = new ImageView[4];
+        this.tabLabels = new TextView[4];
+        this.progressTicking = false;
+        this.lastRenderedProgress = -1L;
+        this.progressTicker = new Choreographer.FrameCallback() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay.1
+            @Override // android.view.Choreographer.FrameCallback
+            public void doFrame(long frameTimeNanos) {
+                if (!PlayerOverlay.this.progressTicking) {
+                    return;
+                }
+                PlayerOverlay.this.renderLiveProgress();
+                Choreographer.getInstance().postFrameCallback(this);
+            }
+        };
+        this.pool = Executors.newSingleThreadExecutor();
+        this.playbackPool = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda24
+            @Override // java.util.concurrent.ThreadFactory
+            public final Thread newThread(Runnable runnable) {
+                return PlayerOverlay.lambda$new$0(runnable);
+            }
+        });
+        this.main = new Handler(Looper.getMainLooper());
+        this.openedAt = System.currentTimeMillis();
+        this.videoPages = new ArrayList();
+        this.currentPageCid = 0L;
+        this.pagesToken = 0;
+        this.warmTabsTries = 0;
+        this.liveMessages = new ArrayList();
+        this.selectedTab = 1;
+        this.tabLockUntil = 0L;
+        this.dockHidden = false;
+        this.dockAccumulator = 0;
+        this.dockLastChange = 0L;
+        this.contentScrollPosition = 0;
+        this.availableQualities = new ArrayList();
+        this.loadToken = 0;
+        this.networkRetry = 0;
+        this.playbackRetry = 0;
+        this.forcePlayRefresh = false;
+        this.initialStartMs = 0L;
+        this.durationMs = 0L;
+        this.lastSaveAt = 0L;
+        this.lastHistoryReportAt = 0L;
+        this.lastEpisodesRefreshAt = 0L;
+        this.lastLiveSeekAt = 0L;
+        this.touchStartAt = 0L;
+        this.touchStartX = 0.0f;
+        this.touchStartY = 0.0f;
+        this.scrubStartRatio = 0.0f;
+        this.scrubRatio = 0.0f;
+        this.started = false;
+        this.destroyed = false;
+        this.closing = false;
+        this.fastClose = false;
+        this.dismissFromPull = false;
+        this.dismissDirection = 1.0f;
+        this.connecting = true;
+        this.mediaRequested = false;
+        this.firstFrameRendered = false;
+        this.loadingVisible = false;
+        this.errorMode = false;
+        this.scrubbing = false;
+        this.wasPlayingBeforeScrub = false;
+        this.dragging = false;
+        this.pulling = false;
+        this.longPressed = false;
+        this.pullProgress = 0.0f;
+        this.gestureOffset = 0.0f;
+        this.controlsVisible = true;
+        this.danmakuOn = true;
+        this.loopOn = false;
+        this.live = false;
+        this.profilePaused = false;
+        this.profileWasPlaying = false;
+        this.progressSaved = false;
+        this.lastPlaybackPlaying = false;
+        this.singleTapPending = false;
+        this.edgeClosing = false;
+        this.immersiveEdgeClose = false;
+        this.edgeCloseStartTop = 0;
+        this.edgeCloseStartHeight = 0;
+        this.edgeStartX = 0.0f;
+        this.landscapeStage = false;
+        this.portraitFullscreen = false;
+        this.portraitStageFraction = 0.0f;
+        this.videoAspect = 1.7777778f;
+        this.sidePullLandscape = false;
+        this.sidePullProgress = 0.0f;
+        this.landscapeReturnDrag = false;
+        this.portraitFullscreenReturnDrag = false;
+        this.portraitFullscreenEdgeReturnDrag = false;
+        this.portraitStageAnimating = false;
+        this.contentSwipePending = false;
+        this.contentSwipeStartX = 0.0f;
+        this.contentSwipeStartY = 0.0f;
+        this.contentSwipeStartAt = 0L;
+        this.landscapeControlType = 0;
+        this.landscapeControlStart = 0.5f;
+        this.landscapeVolumeStart = 0;
+        this.landscapeControlLocked = false;
+        this.lastTapAt = 0L;
+        this.playbackSpeed = 1.0f;
+        this.videoBottomPx = 0;
+        this.panelTopPx = 0;
+        this.videoGestureTracked = false;
         this.api = api;
         this.cookies = cookies;
         this.extras = new BiliExtras(cookies, api);
         this.item = item;
+        this.currentPageCid = item.cid;
         this.sourceView = sourceView;
         this.onClose = onClose;
         this.onProfile = onProfile;
@@ -200,990 +382,1745 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
         setClipChildren(true);
         FollowStore.init(context);
         WatchStore.init(context);
-
-        statusInset = statusBarHeight(context);
-        navInset = navBarHeight(context);
-        handedOff = handoff != null && handoff.engine != null;
-        handoffQualityLabel = handedOff ? handoff.qualityLabel : "";
-        if (handedOff && handoff.cid > 0) item.cid = handoff.cid;
-        engine = handedOff ? handoff.engine : new VideoEngine(context, cookies, false);
-        live = item.roomId > 0;
-        qualityQn = handedOff && handoff.quality > 0
-            ? handoff.quality : NativeTheme.quality(context);
-        if (handedOff && handoff.availableQn != null) {
+        this.statusInset = statusBarHeight(context);
+        this.navInset = navBarHeight(context);
+        if (handoff == null || handoff.engine == null) {
+            bl = false;
+        } else {
+            bl = true;
+        }
+        this.handedOff = bl;
+        if (this.handedOff && handoff.cid > 0) {
+            item.cid = handoff.cid;
+        }
+        this.engine = this.handedOff ? handoff.engine : VideoEngine.acquire(context, cookies);
+        float engineAspect = this.engine.videoAspect();
+        if (engineAspect > 0.15f && engineAspect < 8.0f) {
+            this.videoAspect = engineAspect;
+        }
+        if (!this.handedOff || this.engine.player().getCurrentMediaItem() == null || this.engine.player().getPlayerError() != null) {
+            handoffMedia = false;
+        } else {
+            handoffMedia = true;
+        }
+        if (!this.handedOff || !this.engine.hasRenderedFirstFrame()) {
+            z = false;
+        } else {
+            z = true;
+        }
+        this.firstFrameRendered = z;
+        boolean handoffReady = handoffMedia;
+        this.live = item.roomId > 0;
+        int n = (!this.handedOff || handoff.quality <= 0) ? NativeTheme.quality(context) : NativeTheme.clampQuality(handoff.quality);
+        this.qualityQn = n;
+        if (this.handedOff && handoff.availableQn != null) {
             for (int qn : handoff.availableQn) {
-                if (qn > 0 && !availableQualities.contains(qn)) {
-                    availableQualities.add(qn);
+                if (qn > 0 && qn <= 116 && !this.availableQualities.contains(Integer.valueOf(qn))) {
+                    this.availableQualities.add(Integer.valueOf(qn));
                 }
             }
         }
-        initialStartMs = initialStart(context, item);
-
-        videoStage = new FrameLayout(context);
-        videoStage.setBackgroundColor(Color.BLACK);
-        videoStage.setClipChildren(true);
-        addView(videoStage, new LayoutParams(LayoutParams.MATCH_PARENT, 0));
-
-        poster = new ImageView(context);
-        poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        poster.setBackgroundColor(Color.BLACK);
-        Glide.with(this).load(item.pic).centerCrop().into(poster);
-        // Poster sits above the surface until the first video frame arrives, so
-        // the stage never flashes black while the media source is connecting.
-        engine.view().setClickable(false);
-        engine.view().setFocusable(false);
-        videoStage.addView(engine.view(), new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        videoStage.addView(poster, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        if (handedOff) {
-            engine.adoptAsPlayer();
-            poster.setVisibility(GONE);
-            engine.view().setAlpha(1f);
-            engine.view().setVisibility(VISIBLE);
+        this.initialStartMs = initialStart(context, item);
+        if (this.handedOff && handoff.positionMs > 0) {
+            this.initialStartMs = Math.max(this.initialStartMs, handoff.positionMs);
         }
-
-        danmaku = new DanmakuView(context, api, extras);
-        videoStage.addView(danmaku, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        liveChat = new LinearLayout(context);
-        liveChat.setOrientation(LinearLayout.VERTICAL);
-        liveChat.setGravity(Gravity.BOTTOM);
-        liveChat.setVisibility(View.GONE);
-        FrameLayout.LayoutParams chatParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        chatParams.gravity = Gravity.BOTTOM;
-        chatParams.leftMargin = NativeTheme.dp(context, 14);
-        chatParams.rightMargin = NativeTheme.dp(context, 14);
-        chatParams.bottomMargin = NativeTheme.dp(context, 112);
-        videoStage.addView(liveChat, chatParams);
-
-        dim = new View(context);
-        dim.setBackgroundColor(0x1A000000);
-        dim.setClickable(false);
-        videoStage.addView(dim, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        topBar = new LinearLayout(context);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(NativeTheme.dp(context, 6), NativeTheme.dp(context, 4),
-            NativeTheme.dp(context, 12), NativeTheme.dp(context, 4));
-        GradientDrawable topFade = new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0xA6000000, 0x00000000});
-        topBar.setBackground(topFade);
-        videoStage.addView(topBar, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        ImageButton back = new ImageButton(context);
-        back.setImageResource(R.drawable.ic_back);
-        back.setBackgroundColor(Color.TRANSPARENT);
-        back.setColorFilter(Color.WHITE);
-        back.setOnClickListener(v -> close());
-        topBar.addView(back, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 44), NativeTheme.dp(context, 44)));
-
-        titleView = new TextView(context);
-        titleView.setText(item.title);
-        titleView.setTextColor(Color.WHITE);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        titleView.setTypeface(NativeTheme.titleTypeface());
-        titleView.setMaxLines(1);
-        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        titleParams.leftMargin = NativeTheme.dp(context, 4);
-        topBar.addView(titleView, titleParams);
-
-        dmSend = new TextView(context);
-        dmSend.setText("＋弹");
-        dmSend.setTextColor(0xCCFFFFFF);
-        dmSend.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        dmSend.setTypeface(NativeTheme.numberTypeface());
-        dmSend.setGravity(Gravity.CENTER);
-        dmSend.setOnClickListener(v -> showDanmakuInput());
-        topBar.addView(dmSend, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30)));
-
-        dmToggle = new TextView(context);
-        dmToggle.setText("弹");
-        dmToggle.setTextColor(0xCCFFFFFF);
-        dmToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        dmToggle.setTypeface(NativeTheme.numberTypeface());
-        dmToggle.setGravity(Gravity.CENTER);
-        dmToggle.setOnClickListener(v -> {
-            danmakuOn = !danmakuOn;
-            danmaku.setDanmakuEnabled(danmakuOn);
-            if (danmakuOn) ensureDanmakuLoaded();
-            dmToggle.setTextColor(danmakuOn ? 0xFFFFFFFF : 0x66FFFFFF);
-            if (detailView != null) detailView.setPlaybackState(qualityQn, danmakuOn, loopOn);
-        });
-        LinearLayout.LayoutParams dmToggleParams = new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 28), NativeTheme.dp(context, 30));
-        dmToggleParams.leftMargin = NativeTheme.dp(context, 2);
-        topBar.addView(dmToggle, dmToggleParams);
-
-        followButton = new TextView(context);
-        followButton.setText("关注");
-        followButton.setTextColor(Color.WHITE);
-        followButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        followButton.setTypeface(NativeTheme.titleTypeface());
-        followButton.setGravity(Gravity.CENTER);
-        followButton.setPadding(NativeTheme.dp(context, 12), 0,
-            NativeTheme.dp(context, 12), 0);
-        followButton.setBackground(NativeTheme.rounded(0x33FFFFFF,
-            NativeTheme.dp(context, 15)));
-        LinearLayout.LayoutParams followParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, NativeTheme.dp(context, 30));
-        topBar.addView(followButton, followParams);
-        followButton.setOnClickListener(v -> toggleFollow());
-
-        playButton = new ImageButton(context);
-        playButton.setImageResource(R.drawable.ic_play_filled);
-        playButton.setBackground(NativeTheme.rounded(0x4D000000, NativeTheme.dp(context, 32)));
-        playButton.setColorFilter(Color.WHITE);
-        playButton.setPadding(NativeTheme.dp(context, 18), NativeTheme.dp(context, 18),
-            NativeTheme.dp(context, 18), NativeTheme.dp(context, 18));
-        playButton.setOnClickListener(v -> togglePlay());
-        LayoutParams playParams = new LayoutParams(
-            NativeTheme.dp(context, 64), NativeTheme.dp(context, 64));
-        playParams.gravity = Gravity.CENTER;
-        videoStage.addView(playButton, playParams);
-
-        loadingPill = new LinearLayout(context);
-        loadingPill.setOrientation(LinearLayout.HORIZONTAL);
-        loadingPill.setGravity(Gravity.CENTER_VERTICAL);
-        loadingPill.setPadding(NativeTheme.dp(context, 14), NativeTheme.dp(context, 10),
-            NativeTheme.dp(context, 14), NativeTheme.dp(context, 10));
-        loadingPill.setMinimumHeight(NativeTheme.dp(context, 46));
-        loadingPill.setBackground(NativeTheme.glassPanel(context,
-            NativeTheme.dp(context, 8)));
-        loadingPill.setElevation(NativeTheme.dp(context, 8));
-        LayoutParams loadingParams = new LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        loadingParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        loadingParams.topMargin = NativeTheme.dp(context, 56);
-        videoStage.addView(loadingPill, loadingParams);
-
-        loadingSpinner = new ProgressBar(context, null,
-            android.R.attr.progressBarStyleSmall);
-        loadingSpinner.setIndeterminateTintList(ColorStateList.valueOf(
-            NativeTheme.secondary(context)));
-        loadingPill.addView(loadingSpinner, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 18), NativeTheme.dp(context, 18)));
-
-        loadingError = new ImageView(context);
-        loadingError.setImageResource(android.R.drawable.ic_dialog_alert);
-        loadingError.setColorFilter(NativeTheme.ROSE);
-        loadingError.setVisibility(View.GONE);
-        LinearLayout.LayoutParams errorIconParams = new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 16), NativeTheme.dp(context, 16));
-        errorIconParams.rightMargin = NativeTheme.dp(context, 2);
-        loadingPill.addView(loadingError, errorIconParams);
-
-        loadingText = new TextView(context);
-        loadingText.setText("正在连接…");
-        loadingText.setTextColor(NativeTheme.foreground(context));
-        loadingText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        loadingText.setMaxWidth(NativeTheme.dp(context, 240));
-        LinearLayout.LayoutParams loadingTextParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        loadingTextParams.leftMargin = NativeTheme.dp(context, 10);
-        loadingPill.addView(loadingText, loadingTextParams);
-        showLoading("正在连接…");
-        playButton.setAlpha(0f);
-        playButton.setClickable(false);
-
-        danmakuError = new TextView(context);
-        danmakuError.setText("弹幕连接失败\n轻点重试");
-        danmakuError.setTextColor(NativeTheme.foreground(context));
-        danmakuError.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        danmakuError.setGravity(Gravity.CENTER);
-        danmakuError.setPadding(NativeTheme.dp(context, 14), NativeTheme.dp(context, 10),
-            NativeTheme.dp(context, 14), NativeTheme.dp(context, 10));
-        danmakuError.setBackground(NativeTheme.glassPanel(context,
-            NativeTheme.dp(context, 8)));
-        danmakuError.setVisibility(View.GONE);
-        danmakuError.setOnClickListener(v -> retryDanmaku());
-        LayoutParams danmakuErrorParams = new LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        danmakuErrorParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        danmakuErrorParams.topMargin = NativeTheme.dp(context, 112);
-        videoStage.addView(danmakuError, danmakuErrorParams);
-        danmaku.setOnError(message -> {
-            appendDanmakuLog("错误：" + message);
-            danmakuError.setText(message);
-            danmakuError.setVisibility(View.VISIBLE);
-            danmakuError.bringToFront();
-            showDanmakuErrorDialog(message);
-        });
-        danmaku.setOnRecover(() -> {
-            danmakuError.setVisibility(View.GONE);
-            cidResolveAttempts = 0;
-            cidResolveScheduled = false;
-            missingCidReported = false;
-            if (danmakuDialog != null) {
-                danmakuDialog.dismiss();
-                danmakuDialog = null;
+        this.coverBackdrop = new ImageView(context);
+        this.coverBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        this.coverBackdrop.setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
+        if (Build.VERSION.SDK_INT >= 31) {
+            this.coverBackdrop.setRenderEffect(RenderEffect.createBlurEffect(NativeTheme.dp(context, EDGE_LANE_DP), NativeTheme.dp(context, EDGE_LANE_DP), Shader.TileMode.CLAMP));
+        }
+        Glide.with(this).load(item.pic).centerCrop().into(this.coverBackdrop);
+        addView(this.coverBackdrop, new FrameLayout.LayoutParams(-1, -1));
+        this.videoBackdrop = new LiveVideoBackdropView(context);
+        this.videoBackdrop.setOpaqueFallback(false);
+        this.videoBackdrop.setSourceView(this.engine.view());
+        addView(this.videoBackdrop, new FrameLayout.LayoutParams(-1, -1));
+        this.videoStage = new FrameLayout(context);
+        this.videoStage.setBackgroundColor(0);
+        this.videoStage.setClipChildren(true);
+        addView(this.videoStage, new FrameLayout.LayoutParams(-1, 0));
+        this.poster = new ImageView(context);
+        this.poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        this.poster.setBackgroundColor(0);
+        Glide.with(this).load(item.pic).fitCenter().into(this.poster);
+        this.engine.view().setClickable(false);
+        this.engine.view().setFocusable(false);
+        View engineView = this.engine.view();
+        if (engineView.getParent() instanceof ViewGroup) {
+            ((ViewGroup) engineView.getParent()).removeView(engineView);
+        }
+        this.videoStage.addView(engineView, new FrameLayout.LayoutParams(-1, -1));
+        this.videoStage.addView(this.poster, new FrameLayout.LayoutParams(-1, -1));
+        if (this.handedOff) {
+            this.engine.adoptAsPlayer();
+            if (handoffReady) {
+                this.poster.setVisibility(8);
+                this.engine.view().setAlpha(1.0f);
+                this.engine.view().setVisibility(0);
+            }
+        }
+        this.danmaku = new DanmakuView(context, api, this.extras);
+        this.videoStage.addView(this.danmaku, new FrameLayout.LayoutParams(-1, -1));
+        this.liveChat = new LinearLayout(context);
+        this.liveChat.setOrientation(1);
+        this.liveChat.setGravity(80);
+        this.liveChat.setVisibility(8);
+        FrameLayout.LayoutParams chatParams = new FrameLayout.LayoutParams(-1, -2);
+        chatParams.gravity = 80;
+        chatParams.leftMargin = NativeTheme.dp(context, 14.0f);
+        chatParams.rightMargin = NativeTheme.dp(context, 14.0f);
+        chatParams.bottomMargin = NativeTheme.dp(context, 112.0f);
+        this.videoStage.addView(this.liveChat, chatParams);
+        this.dim = new View(context);
+        this.dim.setBackgroundColor(436207616);
+        this.dim.setClickable(false);
+        this.videoStage.addView(this.dim, new FrameLayout.LayoutParams(-1, -1));
+        this.playButton = new FrostedGlyphView(context);
+        this.playButton.setFrameSource(this.videoBackdrop);
+        this.playButton.setContentDescription("播放/暂停");
+        this.playButton.setOnClickListener(new View.OnClickListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda35
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$1(view);
             }
         });
-        danmaku.setOnEmpty(() -> {
-            danmakuError.setVisibility(View.GONE);
-            danmakuErrorCid = 0;
-            danmakuErrorAt = 0;
-            if (danmakuDialog != null) {
-                danmakuDialog.dismiss();
-                danmakuDialog = null;
+        FrameLayout.LayoutParams playParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 68.0f), NativeTheme.dp(context, 68.0f));
+        playParams.gravity = 17;
+        this.videoStage.addView(this.playButton, playParams);
+        this.loadingPill = new LinearLayout(context);
+        this.loadingPill.setOrientation(1);
+        this.loadingPill.setGravity(17);
+        this.loadingPill.setPadding(NativeTheme.dp(context, 8.0f), NativeTheme.dp(context, 6.0f), NativeTheme.dp(context, 8.0f), NativeTheme.dp(context, 6.0f));
+        this.loadingPill.setBackground(null);
+        this.loadingPill.setElevation(0.0f);
+        FrameLayout.LayoutParams loadingParams = new FrameLayout.LayoutParams(-2, -2);
+        loadingParams.gravity = 17;
+        loadingParams.topMargin = 0;
+        this.videoStage.addView(this.loadingPill, loadingParams);
+        LinearLayout loadingRow = new LinearLayout(context);
+        loadingRow.setOrientation(0);
+        loadingRow.setGravity(16);
+        this.loadingPill.addView(loadingRow, new LinearLayout.LayoutParams(-2, -2));
+        this.loadingSpinner = new ProgressBar(context, null, android.R.attr.progressBarStyleSmall);
+        this.loadingSpinner.setIndeterminateTintList(ColorStateList.valueOf(-1));
+        loadingRow.addView(this.loadingSpinner, new LinearLayout.LayoutParams(NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 18.0f)));
+        this.loadingError = new ImageView(context);
+        this.loadingError.setImageResource(android.R.drawable.ic_dialog_alert);
+        this.loadingError.setColorFilter(-9762);
+        this.loadingError.setVisibility(8);
+        LinearLayout.LayoutParams errorIconParams = new LinearLayout.LayoutParams(NativeTheme.dp(context, 16.0f), NativeTheme.dp(context, 16.0f));
+        errorIconParams.rightMargin = NativeTheme.dp(context, 2.0f);
+        loadingRow.addView(this.loadingError, errorIconParams);
+        this.loadingText = new TextView(context);
+        this.loadingText.setText("1/5 获取播放地址");
+        this.loadingText.setTextColor(-1);
+        this.loadingText.setTextSize(2, 12.0f);
+        this.loadingText.setTypeface(NativeTheme.boldTypeface());
+        this.loadingText.setGravity(17);
+        this.loadingText.setMaxWidth(NativeTheme.dp(context, 260.0f));
+        this.loadingText.setShadowLayer(NativeTheme.dp(context, 4.0f), 0.0f, 1.0f, -1073741824);
+        LinearLayout.LayoutParams loadingTextParams = new LinearLayout.LayoutParams(-2, -2);
+        loadingTextParams.leftMargin = NativeTheme.dp(context, 8.0f);
+        loadingRow.addView(this.loadingText, loadingTextParams);
+        this.loadingDetail = new TextView(context);
+        this.loadingDetail.setTextColor(-855638017);
+        this.loadingDetail.setTextSize(2, 10.5f);
+        this.loadingDetail.setTypeface(NativeTheme.bodyTypeface());
+        this.loadingDetail.setGravity(17);
+        this.loadingDetail.setMaxLines(2);
+        this.loadingDetail.setMaxWidth(NativeTheme.dp(context, 340.0f));
+        this.loadingDetail.setShadowLayer(NativeTheme.dp(context, 4.0f), 0.0f, 1.0f, -1073741824);
+        LinearLayout.LayoutParams loadingDetailParams = new LinearLayout.LayoutParams(-2, -2);
+        loadingDetailParams.topMargin = NativeTheme.dp(context, 3.0f);
+        this.loadingPill.addView(this.loadingDetail, loadingDetailParams);
+        this.loadingDetail.setVisibility(8);
+        this.landscapeValue = new TextView(context);
+        this.landscapeValue.setText("100");
+        this.landscapeValue.setTextColor(-1);
+        this.landscapeValue.setTextSize(2, 28.0f);
+        this.landscapeValue.setTypeface(NativeTheme.numberTypeface());
+        this.landscapeValue.setGravity(17);
+        this.landscapeValue.setIncludeFontPadding(false);
+        this.landscapeValue.setPadding(NativeTheme.dp(context, 14.0f), NativeTheme.dp(context, 6.0f), NativeTheme.dp(context, 14.0f), NativeTheme.dp(context, 6.0f));
+        this.landscapeValue.setMinWidth(NativeTheme.dp(context, 68.0f));
+        this.landscapeValue.setBackground(NativeTheme.rounded(-871296751, NativeTheme.dp(context, 10.0f)));
+        this.landscapeValue.setAlpha(0.0f);
+        this.landscapeValue.setVisibility(8);
+        FrameLayout.LayoutParams landscapeValueParams = new FrameLayout.LayoutParams(-2, -2);
+        landscapeValueParams.gravity = 49;
+        landscapeValueParams.topMargin = NativeTheme.dp(context, 42.0f);
+        this.videoStage.addView(this.landscapeValue, landscapeValueParams);
+        this.landscapeValueHider = new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda36
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$new$3();
+            }
+        };
+        showLoading("1/5 获取播放地址");
+        this.playButton.setAlpha(0.0f);
+        this.playButton.setClickable(false);
+        this.danmakuError = new TextView(context);
+        this.danmakuError.setText("弹幕连接失败\n轻点重试");
+        this.danmakuError.setTextColor(NativeTheme.foreground(context));
+        this.danmakuError.setTextSize(2, 11.0f);
+        this.danmakuError.setTypeface(NativeTheme.bodyTypeface());
+        this.danmakuError.setGravity(17);
+        this.danmakuError.setPadding(NativeTheme.dp(context, 14.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 14.0f), NativeTheme.dp(context, 10.0f));
+        this.danmakuError.setBackground(NativeTheme.glassPanel(context, NativeTheme.dp(context, 8.0f)));
+        this.danmakuError.setVisibility(8);
+        this.danmakuError.setOnClickListener(new View.OnClickListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda37
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$4(view);
             }
         });
-        danmaku.setOnTrace(this::appendDanmakuLog);
-
-        contentHost = new FrameLayout(context);
-        contentHost.setBackgroundColor(NativeTheme.surface(context));
-        FrameLayout.LayoutParams contentParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
-        addView(contentHost, contentParams);
-
-        tabDock = new LinearLayout(context);
-        tabDock.setOrientation(LinearLayout.HORIZONTAL);
-        tabDock.setGravity(Gravity.CENTER);
-        tabDock.setPadding(NativeTheme.dp(context, 5), 0,
-            NativeTheme.dp(context, 5), 0);
-        GradientDrawable dockBg = NativeTheme.rounded(
-            NativeTheme.isDark(context) ? 0x94000000 : 0x99FFFFFF,
-            NativeTheme.dp(context, 18));
-        dockBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)),
-            NativeTheme.hairline(context));
-        tabDock.setBackground(dockBg);
-        tabDock.setElevation(NativeTheme.dp(context, 10));
-        int dockWidth = Math.min(NativeTheme.dp(context, 304),
-            context.getResources().getDisplayMetrics().widthPixels - NativeTheme.dp(context, 24));
-        FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
-            dockWidth, NativeTheme.dp(context, 66));
-        dockParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        dockParams.bottomMargin = NativeTheme.dp(context, 28) + navInset;
-        contentHost.addView(tabDock, dockParams);
-
-        String[] tabTitles = {"详情", "评论", "推荐"};
-        int[] tabIcons = {R.drawable.ic_tab_detail, R.drawable.ic_comment_bubble,
-            R.drawable.ic_tab_recommend};
-        int gap = NativeTheme.dp(context, 3);
-        int buttonWidth = (dockWidth - NativeTheme.dp(context, 10)
-            - gap * 2) / 3;
-        for (int i = 0; i < 3; i++) {
+        FrameLayout.LayoutParams danmakuErrorParams = new FrameLayout.LayoutParams(-2, -2);
+        danmakuErrorParams.gravity = 49;
+        danmakuErrorParams.topMargin = NativeTheme.dp(context, 112.0f);
+        this.videoStage.addView(this.danmakuError, danmakuErrorParams);
+        this.danmaku.setOnError(new DanmakuView.ErrorListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda38
+            @Override // com.o11a1.videotest.DanmakuView.ErrorListener
+            public final void onError(String str) {
+                this.f$0.lambda$new$5(str);
+            }
+        });
+        this.danmaku.setOnRecover(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda39
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$new$6();
+            }
+        });
+        this.danmaku.setOnEmpty(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda40
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$new$7();
+            }
+        });
+        this.danmaku.setOnTrace(new DanmakuView.TraceListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda41
+            @Override // com.o11a1.videotest.DanmakuView.TraceListener
+            public final void onTrace(String str) {
+                this.f$0.appendDanmakuLog(str);
+            }
+        });
+        this.contentHost = new FrameLayout(context);
+        this.contentHost.setBackgroundColor(NativeTheme.surface(context));
+        ViewGroup.LayoutParams contentParams = new FrameLayout.LayoutParams(-1, -1);
+        addView(this.contentHost, contentParams);
+        this.tabDock = new LinearLayout(context);
+        this.tabDock.setOrientation(0);
+        this.tabDock.setGravity(17);
+        this.tabDock.setPadding(NativeTheme.dp(context, 5.0f), 0, NativeTheme.dp(context, 5.0f), 0);
+        GradientDrawable dockBg = NativeTheme.rounded(NativeTheme.glassBarColor(context), NativeTheme.dp(context, 18.0f));
+        dockBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), NativeTheme.hairline(context));
+        this.tabDock.setBackground(dockBg);
+        this.tabDock.setElevation(NativeTheme.dp(context, 10.0f));
+        int dockWidth = Math.min(NativeTheme.dp(context, 304.0f), context.getResources().getDisplayMetrics().widthPixels - NativeTheme.dp(context, 24.0f));
+        FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(dockWidth, NativeTheme.dp(context, 66.0f));
+        dockParams.gravity = 81;
+        dockParams.bottomMargin = NativeTheme.dp(context, 28.0f) + this.navInset;
+        this.dockBlur = new FrostedBackdropView(context);
+        this.dockBlur.setClickable(false);
+        this.dockBlur.setFadeBottom(false);
+        this.dockBlur.setSolidColor(NativeTheme.solidGlassColor(context));
+        this.dockBlur.setBlurRadiusDp(38.0f);
+        GradientDrawable dockOutline = NativeTheme.rounded(0, NativeTheme.dp(context, 18.0f));
+        this.dockBlur.setBackground(dockOutline);
+        this.dockBlur.setClipToOutline(true);
+        FrameLayout.LayoutParams dockBlurParams = new FrameLayout.LayoutParams(dockWidth, NativeTheme.dp(context, 66.0f));
+        dockBlurParams.gravity = 81;
+        dockBlurParams.bottomMargin = NativeTheme.dp(context, 28.0f) + this.navInset;
+        this.contentHost.addView(this.dockBlur, dockBlurParams);
+        this.contentHost.addView(this.tabDock, dockParams);
+        String[] tabTitles = {"详情", "评论", "分集", "推荐"};
+        int[] tabIcons = {R.drawable.ic_tab_detail, R.drawable.ic_comment_bubble, R.drawable.ic_tab_episodes, R.drawable.ic_tab_recommend};
+        int gap = NativeTheme.dp(context, 3.0f);
+        Typeface tabTypeface = NativeTheme.titleTypeface();
+        int i = 0;
+        while (true) {
+            int dockWidth2 = dockWidth;
+            if (i >= 4) {
+                break;
+            }
             final int index = i;
-            TextView button = new TextView(context);
-            button.setText(tabTitles[i]);
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-            button.setTypeface(NativeTheme.titleTypeface());
-            button.setGravity(Gravity.CENTER);
-            button.setSingleLine(true);
-            android.graphics.drawable.Drawable tabIcon =
-                getResources().getDrawable(tabIcons[i]).mutate();
-            int iconSide = NativeTheme.dp(context, 14);
-            tabIcon.setBounds(0, 0, iconSide, iconSide);
-            button.setCompoundDrawablesRelative(tabIcon, null, null, null);
-            button.setCompoundDrawablePadding(NativeTheme.dp(context, 5));
+            LinearLayout button = new LinearLayout(context);
+            FrameLayout.LayoutParams playParams2 = playParams;
+            button.setOrientation(0);
+            button.setGravity(17);
+            int n2 = n;
+            button.setPadding(NativeTheme.dp(context, 2.0f), 0, NativeTheme.dp(context, 2.0f), 0);
             button.setClickable(true);
-            button.setOnClickListener(v -> selectTab(index));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                buttonWidth, NativeTheme.dp(context, 52));
-            if (i > 0) params.leftMargin = gap;
-            params.gravity = Gravity.CENTER_VERTICAL;
-            tabDock.addView(button, params);
-            tabButtons[i] = button;
+            button.setFocusable(true);
+            button.setOnClickListener(new View.OnClickListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda42
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$new$8(index, view);
+                }
+            });
+            ImageView icon = new ImageView(context);
+            icon.setImageResource(tabIcons[i]);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            int iconSide = Math.round(NativeTheme.dp(context, 13.5f));
+            int[] tabIcons2 = tabIcons;
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(iconSide, iconSide);
+            iconParams.gravity = 16;
+            iconParams.rightMargin = NativeTheme.dp(context, 5.0f);
+            button.addView(icon, iconParams);
+            TextView label = new TextView(context);
+            label.setText(tabTitles[i]);
+            label.setTextSize(2, 14.0f);
+            label.setTypeface(tabTypeface);
+            label.setIncludeFontPadding(false);
+            label.setSingleLine(true);
+            label.setGravity(17);
+            button.addView(label, new LinearLayout.LayoutParams(-2, -2));
+            button.setContentDescription(tabTitles[i]);
+            Typeface tabTypeface2 = tabTypeface;
+            FrameLayout.LayoutParams dockParams2 = dockParams;
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, NativeTheme.dp(context, 52.0f), 1.0f);
+            if (i > 0) {
+                params.leftMargin = gap;
+            }
+            params.gravity = 16;
+            this.tabDock.addView(button, params);
+            this.tabButtons[i] = button;
+            this.tabIconViews[i] = icon;
+            this.tabLabels[i] = label;
+            if (i == 2) {
+                button.setVisibility(8);
+            }
+            i++;
+            tabIcons = tabIcons2;
+            dockParams = dockParams2;
+            dockWidth = dockWidth2;
+            playParams = playParams2;
+            n = n2;
+            tabTypeface = tabTypeface2;
         }
         updateTabStyles();
-
-        bottomPanel = new LinearLayout(context);
-        bottomPanel.setOrientation(LinearLayout.VERTICAL);
-        bottomPanel.setPadding(NativeTheme.dp(context, 12), NativeTheme.dp(context, 8),
-            NativeTheme.dp(context, 12), NativeTheme.dp(context, 8));
-        GradientDrawable panelBg = NativeTheme.rounded(0xE6141414,
-            NativeTheme.dp(context, 8));
-        panelBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), 0x26FFFFFF);
-        bottomPanel.setBackground(panelBg);
-        bottomPanel.setElevation(NativeTheme.dp(context, 10));
-        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-            Math.round(context.getResources().getDisplayMetrics().widthPixels * 0.9f),
-            NativeTheme.dp(context, 136));
-        panelParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        addView(bottomPanel, panelParams);
-
-        LinearLayout ownerRow = new LinearLayout(context);
-        ownerRow.setOrientation(LinearLayout.HORIZONTAL);
-        ownerRow.setGravity(Gravity.CENTER_VERTICAL);
-        ownerRow.setMinimumHeight(NativeTheme.dp(context, 16));
-        ownerRow.setOnClickListener(v -> openProfile(item.mid));
-        bottomPanel.addView(ownerRow, new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        ownerText = new TextView(context);
-        ownerText.setText(item.owner);
-        ownerText.setTextColor(Color.WHITE);
-        ownerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        ownerText.setSingleLine(true);
-        ownerText.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        ownerRow.addView(ownerText, new LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        ownerLink = new TextView(context);
-        ownerLink.setText("UP 主页");
-        ownerLink.setTextColor(0xB3FFFFFF);
-        ownerLink.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        ownerLink.setGravity(Gravity.CENTER);
-        ownerLink.setOnClickListener(v -> openProfile(item.mid));
-        ownerRow.addView(ownerLink, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        grid = new GridProgressView(context);
-        LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 18));
-        gridParams.topMargin = NativeTheme.dp(context, 6);
-        bottomPanel.addView(grid, gridParams);
-        grid.setOnScrub(this::onWheelScrub);
-
-        wheel = new ProgressWheelView(context);
-        LinearLayout.LayoutParams wheelParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 48));
-        wheelParams.topMargin = NativeTheme.dp(context, 2);
-        bottomPanel.addView(wheel, wheelParams);
-        wheel.setOnScrub(this::onWheelScrub);
-
-        LinearLayout actions = new LinearLayout(context);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.CENTER_VERTICAL);
-        bottomPanel.addView(actions, new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 30)));
-
-        ImageButton commentsButton = iconButton(R.drawable.ic_comment_bubble);
-        commentsButton.setOnClickListener(v -> {
-            selectTab(TAB_COMMENTS);
-            hideControls();
+        this.bottomPanel = new LinearLayout(context);
+        this.bottomPanel.setOrientation(1);
+        this.bottomPanel.setPadding(NativeTheme.dp(context, 12.0f), NativeTheme.dp(context, 8.0f), NativeTheme.dp(context, 12.0f), NativeTheme.dp(context, 8.0f));
+        boolean darkChrome = NativeTheme.isDark(context);
+        GradientDrawable panelBg = NativeTheme.rounded(NativeTheme.glassBarColor(context), NativeTheme.dp(context, 8.0f));
+        panelBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), darkChrome ? 654311423 : 335544320);
+        this.bottomPanel.setBackground(panelBg);
+        this.bottomPanel.setElevation(NativeTheme.dp(context, 10.0f));
+        int panelWidth = Math.round(context.getResources().getDisplayMetrics().widthPixels * 0.9f);
+        int panelHeight = NativeTheme.dp(context, 100.0f);
+        FrameLayout.LayoutParams blurParams = new FrameLayout.LayoutParams(panelWidth, panelHeight);
+        blurParams.gravity = 49;
+        this.panelBlur = new FrostedBackdropView(context);
+        this.panelBlur.setClickable(false);
+        this.panelBlur.setFadeBottom(false);
+        this.panelBlur.setSolidColor(NativeTheme.solidGlassColor(context));
+        this.panelBlur.setBlurRadiusDp(40.0f);
+        View videoSurface = this.engine.videoSurface();
+        this.panelBlur.setSource(videoSurface != null ? videoSurface : this.engine.view());
+        GradientDrawable blurOutline = NativeTheme.rounded(0, NativeTheme.dp(context, 8.0f));
+        this.panelBlur.setBackground(blurOutline);
+        this.panelBlur.setClipToOutline(true);
+        addView(this.panelBlur, blurParams);
+        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(panelWidth, panelHeight);
+        panelParams.gravity = 49;
+        addView(this.bottomPanel, panelParams);
+        this.grid = new GridProgressView(context);
+        LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(-1, NativeTheme.dp(context, 18.0f));
+        gridParams.topMargin = NativeTheme.dp(context, 6.0f);
+        this.bottomPanel.addView(this.grid, gridParams);
+        this.grid.setOnScrub(new GridProgressView.OnScrub() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda43
+            @Override // com.o11a1.videotest.GridProgressView.OnScrub
+            public final void onScrub(double d, boolean z2) {
+                this.f$0.onWheelScrub(d, z2);
+            }
         });
-        LinearLayout.LayoutParams commentsParams = new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30));
-        commentsParams.leftMargin = NativeTheme.dp(context, 6);
-        actions.addView(commentsButton, commentsParams);
-
-        LinearLayout.LayoutParams likeParams = new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30));
-        likeParams.leftMargin = NativeTheme.dp(context, 18);
-        ImageButton likeButton = iconButton(R.drawable.ic_heart);
-        likeButton.setOnClickListener(v -> pool.execute(() -> extras.like(item.aid, true)));
-        actions.addView(likeButton, likeParams);
-
-        LinearLayout.LayoutParams coinParams = new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30));
-        coinParams.leftMargin = NativeTheme.dp(context, 18);
-        ImageButton coinButton = iconButton(R.drawable.ic_coin);
-        coinButton.setOnClickListener(v -> pool.execute(
-            () -> extras.coin(item.aid, 1, true)));
-        actions.addView(coinButton, coinParams);
-
-        LinearLayout.LayoutParams favParams = new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 34), NativeTheme.dp(context, 30));
-        favParams.leftMargin = NativeTheme.dp(context, 18);
-        ImageButton favButton = iconButton(R.drawable.ic_star);
-        favButton.setOnClickListener(v -> pool.execute(
-            () -> extras.favorite(item.aid, true)));
-        actions.addView(favButton, favParams);
-
-        View spacer = new View(context);
-        actions.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        quality = new TextView(context);
-        quality.setTextColor(0xB3FFFFFF);
-        quality.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        quality.setTypeface(NativeTheme.numberTypeface());
-        quality.setText(qualityLabel(qualityQn));
-        quality.setGravity(Gravity.CENTER);
-        quality.setPadding(NativeTheme.dp(context, 4), 0, NativeTheme.dp(context, 4), 0);
-        quality.setOnClickListener(v -> cycleQuality());
-        actions.addView(quality, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        speed = new TextView(context);
-        speed.setTextColor(0xB3FFFFFF);
-        speed.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        speed.setTypeface(NativeTheme.numberTypeface());
-        speed.setText("1.0x");
-        speed.setPadding(NativeTheme.dp(context, 6), 0, 0, 0);
-        speed.setGravity(Gravity.CENTER);
-        speed.setOnClickListener(v -> cycleSpeed());
-        actions.addView(speed, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        seekBubble = new TextView(context);
-        seekBubble.setTextColor(Color.WHITE);
-        seekBubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
-        seekBubble.setTypeface(NativeTheme.numberTypeface());
-        seekBubble.setGravity(Gravity.CENTER);
-        seekBubble.setMinWidth(NativeTheme.dp(context, 80));
-        seekBubble.setPadding(NativeTheme.dp(context, 6), 0,
-            NativeTheme.dp(context, 6), 0);
-        GradientDrawable bubbleBg = NativeTheme.rounded(0x99000000,
-            NativeTheme.dp(context, 5));
-        bubbleBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), 0x24FFFFFF);
-        seekBubble.setBackground(bubbleBg);
-        seekBubble.setElevation(NativeTheme.dp(context, 8));
-        seekBubble.setVisibility(View.GONE);
-        FrameLayout.LayoutParams bubbleParams = new FrameLayout.LayoutParams(
-            NativeTheme.dp(context, 80), NativeTheme.dp(context, 21));
-        bubbleParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        addView(seekBubble, bubbleParams);
-
-        qualityToolbar = new LinearLayout(context);
-        qualityToolbar.setOrientation(LinearLayout.HORIZONTAL);
-        qualityToolbar.setGravity(Gravity.CENTER_VERTICAL);
-        qualityToolbar.setPadding(NativeTheme.dp(context, 10), NativeTheme.dp(context, 6),
-            NativeTheme.dp(context, 8), NativeTheme.dp(context, 6));
-        GradientDrawable qualityBg = NativeTheme.rounded(0xE6141414,
-            NativeTheme.dp(context, 8));
-        qualityBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), 0x26FFFFFF);
-        qualityToolbar.setBackground(qualityBg);
-        qualityToolbar.setElevation(NativeTheme.dp(context, 10));
-        qualityToolbar.setVisibility(View.GONE);
+        this.wheel = new ProgressWheelView(context);
+        LinearLayout.LayoutParams wheelParams = new LinearLayout.LayoutParams(-1, NativeTheme.dp(context, 56.0f));
+        wheelParams.topMargin = NativeTheme.dp(context, 14.0f);
+        this.bottomPanel.addView(this.wheel, wheelParams);
+        this.wheel.setOnScrub(new ProgressWheelView.OnScrub() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda25
+            @Override // com.o11a1.videotest.ProgressWheelView.OnScrub
+            public final void onScrub(double d, boolean z2) {
+                this.f$0.onWheelScrub(d, z2);
+            }
+        });
+        this.seekBubble = new TextView(context);
+        this.seekBubble.setTextColor(darkChrome ? -1 : -15461356);
+        this.seekBubble.setTextSize(2, 9.0f);
+        this.seekBubble.setTypeface(NativeTheme.numberTypeface());
+        this.seekBubble.setGravity(17);
+        this.seekBubble.setMinWidth(NativeTheme.dp(context, 80.0f));
+        this.seekBubble.setPadding(NativeTheme.dp(context, 6.0f), 0, NativeTheme.dp(context, 6.0f), 0);
+        GradientDrawable bubbleBg = NativeTheme.rounded(darkChrome ? -1728053248 : -1929379841, NativeTheme.dp(context, 5.0f));
+        bubbleBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), darkChrome ? 620756991 : 335544320);
+        this.seekBubble.setBackground(bubbleBg);
+        this.seekBubble.setElevation(NativeTheme.dp(context, 8.0f));
+        this.seekBubble.setVisibility(8);
+        FrameLayout.LayoutParams bubbleParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 80.0f), NativeTheme.dp(context, 21.0f));
+        bubbleParams.gravity = 49;
+        addView(this.seekBubble, bubbleParams);
+        this.qualityToolbar = new LinearLayout(context);
+        this.qualityToolbar.setOrientation(0);
+        this.qualityToolbar.setGravity(16);
+        this.qualityToolbar.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 6.0f), NativeTheme.dp(context, 8.0f), NativeTheme.dp(context, 6.0f));
+        GradientDrawable qualityBg = NativeTheme.rounded(-434891756, NativeTheme.dp(context, 8.0f));
+        qualityBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), 654311423);
+        this.qualityToolbar.setBackground(qualityBg);
+        this.qualityToolbar.setElevation(NativeTheme.dp(context, 10.0f));
+        this.qualityToolbar.setVisibility(8);
         TextView qualityTitle = new TextView(context);
         qualityTitle.setText("清晰度");
-        qualityTitle.setTextColor(0xD1FFFFFF);
-        qualityTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        qualityTitle.setTypeface(NativeTheme.titleTypeface());
-        qualityToolbar.addView(qualityTitle, new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        qualityOptions = new LinearLayout(context);
-        qualityOptions.setOrientation(LinearLayout.HORIZONTAL);
-        qualityOptions.setGravity(Gravity.CENTER_VERTICAL);
+        qualityTitle.setTextColor(-771751937);
+        qualityTitle.setTextSize(2, 11.0f);
+        qualityTitle.setTypeface(NativeTheme.bodyTypeface());
+        this.qualityToolbar.addView(qualityTitle, new LinearLayout.LayoutParams(-2, -2));
+        this.qualityOptions = new LinearLayout(context);
+        this.qualityOptions.setOrientation(0);
+        this.qualityOptions.setGravity(16);
         HorizontalScrollView qualityScroller = new HorizontalScrollView(context);
         qualityScroller.setHorizontalScrollBarEnabled(false);
-        qualityScroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        qualityScroller.addView(qualityOptions, new FrameLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(
-            0, LayoutParams.WRAP_CONTENT, 1f);
-        optionsParams.leftMargin = NativeTheme.dp(context, 8);
-        qualityToolbar.addView(qualityScroller, optionsParams);
+        qualityScroller.setOverScrollMode(2);
+        qualityScroller.addView(this.qualityOptions, new FrameLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        optionsParams.leftMargin = NativeTheme.dp(context, 8.0f);
+        this.qualityToolbar.addView(qualityScroller, optionsParams);
         TextView qualityClose = new TextView(context);
         qualityClose.setText("×");
-        qualityClose.setTextColor(0xA6FFFFFF);
-        qualityClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        qualityClose.setGravity(Gravity.CENTER);
-        qualityClose.setPadding(NativeTheme.dp(context, 8), 0,
-            NativeTheme.dp(context, 4), 0);
-        qualityClose.setOnClickListener(v -> hideQualityToolbar());
-        qualityToolbar.addView(qualityClose, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 28), NativeTheme.dp(context, 28)));
-        FrameLayout.LayoutParams qualityParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        qualityParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        qualityParams.leftMargin = NativeTheme.dp(context, 16);
-        qualityParams.rightMargin = NativeTheme.dp(context, 16);
-        qualityParams.bottomMargin = NativeTheme.dp(context, 24) + navInset;
-        addView(qualityToolbar, qualityParams);
-
-        danmakuLogPanel = new LinearLayout(context);
-        danmakuLogPanel.setOrientation(LinearLayout.VERTICAL);
-        danmakuLogPanel.setPadding(NativeTheme.dp(context, 12), NativeTheme.dp(context, 8),
-            NativeTheme.dp(context, 12), NativeTheme.dp(context, 10));
-        GradientDrawable logBg = NativeTheme.rounded(0xD9000000,
-            NativeTheme.dp(context, 10));
-        logBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), 0x33FFFFFF);
-        danmakuLogPanel.setBackground(logBg);
-        danmakuLogPanel.setElevation(NativeTheme.dp(context, 12));
-        danmakuLogPanel.setVisibility(View.GONE);
-
+        qualityClose.setTextColor(-1493172225);
+        qualityClose.setTextSize(2, 16.0f);
+        qualityClose.setGravity(17);
+        qualityClose.setPadding(NativeTheme.dp(context, 8.0f), 0, NativeTheme.dp(context, 4.0f), 0);
+        qualityClose.setOnClickListener(new View.OnClickListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda26
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$9(view);
+            }
+        });
+        this.qualityToolbar.addView(qualityClose, new LinearLayout.LayoutParams(NativeTheme.dp(context, 28.0f), NativeTheme.dp(context, 28.0f)));
+        FrameLayout.LayoutParams qualityParams = new FrameLayout.LayoutParams(-1, -2);
+        qualityParams.gravity = 81;
+        qualityParams.leftMargin = NativeTheme.dp(context, 16.0f);
+        qualityParams.rightMargin = NativeTheme.dp(context, 16.0f);
+        qualityParams.bottomMargin = NativeTheme.dp(context, 24.0f) + this.navInset;
+        addView(this.qualityToolbar, qualityParams);
+        this.danmakuLogPanel = new LinearLayout(context);
+        this.danmakuLogPanel.setOrientation(1);
+        this.danmakuLogPanel.setPadding(NativeTheme.dp(context, 12.0f), NativeTheme.dp(context, 8.0f), NativeTheme.dp(context, 12.0f), NativeTheme.dp(context, 10.0f));
+        GradientDrawable logBg = NativeTheme.rounded(-654311424, NativeTheme.dp(context, 10.0f));
+        logBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), DefaultTimeBar.DEFAULT_UNPLAYED_COLOR);
+        this.danmakuLogPanel.setBackground(logBg);
+        this.danmakuLogPanel.setElevation(NativeTheme.dp(context, 12.0f));
+        this.danmakuLogPanel.setVisibility(8);
         LinearLayout logHeader = new LinearLayout(context);
-        logHeader.setOrientation(LinearLayout.HORIZONTAL);
-        logHeader.setGravity(Gravity.CENTER_VERTICAL);
-        danmakuLogPanel.addView(logHeader, new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
+        logHeader.setOrientation(0);
+        logHeader.setGravity(16);
+        this.danmakuLogPanel.addView(logHeader, new LinearLayout.LayoutParams(-1, -2));
         TextView logTitle = new TextView(context);
         logTitle.setText("弹幕加载进度");
-        logTitle.setTextColor(0xEBFFFFFF);
-        logTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        logTitle.setTypeface(NativeTheme.titleTypeface());
-        logHeader.addView(logTitle, new LinearLayout.LayoutParams(
-            0, LayoutParams.WRAP_CONTENT, 1f));
-
+        logTitle.setTextColor(-335544321);
+        logTitle.setTextSize(2, 11.0f);
+        logTitle.setTypeface(NativeTheme.bodyTypeface());
+        logHeader.addView(logTitle, new LinearLayout.LayoutParams(0, -2, 1.0f));
         TextView logClose = new TextView(context);
         logClose.setText("×");
-        logClose.setTextColor(0xB3FFFFFF);
-        logClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        logClose.setGravity(Gravity.CENTER);
-        logClose.setPadding(NativeTheme.dp(context, 6), 0,
-            NativeTheme.dp(context, 6), 0);
-        logClose.setOnClickListener(v -> {
-            danmakuLogHidden = true;
-            danmakuLogPanel.setVisibility(View.GONE);
+        logClose.setTextColor(-1275068417);
+        logClose.setTextSize(2, 16.0f);
+        logClose.setGravity(17);
+        logClose.setPadding(NativeTheme.dp(context, 6.0f), 0, NativeTheme.dp(context, 6.0f), 0);
+        logClose.setOnClickListener(new View.OnClickListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda27
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$new$10(view);
+            }
         });
-        logHeader.addView(logClose, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 24), NativeTheme.dp(context, 24)));
-
-        danmakuLogText = new TextView(context);
-        danmakuLogText.setTextColor(0xD9FFFFFF);
-        danmakuLogText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        danmakuLogText.setTypeface(android.graphics.Typeface.MONOSPACE);
-        danmakuLogText.setLineSpacing(NativeTheme.dp(context, 1), 1f);
-        danmakuLogText.setMaxLines(9);
-        LinearLayout.LayoutParams logTextParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        logTextParams.topMargin = NativeTheme.dp(context, 4);
-        danmakuLogPanel.addView(danmakuLogText, logTextParams);
-
-        FrameLayout.LayoutParams logParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        logParams.gravity = Gravity.TOP;
-        logParams.leftMargin = NativeTheme.dp(context, 12);
-        logParams.rightMargin = NativeTheme.dp(context, 12);
-        logParams.topMargin = statusInset + NativeTheme.dp(context, 56);
-        addView(danmakuLogPanel, logParams);
-
-        longPressRunnable = () -> {
-            if (!engine.isPlaying() || pulling || scrubbing) return;
-            longPressed = true;
-            engine.setSpeed(2f);
-            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        logHeader.addView(logClose, new LinearLayout.LayoutParams(NativeTheme.dp(context, 24.0f), NativeTheme.dp(context, 24.0f)));
+        this.danmakuLogText = new TextView(context);
+        this.danmakuLogText.setTextColor(-637534209);
+        this.danmakuLogText.setTextSize(2, 11.0f);
+        this.danmakuLogText.setTypeface(NativeTheme.bodyTypeface());
+        this.danmakuLogText.setLineSpacing(NativeTheme.dp(context, 1.0f), 1.0f);
+        this.danmakuLogText.setMaxLines(9);
+        LinearLayout.LayoutParams logTextParams = new LinearLayout.LayoutParams(-1, -2);
+        logTextParams.topMargin = NativeTheme.dp(context, 4.0f);
+        this.danmakuLogPanel.addView(this.danmakuLogText, logTextParams);
+        FrameLayout.LayoutParams logParams = new FrameLayout.LayoutParams(-1, -2);
+        logParams.gravity = 48;
+        logParams.leftMargin = NativeTheme.dp(context, 12.0f);
+        logParams.rightMargin = NativeTheme.dp(context, 12.0f);
+        logParams.topMargin = this.statusInset + NativeTheme.dp(context, 56.0f);
+        addView(this.danmakuLogPanel, logParams);
+        this.longPressRunnable = new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda28
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$new$11();
+            }
         };
-        singleTapRunnable = () -> {
-            singleTapPending = false;
-            if (controlsVisible) hideControls(); else showControls();
+        this.singleTapRunnable = new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda29
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$new$12();
+            }
         };
-        hideControlsRunnable = this::hideControls;
-
-        engine.setListener(new VideoEngine.Listener() {
-            @Override public void onProgress(long positionMs, long durationMsValue, boolean playing) {
-                if (durationMsValue > 0) durationMs = durationMsValue;
-                if (!scrubbing) {
-                    wheel.setProgress(positionMs, durationMsValue);
-                    grid.setProgress(positionMs, durationMsValue);
+        this.hideControlsRunnable = new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda30
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.hideControls();
+            }
+        };
+        this.engine.setListener(new VideoEngine.Listener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay.2
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onProgress(long positionMs, long durationMsValue, boolean playing) {
+                if (durationMsValue > 0) {
+                    if (PlayerOverlay.this.durationMs != durationMsValue) {
+                        PlayerOverlay.this.lastRenderedProgress = -1L;
+                    }
+                    PlayerOverlay.this.durationMs = durationMsValue;
                 }
-                danmaku.setPlaying(playing, positionMs);
-                updatePlayState(playing);
-                updateLoadingState();
+                PlayerOverlay.this.danmaku.setPlaying(playing, positionMs);
+                PlayerOverlay.this.updatePlayState(playing);
+                PlayerOverlay.this.updateLoadingState();
                 long now = System.currentTimeMillis();
-                if (now - lastSaveAt > 5000) {
-                    lastSaveAt = now;
-                    WatchStore.save(item.bvid, positionMs, durationMsValue);
+                if (PlayerOverlay.this.selectedTab == 2 && PlayerOverlay.this.episodesView != null && now - PlayerOverlay.this.lastEpisodesRefreshAt >= 1000) {
+                    PlayerOverlay.this.lastEpisodesRefreshAt = now;
+                    PlayerOverlay.this.episodesView.refreshProgress();
+                }
+                if (now - PlayerOverlay.this.lastSaveAt > 5000) {
+                    PlayerOverlay.this.lastSaveAt = now;
+                    WatchStore.save(item.bvid, item.cid, positionMs, durationMsValue);
+                    if (!playing || positionMs < 1000 || durationMsValue <= 0) {
+                        return;
+                    }
+                    if (now - PlayerOverlay.this.lastHistoryReportAt >= C.DEFAULT_SEEK_FORWARD_INCREMENT_MS) {
+                        PlayerOverlay.this.lastHistoryReportAt = now;
+                        PlayerOverlay.this.reportWatchHistory((int) (positionMs / 1000));
+                    }
                 }
             }
 
-            @Override public void onReady() {
-                connecting = false;
-                poster.setVisibility(View.GONE);
-                hideLoading();
-                updatePlayState(engine.isPlaying());
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onReady() {
+                PlayerOverlay.this.connecting = false;
+                if (PlayerOverlay.this.firstFrameRendered) {
+                    PlayerOverlay.this.poster.setVisibility(8);
+                    PlayerOverlay.this.hideLoading();
+                } else {
+                    PlayerOverlay.this.showLoading("5/5 起播");
+                }
+                PlayerOverlay.this.updatePlayState(PlayerOverlay.this.engine.isPlaying());
             }
 
-            @Override public void onFirstFrame() {
-                connecting = false;
-                poster.setVisibility(View.GONE);
-                hideLoading();
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onFirstFrame() {
+                PlayerOverlay.this.firstFrameRendered = true;
+                PlayerOverlay.this.started = true;
+                PlayerOverlay.this.connecting = false;
+                PlayerOverlay.this.poster.setVisibility(8);
+                PlayerOverlay.this.hideLoading();
+                PlayerOverlay.this.updatePlayState(PlayerOverlay.this.engine.isPlaying());
+                Log.i("O11A1Start", "open to first frame +" + (System.currentTimeMillis() - PlayerOverlay.this.openedAt) + "ms");
             }
 
-            @Override public void onError(String message) {
-                connecting = false;
-                if (dashSource && !dashFallbackTried && item.roomId == 0) {
-                    // Some devices/codecs reject Bilibili's fragmented DASH
-                    // tracks. Fall back to the single-file stream once instead
-                    // of leaving the page on an error screen.
-                    dashFallbackTried = true;
-                    preferProgressive = true;
-                    loadQuality(qualityQn);
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onVideoSizeChanged(float aspect) {
+                if (aspect <= 0.15f || aspect >= 8.0f || Math.abs(aspect - PlayerOverlay.this.videoAspect) < 0.001f) {
                     return;
                 }
-                showError(message + "\n轻点重试");
+                PlayerOverlay.this.videoAspect = aspect;
+                PlayerOverlay.this.applyVideoAspectChange();
+            }
+
+            @Override // com.o11a1.videotest.VideoEngine.Listener
+            public void onError(String message) {
+                PlayerOverlay.this.connecting = false;
+                if (!PlayerOverlay.this.live && PlayerOverlay.this.playbackRetry < 1 && !PlayerOverlay.this.closing && !PlayerOverlay.this.destroyed) {
+                    PlayerOverlay.this.playbackRetry++;
+                    PlayerOverlay.this.forcePlayRefresh = true;
+                    PlayerOverlay.this.firstFrameRendered = false;
+                    long position = PlayerOverlay.this.engine.player().getCurrentPosition();
+                    if (position > 0) {
+                        PlayerOverlay.this.initialStartMs = position;
+                    }
+                    PlayerOverlay.this.showLoading("1/5 获取播放地址");
+                    PlayerOverlay.this.loadQuality(PlayerOverlay.this.qualityQn);
+                    return;
+                }
+                PlayerOverlay.this.showError(message + "\n轻点重试");
             }
         });
-
-        if (!live && !handedOff) loadQuality(qualityQn);
-        else if (live) {
-            wheel.setVisibility(View.GONE);
-            grid.setVisibility(View.GONE);
-            liveChat.setVisibility(View.VISIBLE);
-            quality.setText("LIVE");
-            startLiveChat();
-        } else {
-            connecting = false;
+        if (!this.live && (!this.handedOff || !handoffReady)) {
+            loadQuality(this.qualityQn);
+        } else if (!this.live) {
+            this.connecting = false;
             hideLoading();
-            quality.setText(handoffQualityLabel.isEmpty()
-                ? qualityLabel(qualityQn) : handoffQualityLabel);
             if (handoff != null && handoff.durationMs > 0) {
-                durationMs = handoff.durationMs;
-                wheel.setProgress(handoff.positionMs, handoff.durationMs);
-                grid.setProgress(handoff.positionMs, handoff.durationMs);
+                this.durationMs = handoff.durationMs;
+                this.wheel.setProgress(handoff.positionMs, handoff.durationMs);
+                this.grid.setProgress(handoff.positionMs, handoff.durationMs);
             }
-            updatePlayState(engine.isPlaying());
+            updatePlayState(this.engine.isPlaying());
+        } else {
+            this.wheel.setVisibility(8);
+            this.grid.setVisibility(8);
+            this.liveChat.setVisibility(0);
+            startLiveChat();
         }
         beginDanmakuLog();
-        if (handedOff && item.cid > 0) {
-            appendDanmakuLog("信息流交接 CID=" + item.cid);
+        if (this.handedOff && item.cid > 0) {
+            appendDanmakuLog("信息流交互 CID=" + item.cid);
         }
-        if (!live) ensureDanmakuLoaded();
-        else appendDanmakuLog("直播模式，不加载视频弹幕");
-        if (item.mid > 0) {
-            refreshFollow();
-            FollowStore.addListener(this);
+        if (this.live) {
+            appendDanmakuLog("直播模式，不加载视频弹幕");
+        } else {
+            ensureDanmakuLoaded();
         }
-        tabLockUntil = System.currentTimeMillis() + 700;
-        selectTab(TAB_COMMENTS);
-        // Prepare the detail page up front so its ten recommended videos load
-        // with the player instead of waiting for the tab to be opened.
-        ensureDetail();
-        showControls();
-        postDelayed(hideControlsRunnable, 4200);
+        this.tabLockUntil = System.currentTimeMillis() + 700;
+        post(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda31
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$new$13();
+            }
+        });
+        getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda32
+            @Override // android.view.ViewTreeObserver.OnPreDrawListener
+            public final boolean onPreDraw() {
+                return this.f$0.lambda$new$14();
+            }
+        });
+        this.controlsVisible = false;
+        this.bottomPanel.setVisibility(8);
+        this.panelBlur.setVisibility(8);
+        loadPages();
+        prefetchTabData();
+        this.main.postDelayed(new PlayerOverlay$$ExternalSyntheticLambda12(this), 120L);
+        setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda34
+            @Override // android.view.View.OnApplyWindowInsetsListener
+            public final WindowInsets onApplyWindowInsets(View view, WindowInsets windowInsets) {
+                return this.f$0.lambda$new$15(view, windowInsets);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$1(View v) {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        togglePlay();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$3() {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        if (this.landscapeValue == null) {
+            return;
+        }
+        this.landscapeValue.animate().cancel();
+        this.landscapeValue.animate().alpha(0.0f).setDuration(180L).withEndAction(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda55
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$new$2();
+            }
+        }).start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$2() {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        if (this.landscapeValue.getAlpha() <= 0.01f) {
+            this.landscapeValue.setVisibility(8);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$4(View v) {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        retryDanmaku();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$5(String message) {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        appendDanmakuLog("错误：" + message);
+        this.danmakuError.setText(message);
+        this.danmakuError.setVisibility(0);
+        this.danmakuError.bringToFront();
+        showDanmakuErrorDialog(message);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$6() {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        this.danmakuError.setVisibility(8);
+        this.cidResolveAttempts = 0;
+        this.cidResolveScheduled = false;
+        this.missingCidReported = false;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$7() {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        this.danmakuError.setVisibility(8);
+        this.danmakuErrorCid = 0L;
+        this.danmakuErrorAt = 0L;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$8(int index, View v) {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        Haptics.tap(v);
+        selectTab(index);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$9(View v) {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        hideQualityToolbar();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$10(View v) {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        this.danmakuLogHidden = true;
+        this.danmakuLogPanel.setVisibility(8);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$11() {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        if (!this.engine.isPlaying() || this.multiTouchGesture || this.pulling || this.scrubbing || this.closing || this.destroyed) {
+            return;
+        }
+        this.longPressed = true;
+        this.engine.setSpeed(2.0f);
+        Haptics.medium(this);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$12() {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        this.singleTapPending = false;
+        if (this.controlsVisible) {
+            hideControls();
+        } else {
+            showControls();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$13() {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        if (!this.destroyed && !this.closing && this.selectedTab == 1) {
+            selectTab(1);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$new$14() {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        if (this.panelBlur != null && this.bottomPanel != null) {
+            this.panelBlur.setVisibility(this.bottomPanel.getVisibility());
+            this.panelBlur.setAlpha(this.bottomPanel.getAlpha());
+            this.panelBlur.setTranslationX(this.bottomPanel.getTranslationX());
+            this.panelBlur.setTranslationY(this.bottomPanel.getTranslationY());
+        }
+        if (this.dockBlur != null && this.tabDock != null) {
+            this.dockBlur.setVisibility(this.tabDock.getVisibility());
+            this.dockBlur.setAlpha(this.tabDock.getAlpha());
+            this.dockBlur.setTranslationY(this.tabDock.getTranslationY());
+            return true;
+        }
+        return true;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ WindowInsets lambda$new$15(View v, WindowInsets insets) {
+        final PlayerOverlay f$0 = PlayerOverlay.this;
+        if ((this.landscapeStage || this.portraitFullscreen) && Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.statusBars())) {
+            v.post(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda46
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.hideSystemBars();
+                }
+            });
+        }
+        return insets;
+    }
+
+    @Override // android.view.View
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus) {
+            if (this.landscapeStage || this.portraitFullscreen) {
+                hideSystemBars();
+            }
+        }
     }
 
     void setOnOpenVideo(Consumer<VideoItem> value) {
-        onOpenVideo = value;
+        this.onOpenVideo = value;
+    }
+
+    private static boolean isPlayerReady(VideoEngine value) {
+        return (value == null || value.player() == null || value.player().getCurrentMediaItem() == null || value.player().getPlaybackState() != 3 || value.player().getPlayerError() != null) ? false : true;
     }
 
     private static int statusBarHeight(Context context) {
         int id = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
-        return id > 0 ? context.getResources().getDimensionPixelSize(id)
-            : NativeTheme.dp(context, 24);
+        return id > 0 ? context.getResources().getDimensionPixelSize(id) : NativeTheme.dp(context, 24.0f);
     }
 
     private static int navBarHeight(Context context) {
         int id = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-        return id > 0 ? context.getResources().getDimensionPixelSize(id) : 0;
+        if (id > 0) {
+            return context.getResources().getDimensionPixelSize(id);
+        }
+        return 0;
     }
 
     private static long initialStart(Context context, VideoItem item) {
-        long seconds = WatchStore.position(item.bvid);
-        seconds = Math.max(seconds, Math.max(0, item.progressSec));
-        if (seconds < 5) return 0;
-        if (item.durationSec > 0 && item.durationSec - seconds <= 3) return 0;
-        return seconds * 1000L;
+        long seconds = Math.max(WatchStore.position(item.bvid, item.cid), Math.max(0, item.progressSec));
+        if (seconds < 5) {
+            return 0L;
+        }
+        if (item.durationSec <= 0 || ((long) item.durationSec) - seconds > 3) {
+            return 1000 * seconds;
+        }
+        return 0L;
     }
 
     private ImageButton iconButton(int resource) {
         ImageButton button = new ImageButton(getContext());
         button.setImageResource(resource);
-        button.setBackgroundColor(Color.TRANSPARENT);
-        button.setColorFilter(Color.WHITE);
-        button.setPadding(NativeTheme.dp(getContext(), 3), NativeTheme.dp(getContext(), 2),
-            NativeTheme.dp(getContext(), 3), NativeTheme.dp(getContext(), 2));
+        button.setBackgroundColor(0);
+        button.setColorFilter(-1);
+        button.setPadding(NativeTheme.dp(getContext(), 3.0f), NativeTheme.dp(getContext(), 2.0f), NativeTheme.dp(getContext(), 3.0f), NativeTheme.dp(getContext(), 2.0f));
         return button;
     }
 
-    private void layoutStage() {
-        int width = getWidth();
-        if (width <= 0 || openingTransition) return;
-        int videoHeight = Math.round(width * 9f / 16f);
-        FrameLayout.LayoutParams stageParams =
-            (FrameLayout.LayoutParams) videoStage.getLayoutParams();
-        stageParams.topMargin = statusInset;
-        stageParams.height = videoHeight;
-        videoStage.setLayoutParams(stageParams);
-        FrameLayout.LayoutParams contentParams =
-            (FrameLayout.LayoutParams) contentHost.getLayoutParams();
-        contentParams.topMargin = statusInset + videoHeight;
-        contentParams.height = Math.max(0, getHeight() - statusInset - videoHeight);
-        contentHost.setLayoutParams(contentParams);
-        int panelHeight = NativeTheme.dp(getContext(), 136);
-        int panelTop = statusInset + videoHeight - panelHeight - NativeTheme.dp(getContext(), 8);
-        videoBottomPx = statusInset + videoHeight;
-        panelTopPx = panelTop;
-        topBarBottomPx = statusInset + NativeTheme.dp(getContext(), 52);
-        FrameLayout.LayoutParams panelParams =
-            (FrameLayout.LayoutParams) bottomPanel.getLayoutParams();
-        panelParams.topMargin = panelTop;
-        bottomPanel.setLayoutParams(panelParams);
-        FrameLayout.LayoutParams bubbleParams =
-            (FrameLayout.LayoutParams) seekBubble.getLayoutParams();
-        bubbleParams.topMargin = panelTop - NativeTheme.dp(getContext(), 27);
-        seekBubble.setLayoutParams(bubbleParams);
-        FrameLayout.LayoutParams loadingParams =
-            (FrameLayout.LayoutParams) loadingPill.getLayoutParams();
-        loadingParams.topMargin = Math.max(NativeTheme.dp(getContext(), 50),
-            videoHeight - panelHeight - NativeTheme.dp(getContext(), 64));
-        loadingPill.setLayoutParams(loadingParams);
+    private int baseVideoHeight() {
+        int width = Math.max(1, getWidth());
+        int height = Math.max(1, getHeight());
+        float aspect = this.videoAspect;
+        if (aspect <= 0.15f || aspect >= 8.0f) {
+            aspect = 1.7777778f;
+        }
+        int videoHeight = Math.round(width / aspect);
+        if (aspect < 1.05f) {
+            videoHeight = Math.round((width * 9.0f) / 16.0f);
+        }
+        int max = Math.max(1, height - this.statusInset);
+        return Math.max(1, Math.min(videoHeight, max));
     }
 
-    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void applyVideoAspectChange() {
+        if (getWidth() <= 0 || getHeight() <= 0 || this.openingTransition || this.portraitStageAnimating) {
+            return;
+        }
+        if (this.portraitFullscreen || this.landscapeStage || this.portraitStageFraction <= 0.001f) {
+            layoutStage();
+        } else {
+            applyPortraitStageFraction(this.portraitStageFraction);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void layoutStage() {
+        int width = getWidth();
+        int height = getHeight();
+        boolean z = true;
+        boolean landscape = width > height;
+        boolean wasLandscape = this.landscapeStage;
+        if (width > 0 && height > 0) {
+            this.landscapeStage = landscape;
+        }
+        if (width > 0 && height > 0 && !this.openingTransition) {
+            if (this.portraitStageAnimating) {
+                return;
+            }
+            this.landscapeStage = landscape;
+            if (this.videoBackdrop != null) {
+                boolean portraitVideo = this.videoAspect > 0.0f && this.videoAspect < 1.05f;
+                LiveVideoBackdropView liveVideoBackdropView = this.videoBackdrop;
+                if ((!landscape || this.portraitFullscreen) && (landscape || this.portraitFullscreen || !portraitVideo)) {
+                    z = false;
+                }
+                liveVideoBackdropView.setCaptureEnabled(z);
+            }
+            if (this.wheel != null) {
+                this.wheel.setSpacingScale(landscape ? 1.0f : 1.5f);
+            }
+            this.videoBackdrop.setDim(landscape ? 1291845632 : 1795162112);
+            if (landscape) {
+                hideSystemBars();
+            } else if (wasLandscape && !this.portraitFullscreen) {
+                showSystemBars();
+            }
+            FrameLayout.LayoutParams stageParams = (FrameLayout.LayoutParams) this.videoStage.getLayoutParams();
+            FrameLayout.LayoutParams contentParams = (FrameLayout.LayoutParams) this.contentHost.getLayoutParams();
+            FrameLayout.LayoutParams panelParams = (FrameLayout.LayoutParams) this.bottomPanel.getLayoutParams();
+            FrameLayout.LayoutParams panelBlurParams = (FrameLayout.LayoutParams) this.panelBlur.getLayoutParams();
+            FrameLayout.LayoutParams bubbleParams = (FrameLayout.LayoutParams) this.seekBubble.getLayoutParams();
+            FrameLayout.LayoutParams loadingParams = (FrameLayout.LayoutParams) this.loadingPill.getLayoutParams();
+            if (!landscape) {
+                if (this.portraitFullscreen) {
+                    hideSystemBars();
+                    stageParams.topMargin = 0;
+                    stageParams.height = -1;
+                    this.videoStage.setLayoutParams(stageParams);
+                    contentParams.topMargin = 0;
+                    contentParams.height = 0;
+                    this.contentHost.setLayoutParams(contentParams);
+                    this.contentHost.setVisibility(8);
+                    int panelHeight = NativeTheme.dp(getContext(), 100.0f);
+                    int panelBottom = NativeTheme.dp(getContext(), 18.0f) + this.navInset;
+                    int panelWidth3 = Math.round(width * 0.9f);
+                    panelParams.width = panelWidth3;
+                    panelParams.height = panelHeight;
+                    panelParams.gravity = 81;
+                    panelParams.topMargin = 0;
+                    panelParams.bottomMargin = panelBottom;
+                    this.bottomPanel.setLayoutParams(panelParams);
+                    panelBlurParams.width = panelWidth3;
+                    panelBlurParams.height = panelHeight;
+                    panelBlurParams.gravity = panelParams.gravity;
+                    panelBlurParams.topMargin = 0;
+                    panelBlurParams.bottomMargin = panelBottom;
+                    this.panelBlur.setLayoutParams(panelBlurParams);
+                    this.videoBottomPx = height;
+                    this.panelTopPx = (height - panelBottom) - panelHeight;
+                    bubbleParams.topMargin = this.panelTopPx - NativeTheme.dp(getContext(), 27.0f);
+                    this.seekBubble.setLayoutParams(bubbleParams);
+                    loadingParams.topMargin = 0;
+                    loadingParams.gravity = 17;
+                    this.loadingPill.setLayoutParams(loadingParams);
+                    return;
+                }
+                this.contentHost.setVisibility(0);
+                int videoHeight = baseVideoHeight();
+                stageParams.topMargin = this.statusInset;
+                stageParams.height = videoHeight;
+                this.videoStage.setLayoutParams(stageParams);
+                contentParams.topMargin = this.statusInset + videoHeight;
+                contentParams.height = Math.max(0, (height - this.statusInset) - videoHeight);
+                this.contentHost.setLayoutParams(contentParams);
+                int panelHeight2 = NativeTheme.dp(getContext(), 100.0f);
+                int panelTop = ((this.statusInset + videoHeight) - panelHeight2) - NativeTheme.dp(getContext(), 8.0f);
+                this.videoBottomPx = this.statusInset + videoHeight;
+                this.panelTopPx = panelTop;
+                int panelWidth = Math.round(width * 0.9f);
+                panelParams.width = panelWidth;
+                panelParams.height = panelHeight2;
+                panelParams.gravity = 49;
+                panelParams.topMargin = panelTop;
+                panelParams.bottomMargin = 0;
+                this.bottomPanel.setLayoutParams(panelParams);
+                panelBlurParams.width = panelWidth;
+                panelBlurParams.height = panelHeight2;
+                panelBlurParams.gravity = panelParams.gravity;
+                panelBlurParams.topMargin = panelTop;
+                panelBlurParams.bottomMargin = 0;
+                this.panelBlur.setLayoutParams(panelBlurParams);
+                bubbleParams.topMargin = panelTop - NativeTheme.dp(getContext(), 27.0f);
+                this.seekBubble.setLayoutParams(bubbleParams);
+                loadingParams.topMargin = 0;
+                loadingParams.gravity = 17;
+                this.loadingPill.setLayoutParams(loadingParams);
+                return;
+            }
+            stageParams.topMargin = 0;
+            stageParams.height = -1;
+            this.videoStage.setLayoutParams(stageParams);
+            contentParams.topMargin = 0;
+            contentParams.height = 0;
+            this.contentHost.setLayoutParams(contentParams);
+            this.contentHost.setVisibility(8);
+            int panelHeight3 = NativeTheme.dp(getContext(), 100.0f);
+            int panelWidth2 = Math.round(width * 0.5f);
+            int panelBottom2 = NativeTheme.dp(getContext(), 18.0f);
+            panelParams.width = panelWidth2;
+            panelParams.height = panelHeight3;
+            panelParams.gravity = 81;
+            panelParams.topMargin = 0;
+            panelParams.bottomMargin = panelBottom2;
+            this.bottomPanel.setLayoutParams(panelParams);
+            panelBlurParams.width = panelWidth2;
+            panelBlurParams.height = panelHeight3;
+            panelBlurParams.gravity = panelParams.gravity;
+            panelBlurParams.topMargin = 0;
+            panelBlurParams.bottomMargin = panelBottom2;
+            this.panelBlur.setLayoutParams(panelBlurParams);
+            this.videoBottomPx = height;
+            this.panelTopPx = (height - panelBottom2) - panelHeight3;
+            bubbleParams.topMargin = this.panelTopPx - NativeTheme.dp(getContext(), 27.0f);
+            this.seekBubble.setLayoutParams(bubbleParams);
+            loadingParams.topMargin = 0;
+            loadingParams.gravity = 17;
+            this.loadingPill.setLayoutParams(loadingParams);
+        }
+    }
+
+    @Override // android.view.View
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        if (w > h && this.openingTransition) {
+            if (this.openingAnimator != null) {
+                this.openingAnimator.cancel();
+                this.openingAnimator = null;
+            }
+            this.openingTransition = false;
+        }
         layoutStage();
         startOpeningTransition();
+        updateGestureExclusion();
     }
 
-    /**
-     * Morph the handed-off feed video from its full-screen frame into the top
-     * half-screen stage so opening the player keeps the same picture on screen.
-     */
     private void startOpeningTransition() {
-        if (openingStarted || openingTransition
-            || !(sourceView instanceof ImmersiveFeedView.ImmersivePageView)) return;
+        int sourceTop;
+        int sourceHeight;
+        if (this.openingStarted || this.openingTransition || getWidth() > getHeight() || !(this.sourceView instanceof ImmersiveFeedView.ImmersivePageView)) {
+            return;
+        }
         int height = getHeight();
         int width = getWidth();
-        if (height <= 0 || width <= 0) return;
-        openingStarted = true;
-        FrameLayout.LayoutParams params =
-            (FrameLayout.LayoutParams) videoStage.getLayoutParams();
-        if (params == null) return;
+        if (height <= 0 || width <= 0) {
+            return;
+        }
+        this.openingStarted = true;
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) this.videoStage.getLayoutParams();
+        if (params == null) {
+            return;
+        }
         final int finalTop = params.topMargin;
         final int finalHeight = params.height;
-        int sourceTop = 0;
-        int sourceHeight = height;
-        if (sourceView != null && sourceView.getHeight() > 0
-            && sourceView.getWidth() > 0) {
+        if (this.sourceView != null && this.sourceView.getHeight() > 0 && this.sourceView.getWidth() > 0) {
             int[] location = new int[2];
-            sourceView.getLocationOnScreen(location);
+            this.sourceView.getLocationOnScreen(location);
             int[] own = new int[2];
             getLocationOnScreen(own);
-            sourceTop = Math.max(0, location[1] - own[1]);
-            sourceHeight = Math.min(height, sourceView.getHeight());
+            int sourceTop2 = Math.max(0, location[1] - own[1]);
+            int sourceHeight2 = Math.min(height, this.sourceView.getHeight());
+            sourceTop = sourceTop2;
+            sourceHeight = sourceHeight2;
+        } else {
+            sourceTop = 0;
+            sourceHeight = height;
         }
-        if (sourceHeight <= finalHeight + 4) return;
-        openingTransition = true;
+        int sourceTop3 = finalHeight + 4;
+        if (sourceHeight <= sourceTop3) {
+            return;
+        }
+        this.openingTransition = true;
         params.topMargin = sourceTop;
         params.height = sourceHeight;
-        videoStage.setLayoutParams(params);
-        bringChildToFront(videoStage);
-        contentHost.setAlpha(0f);
-        topBar.setAlpha(0f);
-        bottomPanel.setAlpha(0f);
-        playButton.setAlpha(0f);
-        danmaku.setAlpha(0f);
-        dim.setAlpha(0f);
+        this.videoStage.setLayoutParams(params);
+        bringChildToFront(this.videoStage);
+        this.contentHost.setAlpha(0.0f);
+        this.bottomPanel.setAlpha(0.0f);
+        this.playButton.setAlpha(0.0f);
+        this.danmaku.setAlpha(0.0f);
+        this.dim.setAlpha(0.0f);
         final int startTop = sourceTop;
         final int startHeight = sourceHeight;
-        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
         animator.setDuration(460L);
         animator.setInterpolator(new DecelerateInterpolator(1.6f));
-        animator.addUpdateListener(animation -> {
-            float t = animation.getAnimatedFraction();
-            FrameLayout.LayoutParams value =
-                (FrameLayout.LayoutParams) videoStage.getLayoutParams();
-            value.topMargin = Math.round(startTop + (finalTop - startTop) * t);
-            value.height = Math.round(startHeight + (finalHeight - startHeight) * t);
-            videoStage.setLayoutParams(value);
-            contentHost.setAlpha(t);
-        });
-        animator.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) {
-                openingTransition = false;
-                openingAnimator = null;
-                if (closing) return;
-                layoutStage();
-                contentHost.setAlpha(1f);
-                bringChildToFront(contentHost);
-                bringChildToFront(bottomPanel);
-                bringChildToFront(seekBubble);
-                topBar.setAlpha(1f);
-                danmaku.setAlpha(1f);
-                dim.setAlpha(1f);
-                showControls();
-                updatePlayState(engine.isPlaying());
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda54
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                this.f$0.lambda$startOpeningTransition$16(startTop, finalTop, startHeight, finalHeight, valueAnimator);
             }
         });
-        openingAnimator = animator;
+        animator.addListener(new AnimatorListenerAdapter() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay.3
+            @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+            public void onAnimationEnd(Animator animation) {
+                PlayerOverlay.this.openingTransition = false;
+                PlayerOverlay.this.openingAnimator = null;
+                if (PlayerOverlay.this.closing) {
+                    return;
+                }
+                PlayerOverlay.this.layoutStage();
+                PlayerOverlay.this.contentHost.setAlpha(1.0f);
+                PlayerOverlay.this.bringChildToFront(PlayerOverlay.this.contentHost);
+                PlayerOverlay.this.bringChildToFront(PlayerOverlay.this.bottomPanel);
+                PlayerOverlay.this.bringChildToFront(PlayerOverlay.this.seekBubble);
+                PlayerOverlay.this.danmaku.setAlpha(1.0f);
+                PlayerOverlay.this.dim.setAlpha(1.0f);
+                if (PlayerOverlay.this.controlsVisible) {
+                    PlayerOverlay.this.showControls();
+                }
+                PlayerOverlay.this.updatePlayState(PlayerOverlay.this.engine.isPlaying());
+            }
+        });
+        this.openingAnimator = animator;
         animator.start();
     }
 
-    void start() {
-        started = true;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startOpeningTransition$16(int startTop, int finalTop, int startHeight, int finalHeight, ValueAnimator animation) {
+        float t = animation.getAnimatedFraction();
+        FrameLayout.LayoutParams value = (FrameLayout.LayoutParams) this.videoStage.getLayoutParams();
+        value.topMargin = Math.round(startTop + ((finalTop - startTop) * t));
+        value.height = Math.round(startHeight + ((finalHeight - startHeight) * t));
+        this.videoStage.setLayoutParams(value);
+        this.contentHost.setAlpha(t);
     }
 
-    private void loadQuality(int qn) {
-        boolean progressive = preferProgressive;
-        preferProgressive = false;
-        if (!progressive) dashFallbackTried = false;
-        dashSource = false;
-        qualityQn = qn <= 0 ? 80 : qn;
-        quality.setText(qualityLabel(qualityQn));
-        loadToken += 1;
-        final int token = loadToken;
-        final boolean liveRoom = item.roomId > 0;
-        connecting = true;
-        showLoading("正在连接…");
-        pool.execute(() -> {
-            JSONObject result;
-            if (liveRoom) {
-                result = extras.liveRoom(item.roomId);
-            } else if (item.epId > 0) {
-                result = progressive
-                    ? extras.playPgcProgressive(item.epId, item.bvid, item.cid, qn)
-                    : extras.playPgc(item.epId, item.bvid, item.cid, qn);
-            } else {
-                result = progressive
-                    ? api.playProgressiveQuality(item.bvid, item.cid, qn)
-                    : api.playQuality(item.bvid, item.cid, qn);
+    void start() {
+        this.started = true;
+        setAlpha(1.0f);
+        this.contentHost.setAlpha(1.0f);
+        this.bottomPanel.setVisibility(this.controlsVisible ? 0 : 8);
+        this.bottomPanel.setAlpha(this.controlsVisible ? 1.0f : 0.0f);
+        this.panelBlur.setVisibility(this.bottomPanel.getVisibility());
+        this.panelBlur.setAlpha(this.bottomPanel.getAlpha());
+        setBackgroundColor(NativeTheme.surface(getContext()));
+        if (!this.progressTicking) {
+            this.progressTicking = true;
+            this.lastRenderedProgress = -1L;
+            Choreographer.getInstance().postFrameCallback(this.progressTicker);
+        }
+        if (!this.handedOff) {
+            this.main.postDelayed(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda18
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$start$17();
+                }
+            }, 1100L);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$start$17() {
+        if (!this.destroyed) {
+            VideoEngine.warmOne(getContext(), this.cookies);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void renderLiveProgress() {
+        if (this.destroyed || this.closing || this.engine == null || this.scrubbing) {
+            return;
+        }
+        long duration = this.durationMs;
+        if (duration <= 0) {
+            duration = this.engine.player().getDuration();
+        }
+        if (duration <= 0) {
+            return;
+        }
+        this.durationMs = duration;
+        long position = this.engine.player().getCurrentPosition();
+        if (position < 0) {
+            return;
+        }
+        long position2 = Math.min(position, duration);
+        if (position2 == this.lastRenderedProgress) {
+            return;
+        }
+        this.lastRenderedProgress = position2;
+        this.wheel.setProgress(position2, duration);
+        this.grid.setProgress(position2, duration);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void loadQuality(final int qn) {
+        this.qualityQn = NativeTheme.clampQuality(qn);
+        this.firstFrameRendered = false;
+        this.loadToken++;
+        final int token = this.loadToken;
+        final boolean liveRoom = this.item.roomId > 0;
+        final boolean forceRefresh = this.forcePlayRefresh;
+        this.forcePlayRefresh = false;
+        this.connecting = true;
+        this.mediaRequested = false;
+        showLoading("1/5 获取播放地址");
+        this.playbackPool.execute(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda48
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadQuality$20(liveRoom, qn, forceRefresh, token);
             }
-            final JSONObject value = result;
-            main.post(() -> {
-                if (destroyed || token != loadToken) return;
-                if (value == null || !value.optBoolean("ok", false)) {
-                    int next = nextQualityBelow(qualityQn);
-                    if (!liveRoom && next > 0) {
-                        loadQuality(next);
-                    } else {
-                        connecting = false;
-                        showError(liveRoom ? "无法获取直播地址\n轻点重试"
-                            : "无法获取播放地址\n轻点重试");
-                    }
-                    return;
-                }
-                String url = value.optString("url", value.optString("remote", ""));
-                String backup = value.optString("backup", value.optString("backupRemote", ""));
-                String audio = value.optString("audio", "");
-                String audioBackup = value.optString("audioBackup", "");
-                String label = value.optString("qualityLabel", "");
-                dashSource = "dash".equals(value.optString("format", ""));
-                if (!liveRoom && !label.isEmpty()) quality.setText(label);
-                if (!liveRoom) {
-                    int actualQn = value.optInt("quality", 0);
-                    if (actualQn > 0) {
-                        qualityQn = actualQn;
-                        NativeTheme.setEffectiveQuality(actualQn);
-                    }
-                }
-                JSONArray availableQn = value.optJSONArray("availableQn");
-                if (availableQn != null && availableQn.length() > 0) {
-                    availableQualities.clear();
-                    for (int i = 0; i < availableQn.length(); i += 1) {
-                        int valueQn = availableQn.optInt(i, 0);
-                        if (valueQn > 0 && !availableQualities.contains(valueQn)) {
-                            availableQualities.add(valueQn);
-                        }
-                    }
-                    refreshQualityToolbar();
-                }
-                if (!value.optString("title", "").isEmpty()) {
-                    titleView.setText(value.optString("title"));
-                    item.title = value.optString("title");
-                }
-                if (!value.optString("owner", "").isEmpty()) {
-                    ownerText.setText(value.optString("owner"));
-                    item.owner = value.optString("owner");
-                }
-                if (url.isEmpty()) return;
-                if (!liveRoom) {
-                    long playbackCid = value.optLong("cid", 0);
-                    if (playbackCid > 0 && playbackCid != item.cid) {
-                        android.util.Log.i("O11A1", "danmaku cid " + item.cid + " -> " + playbackCid
-                            + " bvid=" + item.bvid);
-                        appendDanmakuLog("播放接口返回 CID=" + playbackCid);
-                        item.cid = playbackCid;
-                        cidResolveAttempts = 0;
-                        missingCidReported = false;
-                    }
-                    if (item.cid > 0) danmaku.load(item.cid);
-                    else ensureDanmakuLoaded();
-                }
-                long startMs = initialStartMs;
-                if (started && engine.player().getDuration() > 0) {
-                    startMs = engine.player().getCurrentPosition();
-                }
-                if (liveRoom) startMs = 0;
-                engine.load(url, backup, audio, audioBackup, true, false, loopOn, startMs);
-                if (detailView != null) {
-                    detailView.setPlaybackState(qualityQn, danmakuOn, loopOn);
-                }
-            });
         });
     }
 
-    private static int nextQualityBelow(int qn) {
-        int[] ladder = {120, 116, 112, 80, 74, 64, 32, 16};
-        for (int value : ladder) {
-            if (value < qn) return value;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadQuality$20(final boolean liveRoom, int qn, boolean forceRefresh, final int token) {
+        JSONObject result;
+        if (liveRoom) {
+            result = this.extras.liveRoom(this.item.roomId);
+        } else {
+            try {
+                result = this.item.epId > 0 ? this.extras.playPgc(this.item.epId, this.item.bvid, this.item.cid, qn) : this.api.playQuality(this.item.bvid, this.item.cid, qn, forceRefresh);
+            } catch (Throwable failed) {
+                result = null;
+            }
         }
-        return 0;
+        final JSONObject value = result;
+        this.main.post(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadQuality$19(token, value, liveRoom);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadQuality$19(int token, JSONObject value, boolean liveRoom) {
+        String str;
+        long startMs;
+        int actualQn;
+        if (this.destroyed || token != this.loadToken) {
+            return;
+        }
+        if (value == null || !value.optBoolean("ok", false)) {
+            if (value != null && value.optBoolean("network", false) && this.networkRetry < 1) {
+                this.networkRetry++;
+                this.connecting = true;
+                showLoading("1/5 获取播放地址");
+                this.main.postDelayed(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda5
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        this.f$0.lambda$loadQuality$18();
+                    }
+                }, 250L);
+                return;
+            }
+            this.connecting = false;
+            if (liveRoom) {
+                str = "无法获取直播地址\n轻点重试";
+            } else {
+                str = "主播放链路失败\n轻点重试";
+            }
+            showError(str);
+            return;
+        }
+        this.networkRetry = 0;
+        String url = value.optString("url", value.optString("remote", ""));
+        String audio = value.optString(MimeTypes.BASE_TYPE_AUDIO, "");
+        if (!liveRoom && (actualQn = value.optInt("quality", 0)) > 0) {
+            this.qualityQn = NativeTheme.clampQuality(actualQn);
+        }
+        JSONArray availableQn = value.optJSONArray("availableQn");
+        if (availableQn != null && availableQn.length() > 0) {
+            this.availableQualities.clear();
+            for (int i = 0; i < availableQn.length(); i++) {
+                int valueQn = availableQn.optInt(i, 0);
+                if (valueQn > 0 && valueQn <= 116 && !this.availableQualities.contains(Integer.valueOf(valueQn))) {
+                    this.availableQualities.add(Integer.valueOf(valueQn));
+                }
+            }
+            refreshQualityToolbar();
+        }
+        if (!value.optString("title", "").isEmpty()) {
+            this.item.title = value.optString("title");
+        }
+        if (!value.optString("owner", "").isEmpty()) {
+            this.item.owner = value.optString("owner");
+        }
+        if (url.isEmpty()) {
+            return;
+        }
+        if (!liveRoom) {
+            long playbackCid = value.optLong(CmcdConfiguration.KEY_CONTENT_ID, 0L);
+            if (playbackCid > 0 && playbackCid != this.item.cid) {
+                Log.i("O11A1", "danmaku cid " + this.item.cid + " -> " + playbackCid + " bvid=" + this.item.bvid);
+                appendDanmakuLog("播放接口返回 CID=" + playbackCid);
+                this.item.cid = playbackCid;
+                this.cidResolveAttempts = 0;
+                this.missingCidReported = false;
+            }
+            if (this.item.cid > 0) {
+                this.danmaku.load(this.item.cid);
+            } else {
+                ensureDanmakuLoaded();
+            }
+        }
+        long startMs2 = this.initialStartMs;
+        if (this.started && this.engine.player().getDuration() > 0) {
+            startMs2 = this.engine.player().getCurrentPosition();
+        }
+        if (!liveRoom) {
+            startMs = startMs2;
+        } else {
+            startMs = 0;
+        }
+        Log.i("O11A1Start", "start cid=" + this.item.cid + " at=" + startMs + " started=" + this.started);
+        this.mediaRequested = true;
+        this.engine.load(url, "", audio, "", true, false, this.loopOn, startMs, value);
+        if (this.detailView != null) {
+            this.detailView.setPlaybackState(this.qualityQn, this.danmakuOn, this.loopOn);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadQuality$18() {
+        loadQuality(this.qualityQn);
     }
 
     private static String qualityLabel(int qn) {
-        if (qn >= 120) return "4K";
-        if (qn >= 116) return "1080P60";
-        if (qn >= 112) return "1080P+";
-        if (qn >= 80) return "1080P";
-        if (qn >= 74) return "720P60";
-        if (qn >= 64) return "720P";
-        if (qn >= 32) return "480P";
+        if (qn >= 116) {
+            return "1080P60";
+        }
+        if (qn >= 112) {
+            return "1080P+";
+        }
+        if (qn >= 80) {
+            return "1080P";
+        }
+        if (qn >= 74) {
+            return "720P60";
+        }
+        if (qn >= 64) {
+            return "720P";
+        }
+        if (qn >= 32) {
+            return "480P";
+        }
         return "360P";
     }
 
     private void refreshQualityToolbar() {
-        if (qualityOptions == null) return;
-        qualityOptions.removeAllViews();
-        LinkedHashSet<Integer> unique = new LinkedHashSet<>(availableQualities);
-        List<Integer> values = new ArrayList<>();
-        for (Integer qn : unique) {
-            if (qn != null && qn > 0) values.add(qn);
+        if (this.qualityOptions == null) {
+            return;
         }
-        int selected = qualityQn;
-        if (selected > 0 && !values.contains(selected)) values.add(selected);
-        if (values.isEmpty()) {
-            for (int qn : BiliApi.qualityLadder(NativeTheme.quality(getContext()))) {
+        this.qualityOptions.removeAllViews();
+        LinkedHashSet<Integer> unique = new LinkedHashSet<>(this.availableQualities);
+        ArrayList<Integer> values = new ArrayList<>();
+        for (Integer qn : unique) {
+            if (qn != null && qn.intValue() > 0 && qn.intValue() <= 116) {
                 values.add(qn);
             }
         }
+        int selected = NativeTheme.clampQuality(this.qualityQn);
+        if (selected > 0 && !values.contains(Integer.valueOf(selected))) {
+            values.add(Integer.valueOf(selected));
+        }
+        if (values.isEmpty()) {
+            for (int i : BiliApi.qualityLadder(NativeTheme.quality(getContext()))) {
+                values.add(Integer.valueOf(i));
+            }
+        }
         Collections.sort(values, Collections.reverseOrder());
-        for (int qn : values) {
+        Iterator<Integer> object = values.iterator();
+        while (object.hasNext()) {
+            final int qn2 = object.next().intValue();
             TextView button = new TextView(getContext());
-            button.setText(qualityLabel(qn));
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            button.setText(qualityLabel(qn2));
+            button.setTextSize(2, 11.0f);
             button.setTypeface(NativeTheme.titleTypeface());
-            button.setGravity(Gravity.CENTER);
-            button.setPadding(NativeTheme.dp(getContext(), 8), NativeTheme.dp(getContext(), 5),
-                NativeTheme.dp(getContext(), 8), NativeTheme.dp(getContext(), 5));
-            boolean active = qn == selected;
-            button.setTextColor(active ? Color.WHITE : 0xB3FFFFFF);
-            button.setBackground(NativeTheme.rounded(
-                active ? 0x38FFFFFF : 0x14FFFFFF, NativeTheme.dp(getContext(), 6)));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            params.leftMargin = NativeTheme.dp(getContext(), 4);
-            final int target = qn;
-            button.setOnClickListener(v -> {
-                hideQualityToolbar();
-                if (target != qualityQn) {
-                    NativeTheme.setQuality(getContext(), target);
-                    loadQuality(target);
+            button.setGravity(17);
+            button.setPadding(NativeTheme.dp(getContext(), 8.0f), NativeTheme.dp(getContext(), 5.0f), NativeTheme.dp(getContext(), 8.0f), NativeTheme.dp(getContext(), 5.0f));
+            boolean active = qn2 == selected;
+            button.setTextColor(active ? -1 : -1275068417);
+            button.setBackground(NativeTheme.rounded(active ? 956301311 : 352321535, NativeTheme.dp(getContext(), 6.0f)));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+            params.leftMargin = NativeTheme.dp(getContext(), 4.0f);
+            button.setOnClickListener(new View.OnClickListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda52
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$refreshQualityToolbar$21(qn2, view);
                 }
             });
-            qualityOptions.addView(button, params);
+            this.qualityOptions.addView(button, params);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$refreshQualityToolbar$21(int target, View v) {
+        Haptics.tap(v);
+        hideQualityToolbar();
+        if (target != this.qualityQn) {
+            NativeTheme.setQuality(getContext(), target);
+            loadQuality(target);
         }
     }
 
     private void toggleQualityToolbar() {
-        if (qualityToolbarVisible) hideQualityToolbar();
-        else showQualityToolbar();
+        if (this.qualityToolbarVisible) {
+            hideQualityToolbar();
+        } else {
+            showQualityToolbar();
+        }
     }
 
     private void showQualityToolbar() {
-        if (live || closing || destroyed || qualityToolbar == null) return;
-        if (!isFullscreenStage()) return;
+        if (this.live || this.closing || this.destroyed || this.qualityToolbar == null || !isFullscreenStage()) {
+            return;
+        }
         refreshQualityToolbar();
         hideControls();
-        qualityToolbarVisible = true;
-        qualityToolbar.setVisibility(View.VISIBLE);
-        qualityToolbar.setAlpha(0f);
-        qualityToolbar.setTranslationY(NativeTheme.dp(getContext(), 10));
-        qualityToolbar.bringToFront();
-        qualityToolbar.animate().alpha(1f).translationY(0f)
-            .setDuration(220).start();
+        this.qualityToolbarVisible = true;
+        this.qualityToolbar.setVisibility(0);
+        this.qualityToolbar.setAlpha(0.0f);
+        this.qualityToolbar.setTranslationY(NativeTheme.dp(getContext(), 10.0f));
+        this.qualityToolbar.bringToFront();
+        this.qualityToolbar.animate().alpha(1.0f).translationY(0.0f).setDuration(220L).start();
     }
 
     private void hideQualityToolbar() {
-        if (!qualityToolbarVisible || qualityToolbar == null) return;
-        qualityToolbarVisible = false;
-        qualityToolbar.animate().alpha(0f)
-            .translationY(NativeTheme.dp(getContext(), 8))
-            .setDuration(180)
-            .withEndAction(() -> {
-                if (!qualityToolbarVisible) qualityToolbar.setVisibility(View.GONE);
-            }).start();
+        if (!this.qualityToolbarVisible || this.qualityToolbar == null) {
+            return;
+        }
+        this.qualityToolbarVisible = false;
+        this.qualityToolbar.animate().alpha(0.0f).translationY(NativeTheme.dp(getContext(), 8.0f)).setDuration(180L).withEndAction(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda17
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$hideQualityToolbar$22();
+            }
+        }).start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$hideQualityToolbar$22() {
+        if (!this.qualityToolbarVisible) {
+            this.qualityToolbar.setVisibility(8);
+        }
     }
 
     private boolean isFullscreenStage() {
-        // The Android player page itself is full screen; the video stage may be
-        // the top half. The gesture is only meaningful while a quality choice
-        // exists, so allow it for every VOD page.
-        return !live && getWidth() > 0 && getHeight() > 0;
+        return !this.live && getWidth() > 0 && getHeight() > 0;
+    }
+
+    private Activity activity() {
+        for (Context current = getContext(); current != null; current = ((ContextWrapper) current).getBaseContext()) {
+            if (current instanceof Activity) {
+                return (Activity) current;
+            }
+            if (!(current instanceof ContextWrapper)) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private boolean inEdgeGestureLane(float x) {
+        float edge = NativeTheme.dp(getContext(), EDGE_LANE_DP);
+        float width = Math.max(1, getWidth());
+        return x < edge || x > width - edge;
+    }
+
+    private boolean canStartScrub(float startX) {
+        if (!this.portraitFullscreen) {
+            return true;
+        }
+        float width = Math.max(1, getWidth());
+        return startX > 0.2f * width && startX < 0.8f * width;
+    }
+
+    private void enterPortraitFullscreen() {
+        if (this.portraitFullscreen || this.landscapeStage) {
+            return;
+        }
+        this.engine.setFitMode();
+        Log.d(TAG, "enter fs");
+        animatePortraitStageTo(1.0f);
+        performHapticFeedback(4);
+    }
+
+    private void exitPortraitFullscreen() {
+        if (!this.portraitFullscreen) {
+            return;
+        }
+        Log.d(TAG, "exit fs");
+        this.portraitFullscreenReturnDrag = false;
+        animatePortraitStageTo(0.0f);
+        performHapticFeedback(4);
+    }
+
+    private void updateGestureExclusion() {
+        if (isLandscapeNow()) {
+            NativeTheme.blockSystemBackGesture(this);
+        } else {
+            NativeTheme.allowSystemEdgeGestures(this);
+        }
+    }
+
+    private void applyPortraitStageFraction(float fraction) {
+        int width = getWidth();
+        int height = getHeight();
+        if (width > 0 && height > 0) {
+            float f = Math.max(0.0f, Math.min(1.0f, fraction));
+            this.portraitStageFraction = f;
+            int videoHeight = baseVideoHeight();
+            int stageTop = Math.round(this.statusInset * (1.0f - f));
+            int stageHeight = Math.round(videoHeight + ((height - videoHeight) * f));
+            FrameLayout.LayoutParams stageParams = (FrameLayout.LayoutParams) this.videoStage.getLayoutParams();
+            stageParams.topMargin = stageTop;
+            stageParams.height = stageHeight;
+            this.videoStage.setLayoutParams(stageParams);
+            int contentTop = this.statusInset + videoHeight;
+            int contentHeight = Math.max(0, (height - this.statusInset) - videoHeight);
+            FrameLayout.LayoutParams contentParams = (FrameLayout.LayoutParams) this.contentHost.getLayoutParams();
+            if (contentParams.topMargin != contentTop || contentParams.height != contentHeight || this.contentHost.getVisibility() != 0) {
+                contentParams.topMargin = contentTop;
+                contentParams.height = contentHeight;
+                this.contentHost.setLayoutParams(contentParams);
+                this.contentHost.setVisibility(0);
+            }
+            this.contentHost.setTranslationY((height - contentTop) * f);
+            this.contentHost.setAlpha(1.0f);
+            int panelHeight = NativeTheme.dp(getContext(), 100.0f);
+            int panelWidth = Math.round(width * 0.9f);
+            int halfPanelTop = ((this.statusInset + videoHeight) - panelHeight) - NativeTheme.dp(getContext(), 8.0f);
+            int fullPanelTop = ((height - NativeTheme.dp(getContext(), 18.0f)) - this.navInset) - panelHeight;
+            int panelTop = Math.round(halfPanelTop + ((fullPanelTop - halfPanelTop) * f));
+            FrameLayout.LayoutParams panelParams = (FrameLayout.LayoutParams) this.bottomPanel.getLayoutParams();
+            panelParams.width = panelWidth;
+            panelParams.height = panelHeight;
+            panelParams.gravity = 49;
+            panelParams.topMargin = panelTop;
+            panelParams.bottomMargin = 0;
+            this.bottomPanel.setLayoutParams(panelParams);
+            FrameLayout.LayoutParams panelBlurParams = (FrameLayout.LayoutParams) this.panelBlur.getLayoutParams();
+            panelBlurParams.width = panelWidth;
+            panelBlurParams.height = panelHeight;
+            panelBlurParams.gravity = panelParams.gravity;
+            panelBlurParams.topMargin = panelTop;
+            panelBlurParams.bottomMargin = 0;
+            this.panelBlur.setLayoutParams(panelBlurParams);
+            FrameLayout.LayoutParams bubbleParams = (FrameLayout.LayoutParams) this.seekBubble.getLayoutParams();
+            bubbleParams.topMargin = panelTop - NativeTheme.dp(getContext(), 27.0f);
+            this.seekBubble.setLayoutParams(bubbleParams);
+            FrameLayout.LayoutParams loadingParams = (FrameLayout.LayoutParams) this.loadingPill.getLayoutParams();
+            loadingParams.topMargin = 0;
+            loadingParams.gravity = 17;
+            this.loadingPill.setLayoutParams(loadingParams);
+            this.videoBottomPx = stageTop + stageHeight;
+            this.panelTopPx = panelTop;
+            if (!this.controlsVisible) {
+                this.bottomPanel.setVisibility(8);
+                this.panelBlur.setVisibility(8);
+            } else {
+                this.bottomPanel.setVisibility(0);
+                this.panelBlur.setVisibility(0);
+                this.bottomPanel.setAlpha(1.0f);
+                this.panelBlur.setAlpha(1.0f);
+            }
+            applyPlayButtonState(this.engine.isPlaying());
+        }
+    }
+
+    private void cancelPortraitStageAnimation() {
+        ValueAnimator animator = this.portraitStageAnimator;
+        this.portraitStageAnimator = null;
+        this.portraitStageAnimating = false;
+        if (animator != null) {
+            animator.removeAllListeners();
+            animator.removeAllUpdateListeners();
+            animator.cancel();
+        }
+    }
+
+    private float portraitStageTravel() {
+        int width = getWidth();
+        int height = getHeight();
+        if (width <= 0 || height <= 0) {
+            return 1.0f;
+        }
+        int videoHeight = baseVideoHeight();
+        return Math.max(1.0f, (height - this.statusInset) - videoHeight);
+    }
+
+    private float portraitStageProgressFor(float downwardDy) {
+        return Math.max(0.0f, Math.min(1.0f, downwardDy / portraitStageTravel()));
+    }
+
+    private void animatePortraitStageTo(float target) {
+        if (getWidth() <= 0 || getHeight() <= 0) {
+            return;
+        }
+        cancelPortraitStageAnimation();
+        float start = this.portraitStageFraction;
+        final float end = Math.max(0.0f, Math.min(1.0f, target));
+        if (Math.abs(end - start) < 0.001f) {
+            settlePortraitStage(end);
+            return;
+        }
+        this.portraitStageAnimating = true;
+        ValueAnimator animator = ValueAnimator.ofFloat(start, end);
+        animator.setDuration(Math.max(150, Math.round((Math.abs(end - start) * 220.0f) + 150.0f)));
+        animator.setInterpolator(new PathInterpolator(0.2f, 0.0f, 0.0f, 1.0f));
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda1
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                this.f$0.lambda$animatePortraitStageTo$23(valueAnimator);
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay.4
+            @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+            public void onAnimationEnd(Animator animation) {
+                if (PlayerOverlay.this.portraitStageAnimator != animation) {
+                    return;
+                }
+                PlayerOverlay.this.portraitStageAnimator = null;
+                PlayerOverlay.this.settlePortraitStage(end);
+            }
+        });
+        this.portraitStageAnimator = animator;
+        animator.start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$animatePortraitStageTo$23(ValueAnimator a) {
+        applyPortraitStageFraction(((Float) a.getAnimatedValue()).floatValue());
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void settlePortraitStage(float target) {
+        this.portraitStageAnimator = null;
+        this.portraitStageAnimating = false;
+        boolean z = target >= 0.5f;
+        boolean full = z;
+        this.portraitFullscreen = z;
+        this.portraitStageFraction = full ? 1.0f : 0.0f;
+        this.contentHost.setTranslationY(0.0f);
+        this.contentHost.setAlpha(1.0f);
+        this.videoStage.setTranslationY(0.0f);
+        if (full) {
+            this.engine.setFitMode();
+            hideSystemBars();
+        } else {
+            showSystemBars();
+        }
+        layoutStage();
+        updateGestureExclusion();
+        this.bottomPanel.setVisibility(this.controlsVisible ? 0 : 8);
+        this.panelBlur.setVisibility(this.bottomPanel.getVisibility());
+        this.bottomPanel.setAlpha(this.controlsVisible ? 1.0f : 0.0f);
+        this.panelBlur.setAlpha(this.bottomPanel.getAlpha());
+        applyPlayButtonState(this.engine.isPlaying());
+    }
+
+    private void enterLandscape() {
+        Activity host = activity();
+        if (host == null || this.landscapeStage) {
+            return;
+        }
+        this.sidePullLandscape = false;
+        this.sidePullProgress = 0.0f;
+        this.videoStage.setTranslationY(0.0f);
+        resetPull();
+        host.setRequestedOrientation(0);
+        hideSystemBars();
+        performHapticFeedback(4);
+    }
+
+    private void returnToHalfScreen() {
+        Activity host = activity();
+        if (host == null) {
+            return;
+        }
+        this.portraitFullscreen = false;
+        this.landscapeReturnDrag = false;
+        this.videoStage.setTranslationY(0.0f);
+        resetPull();
+        host.setRequestedOrientation(1);
+        showSystemBars();
+        performHapticFeedback(4);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void hideSystemBars() {
+        Activity host = activity();
+        if (host == null) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = host.getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(2);
+                return;
+            }
+            return;
+        }
+        host.getWindow().getDecorView().setSystemUiVisibility(4102);
+    }
+
+    private void showSystemBars() {
+        Activity host = activity();
+        if (host == null) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = host.getWindow().getInsetsController();
+            if (controller != null) {
+                controller.show(WindowInsets.Type.systemBars());
+            }
+        } else {
+            host.getWindow().getDecorView().setSystemUiVisibility(0);
+        }
+        NativeTheme.applySystemBars(host);
+    }
+
+    private float currentBrightness() {
+        Activity host = activity();
+        if (host != null) {
+            float value = host.getWindow().getAttributes().screenBrightness;
+            if (value > 0.01f) {
+                return value;
+            }
+        }
+        try {
+            return Settings.System.getInt(getContext().getContentResolver(), "screen_brightness", 128) / 255.0f;
+        } catch (Throwable th) {
+            return 0.5f;
+        }
+    }
+
+    private void showLandscapeValue(int value) {
+        if (this.landscapeValue == null) {
+            return;
+        }
+        this.landscapeValue.setText(String.valueOf(Math.max(0, Math.min(100, value))));
+        this.landscapeValue.setVisibility(0);
+        this.landscapeValue.setAlpha(1.0f);
+        this.landscapeValue.bringToFront();
+        this.main.removeCallbacks(this.landscapeValueHider);
+        this.main.postDelayed(this.landscapeValueHider, 900L);
+    }
+
+    private void applyBrightness(float value) {
+        Activity host = activity();
+        if (host == null) {
+            return;
+        }
+        WindowManager.LayoutParams params = host.getWindow().getAttributes();
+        params.screenBrightness = Math.max(0.04f, Math.min(1.0f, value));
+        host.getWindow().setAttributes(params);
+    }
+
+    private AudioManager audioManager() {
+        return (AudioManager) getContext().getSystemService(MimeTypes.BASE_TYPE_AUDIO);
     }
 
     void showQualityToolbarGesture() {
@@ -1192,1152 +2129,1974 @@ final class PlayerOverlay extends FrameLayout implements FollowStore.Listener {
 
     private float averagePointerY(MotionEvent event) {
         int count = Math.max(1, event.getPointerCount());
-        float total = 0f;
-        for (int i = 0; i < count; i += 1) total += event.getY(i);
+        float total = 0.0f;
+        for (int i = 0; i < count; i++) {
+            total += event.getY(i);
+        }
         return total / count;
     }
 
-    private void cycleQuality() {
-        if (live) return;
-        List<Integer> values = new ArrayList<>();
-        int ceiling = NativeTheme.quality(getContext());
-        for (Integer qn : availableQualities) {
-            if (qn != null && qn > 0 && (qn <= ceiling || qn == qualityQn)
-                && !values.contains(qn)) {
-                values.add(qn);
-            }
-        }
-        if (values.isEmpty()) {
-            for (int qn : BiliApi.qualityLadder(ceiling)) values.add(qn);
-        }
-        Collections.sort(values, Collections.reverseOrder());
-        int next = -1;
-        for (int i = 0; i < values.size(); i += 1) {
-            if (values.get(i) == qualityQn) {
-                next = i + 1 < values.size() ? values.get(i + 1) : values.get(0);
-                break;
-            }
-        }
-        if (next < 0 && !values.isEmpty()) next = values.get(0);
-        if (next > 0 && next != qualityQn) loadQuality(next);
-    }
-
-    private void cycleSpeed() {
-        speedIndex = (speedIndex + 1) % speeds.length;
-        playbackSpeed = speeds[speedIndex];
-        engine.setSpeed(playbackSpeed);
-        speed.setText(playbackSpeed == 1f ? "1.0x" : playbackSpeed + "x");
-        if (loadingVisible) showLoading(speedIndex > 0 ? "正在加载 · " + speedLabel()
-            : "正在加载…");
-    }
-
     private String speedLabel() {
-        return playbackSpeed == 1f ? "1.0x" : playbackSpeed + "x";
+        return this.playbackSpeed == 1.0f ? "1.0x" : this.playbackSpeed + "x";
     }
 
     private void togglePlay() {
-        if (engine.isPlaying()) engine.pause();
-        else engine.play();
-        updatePlayState(engine.isPlaying());
+        if (this.engine.isPlaying()) {
+            this.engine.pause();
+        } else {
+            this.engine.play();
+        }
+        updatePlayState(this.engine.isPlaying());
     }
 
-    private void updatePlayState(boolean playing) {
-        playButton.setAlpha(playing ? 0f : 1f);
-        playButton.setClickable(!playing);
-        playButton.setImageResource(R.drawable.ic_play_filled);
-        if (playing != lastPlaybackPlaying) {
-            lastPlaybackPlaying = playing;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updatePlayState(boolean playing) {
+        applyPlayButtonState(playing);
+        if (playing != this.lastPlaybackPlaying) {
+            this.lastPlaybackPlaying = playing;
             if (playing) {
-                if (controlsVisible && !scrubbing) {
-                    main.removeCallbacks(hideControlsRunnable);
-                    main.postDelayed(hideControlsRunnable, 4200);
+                if (this.controlsVisible && !this.scrubbing) {
+                    this.main.removeCallbacks(this.hideControlsRunnable);
+                    this.main.postDelayed(this.hideControlsRunnable, 4200L);
+                    return;
                 }
-            } else {
-                main.removeCallbacks(hideControlsRunnable);
-                if (!controlsVisible && !pulling) showControls();
+                return;
             }
+            this.main.removeCallbacks(this.hideControlsRunnable);
         }
     }
 
-    private void updateLoadingState() {
-        if (errorMode) return;
-        if (scrubbing) {
+    private boolean isPlaybackLoading() {
+        return this.connecting || !this.firstFrameRendered || this.engine.player().getPlaybackState() == 2;
+    }
+
+    private void applyPlayButtonState(boolean playing) {
+        boolean loading = isPlaybackLoading();
+        FrostedGlyphView frostedGlyphView = this.playButton;
+        float f = 0.0f;
+        if (!loading && !playing) {
+            f = 1.0f;
+        }
+        frostedGlyphView.setAlpha(f);
+        this.playButton.setClickable((loading || playing) ? false : true);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateLoadingState() {
+        if (this.errorMode) {
+            return;
+        }
+        if (this.scrubbing) {
             hideLoading();
             return;
         }
-        int state = engine.player().getPlaybackState();
-        boolean buffering = state == Player.STATE_BUFFERING;
-        if (connecting) {
-            showLoading("正在连接…");
-        } else if (buffering) {
-            showLoading(playbackSpeed != 1f ? "正在加载 · " + speedLabel() : "正在加载…");
-        } else if (state == Player.STATE_READY) {
+        int state = this.engine.player().getPlaybackState();
+        MediaProxy.NetworkSnapshot snapshot = MediaProxy.get(getContext()).snapshot(this.engine.currentVideoUrl(), this.engine.currentAudioUrl());
+        int step = loadingStep(state, snapshot);
+        if (step == 0) {
             hideLoading();
+            return;
         }
+        boolean networkStage = step == LoadingStatusView.STEP_CONNECT || step == LoadingStatusView.STEP_NETWORK;
+        showLoading(LoadingStatusView.stageText(step, snapshot), networkStage ? LoadingStatusView.detailText(snapshot) : "");
     }
 
-    private void showLoading(String text) {
-        errorMode = false;
-        loadingSpinner.setVisibility(View.VISIBLE);
-        loadingError.setVisibility(View.GONE);
-        loadingText.setMaxLines(1);
-        loadingText.setTextColor(NativeTheme.foreground(getContext()));
-        loadingText.setText(text);
-        loadingPill.setClickable(false);
-        loadingPill.setOnClickListener(null);
-        if (!loadingVisible) {
-            loadingPill.animate().cancel();
-            loadingPill.setAlpha(1f);
-            loadingPill.setVisibility(View.VISIBLE);
-            loadingPill.animate().alpha(1f).setDuration(140).start();
-            loadingVisible = true;
+    private int loadingStep(int state, MediaProxy.NetworkSnapshot snapshot) {
+        if (this.firstFrameRendered && state != 2 && !this.connecting) {
+            return 0;
+        }
+        if (this.connecting && !this.mediaRequested) {
+            return LoadingStatusView.STEP_RESOLVE;
+        }
+        if (snapshot.active) {
+            if (state == 3 && !this.firstFrameRendered) {
+                return LoadingStatusView.STEP_START;
+            }
+            if (snapshot.bytesSinceStart <= 0L && snapshot.threads > 0) {
+                return LoadingStatusView.STEP_CONNECT;
+            }
+            return LoadingStatusView.STEP_NETWORK;
+        }
+        if (state == 2) {
+            return LoadingStatusView.STEP_CONNECT;
+        }
+        if (state == 3 && !this.firstFrameRendered) {
+            return LoadingStatusView.STEP_START;
+        }
+        if (this.connecting) {
+            return LoadingStatusView.STEP_PREPARE;
+        }
+        return this.firstFrameRendered ? 0 : LoadingStatusView.STEP_CONNECT;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showLoading(String text) {
+        showLoading(text, "");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showLoading(String text, String detail) {
+        this.errorMode = false;
+        if (this.videoBackdrop != null) {
+            this.videoBackdrop.setCaptureEnabled(false);
+        }
+        this.playButton.setAlpha(0.0f);
+        this.playButton.setClickable(false);
+        this.loadingSpinner.setVisibility(0);
+        this.loadingError.setVisibility(8);
+        this.loadingText.setMaxLines(1);
+        this.loadingText.setTextColor(-1);
+        this.loadingText.setText(text);
+        this.loadingDetail.setText(detail);
+        this.loadingDetail.setVisibility(detail == null || detail.isEmpty() ? 8 : 0);
+        this.loadingPill.setClickable(false);
+        this.loadingPill.setOnClickListener(null);
+        if (!this.loadingVisible) {
+            this.loadingPill.animate().cancel();
+            this.loadingPill.setAlpha(1.0f);
+            this.loadingPill.setVisibility(0);
+            this.loadingPill.animate().alpha(1.0f).setDuration(140L).start();
+            this.loadingVisible = true;
         }
     }
 
     private void beginDanmakuLog() {
-        if (!SHOW_DANMAKU_LOG) {
-            danmakuLogHidden = true;
-            danmakuLogPanel.setVisibility(View.GONE);
-            return;
-        }
-        danmakuLogHidden = false;
-        danmakuLogStartedAt = System.currentTimeMillis();
-        danmakuLogLines.clear();
-        danmakuLogText.setText("");
-        danmakuLogPanel.setVisibility(View.VISIBLE);
-        danmakuLogPanel.bringToFront();
-        appendDanmakuLog("打开视频，准备加载弹幕");
+        this.danmakuLogHidden = true;
+        this.danmakuLogPanel.setVisibility(8);
     }
 
-    private void appendDanmakuLog(String message) {
-        if (!SHOW_DANMAKU_LOG || danmakuLogHidden
-            || message == null || message.isEmpty()) return;
-        long elapsed = Math.max(0, System.currentTimeMillis() - danmakuLogStartedAt);
-        String line = String.format(Locale.CHINA, "%5.1fs  %s",
-            elapsed / 1000f, message);
-        if (!danmakuLogLines.isEmpty()
-            && danmakuLogLines.get(danmakuLogLines.size() - 1).equals(line)) return;
-        danmakuLogLines.add(line);
-        while (danmakuLogLines.size() > 8) danmakuLogLines.remove(0);
-        StringBuilder text = new StringBuilder();
-        for (String value : danmakuLogLines) {
-            if (text.length() > 0) text.append('\n');
-            text.append(value);
-        }
-        danmakuLogText.setText(text.toString());
-        danmakuLogPanel.setVisibility(View.VISIBLE);
-        danmakuLogPanel.bringToFront();
+    /* JADX INFO: Access modifiers changed from: private */
+    public void appendDanmakuLog(String message) {
     }
 
     private void retryDanmaku() {
-        if (live || !danmakuOn || destroyed) return;
+        if (this.live || !this.danmakuOn || this.destroyed) {
+            return;
+        }
         appendDanmakuLog("手动重试弹幕加载");
-        cidResolveAttempts = 0;
-        cidResolveScheduled = false;
-        missingCidReported = false;
-        danmakuErrorCid = 0;
-        danmakuError.setVisibility(View.GONE);
-        if (item.cid > 0) {
-            danmaku.retry();
+        this.cidResolveAttempts = 0;
+        this.cidResolveScheduled = false;
+        this.missingCidReported = false;
+        this.danmakuErrorCid = 0L;
+        this.danmakuError.setVisibility(8);
+        if (this.item.cid > 0) {
+            this.danmaku.retry();
         } else {
             resolveDanmakuCid();
         }
     }
 
-    /**
-     * Danmaku needs a CID, but feed items often only learn it from the play
-     * response. Wait briefly, then resolve it through the pagelist endpoint
-     * instead of declaring the video broken the moment the player opens.
-     */
     private void ensureDanmakuLoaded() {
-        if (live || !danmakuOn || destroyed) return;
-        if (item.cid > 0) {
-            appendDanmakuLog("使用 CID=" + item.cid + " 加载弹幕");
-            cidResolveScheduled = false;
-            cidResolveAttempts = 0;
-            missingCidReported = false;
-            danmaku.load(item.cid);
+        if (this.live || !this.danmakuOn || this.destroyed) {
             return;
         }
-        if (cidResolveScheduled || cidResolveInFlight) return;
-        cidResolveScheduled = true;
+        if (this.item.cid > 0) {
+            appendDanmakuLog("使用 CID=" + this.item.cid + " 加载弹幕");
+            this.cidResolveScheduled = false;
+            this.cidResolveAttempts = 0;
+            this.missingCidReported = false;
+            this.danmaku.load(this.item.cid);
+            return;
+        }
+        if (this.cidResolveScheduled || this.cidResolveInFlight) {
+            return;
+        }
+        this.cidResolveScheduled = true;
         appendDanmakuLog("播放器暂无 CID，0.9 秒后解析");
-        main.postDelayed(() -> {
-            cidResolveScheduled = false;
-            if (destroyed || live || !danmakuOn) return;
-            if (item.cid > 0) {
-                danmaku.load(item.cid);
-                return;
+        this.main.postDelayed(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda16
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$ensureDanmakuLoaded$24();
             }
-            appendDanmakuLog("开始解析视频 CID");
-            resolveDanmakuCid();
         }, 900L);
     }
 
-    private void resolveDanmakuCid() {
-        if (destroyed || live || !danmakuOn || cidResolveInFlight) return;
-        if (item.cid > 0) {
-            danmaku.load(item.cid);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$ensureDanmakuLoaded$24() {
+        this.cidResolveScheduled = false;
+        if (this.destroyed || this.live || !this.danmakuOn) {
             return;
         }
-        final String bvid = item.bvid == null ? "" : item.bvid;
+        if (this.item.cid > 0) {
+            this.danmaku.load(this.item.cid);
+        } else {
+            appendDanmakuLog("开始解析视频 CID");
+            resolveDanmakuCid();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void resolveDanmakuCid() {
+        if (this.destroyed || this.live || !this.danmakuOn || this.cidResolveInFlight) {
+            return;
+        }
+        if (this.item.cid > 0) {
+            this.danmaku.load(this.item.cid);
+            return;
+        }
+        final String bvid = this.item.bvid == null ? "" : this.item.bvid;
         if (bvid.isEmpty()) {
-            // Episodes and some related cards only get their CID from the play
-            // response. Give that request time to land before reporting a
-            // metadata failure.
             appendDanmakuLog("缺少 BV 号，等待播放接口返回 CID");
-            if (cidResolveAttempts < 3) {
-                cidResolveAttempts += 1;
-                main.postDelayed(this::resolveDanmakuCid, 1500L);
+            if (this.cidResolveAttempts < 3) {
+                this.cidResolveAttempts++;
+                this.main.postDelayed(new PlayerOverlay$$ExternalSyntheticLambda13(this), 1500L);
+                return;
             } else {
                 reportMissingDanmakuCid();
+                return;
             }
-            return;
         }
-        cidResolveInFlight = true;
-        appendDanmakuLog("第 " + (cidResolveAttempts + 1)
-            + " 次通过分 P 接口解析 CID…");
-        pool.execute(() -> {
-            long cid = api.resolveCid(bvid);
-            main.post(() -> {
-                cidResolveInFlight = false;
-                if (destroyed || live || !danmakuOn) return;
-                if (item.cid > 0) {
-                    danmaku.load(item.cid);
-                    return;
-                }
-                if (cid > 0) {
-                    appendDanmakuLog("解析到 CID=" + cid);
-                    item.cid = cid;
-                    cidResolveAttempts = 0;
-                    missingCidReported = false;
-                    danmaku.load(cid);
-                } else if (cidResolveAttempts < 2) {
-                    appendDanmakuLog("CID 解析失败，1.2 秒后重试");
-                    cidResolveAttempts += 1;
-                    main.postDelayed(this::resolveDanmakuCid, 1200L);
-                } else {
-                    appendDanmakuLog("CID 多次解析失败，准备提示");
-                    reportMissingDanmakuCid();
-                }
-            });
+        this.cidResolveInFlight = true;
+        appendDanmakuLog("第 " + (this.cidResolveAttempts + 1) + " 次通过分 P 接口解析 CID…");
+        this.pool.execute(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda14
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$resolveDanmakuCid$26(bvid);
+            }
         });
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$resolveDanmakuCid$26(String bvid) {
+        final long cid = this.api.resolveCid(bvid);
+        this.main.post(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda22
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$resolveDanmakuCid$25(cid);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$resolveDanmakuCid$25(long cid) {
+        this.cidResolveInFlight = false;
+        if (this.destroyed || this.live || !this.danmakuOn) {
+            return;
+        }
+        if (this.item.cid > 0) {
+            this.danmaku.load(this.item.cid);
+            return;
+        }
+        if (cid > 0) {
+            appendDanmakuLog("解析到 CID=" + cid);
+            this.item.cid = cid;
+            this.cidResolveAttempts = 0;
+            this.missingCidReported = false;
+            this.danmaku.load(cid);
+            return;
+        }
+        if (this.cidResolveAttempts < 2) {
+            appendDanmakuLog("CID 解析失败，1.2 秒后重试");
+            this.cidResolveAttempts++;
+            this.main.postDelayed(new PlayerOverlay$$ExternalSyntheticLambda13(this), 1200L);
+        } else {
+            appendDanmakuLog("CID 多次解析失败，准备提示");
+            reportMissingDanmakuCid();
+        }
+    }
+
     private void reportMissingDanmakuCid() {
-        if (missingCidReported) return;
-        missingCidReported = true;
-        String message = "弹幕未能加载：暂时无法解析视频 CID\n请检查网络后重试";
+        if (this.missingCidReported) {
+            return;
+        }
+        this.missingCidReported = true;
         appendDanmakuLog("错误：暂时无法解析视频 CID");
-        danmakuError.setText(message);
-        danmakuError.setVisibility(View.VISIBLE);
-        danmakuError.bringToFront();
-        showDanmakuErrorDialog(message);
+        this.danmakuError.setText("弹幕未能加载：暂时无法解析视频 CID\n请检查网络后重试");
+        this.danmakuError.setVisibility(0);
+        this.danmakuError.bringToFront();
+        showDanmakuErrorDialog("弹幕未能加载：暂时无法解析视频 CID\n请检查网络后重试");
     }
 
     private void showDanmakuErrorDialog(String message) {
-        if (live || !danmakuOn || getContext() == null) return;
+        if (this.live || !this.danmakuOn || getContext() == null) {
+            return;
+        }
         long now = System.currentTimeMillis();
-        if (item.cid == danmakuErrorCid && now - danmakuErrorAt < 8000L) return;
-        if (danmakuDialog != null && danmakuDialog.isShowing()) return;
-        danmakuErrorCid = item.cid;
-        danmakuErrorAt = now;
+        if (this.item.cid == this.danmakuErrorCid && now - this.danmakuErrorAt < 8000) {
+            return;
+        }
+        if (this.danmakuDialog != null && this.danmakuDialog.isShowing()) {
+            return;
+        }
+        this.danmakuErrorCid = this.item.cid;
+        this.danmakuErrorAt = now;
         try {
-            danmakuDialog = new android.app.AlertDialog.Builder(getContext())
-                .setTitle("弹幕加载失败")
-                .setMessage(message)
-                .setPositiveButton("重试", (dialog, which) -> retryDanmaku())
-                .setNegativeButton("关闭", null)
-                .create();
-            danmakuDialog.setOnDismissListener(dialog -> danmakuDialog = null);
-            danmakuDialog.show();
-        } catch (Throwable ignored) {
-            danmakuDialog = null;
+            this.danmakuDialog = new AlertDialog.Builder(getContext()).setTitle("弹幕加载失败").setMessage(message).setPositiveButton("重试", new DialogInterface.OnClickListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda49
+                @Override // android.content.DialogInterface.OnClickListener
+                public final void onClick(DialogInterface dialogInterface, int i) {
+                    this.f$0.lambda$showDanmakuErrorDialog$27(dialogInterface, i);
+                }
+            }).setNegativeButton("关闭", (DialogInterface.OnClickListener) null).create();
+            this.danmakuDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda50
+                @Override // android.content.DialogInterface.OnDismissListener
+                public final void onDismiss(DialogInterface dialogInterface) {
+                    this.f$0.lambda$showDanmakuErrorDialog$28(dialogInterface);
+                }
+            });
+            this.danmakuDialog.show();
+            NativeTheme.excludeSystemEdgeGestures(this.danmakuDialog);
+        } catch (Throwable th) {
+            this.danmakuDialog = null;
         }
     }
 
-    private void showError(String message) {
-        connecting = false;
-        errorMode = true;
-        loadingVisible = true;
-        loadingPill.animate().cancel();
-        loadingPill.setAlpha(1f);
-        loadingPill.setVisibility(View.VISIBLE);
-        loadingSpinner.setVisibility(View.GONE);
-        loadingError.setVisibility(View.VISIBLE);
-        loadingText.setMaxLines(3);
-        loadingText.setTextColor(NativeTheme.foreground(getContext()));
-        loadingText.setText(message);
-        loadingPill.setClickable(true);
-        loadingPill.setContentDescription(message);
-        loadingPill.setOnClickListener(v -> retryPlayback());
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showDanmakuErrorDialog$27(DialogInterface dialog, int which) {
+        retryDanmaku();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showDanmakuErrorDialog$28(DialogInterface dialog) {
+        this.danmakuDialog = null;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showError(String message) {
+        this.connecting = false;
+        this.errorMode = true;
+        this.loadingVisible = true;
+        this.loadingPill.animate().cancel();
+        this.loadingPill.setAlpha(1.0f);
+        this.loadingPill.setVisibility(0);
+        this.loadingSpinner.setVisibility(8);
+        this.loadingError.setVisibility(0);
+        this.loadingText.setMaxLines(3);
+        this.loadingText.setTextColor(-1);
+        this.loadingText.setText(message);
+        this.loadingDetail.setVisibility(8);
+        this.loadingPill.setClickable(true);
+        this.loadingPill.setContentDescription(message);
+        this.loadingPill.setOnClickListener(new View.OnClickListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda21
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$showError$29(view);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showError$29(View v) {
+        retryPlayback();
     }
 
     private void retryPlayback() {
-        if (destroyed) return;
+        if (this.destroyed) {
+            return;
+        }
+        this.networkRetry = 0;
+        this.playbackRetry = 0;
+        this.forcePlayRefresh = true;
         hideLoading();
-        loadQuality(qualityQn);
+        loadQuality(this.qualityQn);
     }
 
-    private void hideLoading() {
-        errorMode = false;
-        loadingSpinner.setVisibility(View.VISIBLE);
-        loadingError.setVisibility(View.GONE);
-        loadingText.setMaxLines(1);
-        loadingPill.setClickable(false);
-        loadingPill.setOnClickListener(null);
-        if (!loadingVisible) return;
-        loadingVisible = false;
-        loadingPill.animate().alpha(0f).setDuration(160).withEndAction(() -> {
-            if (!loadingVisible) loadingPill.setVisibility(View.GONE);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void hideLoading() {
+        this.errorMode = false;
+        if (this.videoBackdrop != null && !this.closing && !this.destroyed) {
+            this.videoBackdrop.setCaptureEnabled(isLandscapeNow() && !this.portraitFullscreen);
+        }
+        this.loadingSpinner.setVisibility(0);
+        this.loadingError.setVisibility(8);
+        this.loadingText.setMaxLines(1);
+        this.loadingDetail.setVisibility(8);
+        this.loadingPill.setClickable(false);
+        this.loadingPill.setOnClickListener(null);
+        if (!this.loadingVisible) {
+            return;
+        }
+        this.loadingVisible = false;
+        this.loadingPill.animate().alpha(0.0f).setDuration(160L).withEndAction(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda9
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$hideLoading$30();
+            }
         }).start();
     }
 
-    private void showControls() {
-        if (closing || destroyed) return;
-        controlsVisible = true;
-        topBar.animate().cancel();
-        bottomPanel.animate().cancel();
-        topBar.setVisibility(View.VISIBLE);
-        bottomPanel.setVisibility(View.VISIBLE);
-        topBar.setAlpha(1f);
-        bottomPanel.setAlpha(1f);
-        bottomPanel.setTranslationY(0f);
-        main.removeCallbacks(hideControlsRunnable);
-        if (engine.isPlaying() && !scrubbing) {
-            main.postDelayed(hideControlsRunnable, 4200);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$hideLoading$30() {
+        if (!this.loadingVisible) {
+            this.loadingPill.setVisibility(8);
         }
     }
 
-    private void hideControls() {
-        if (!controlsVisible || scrubbing) return;
-        controlsVisible = false;
-        bottomPanel.animate().alpha(0f)
-            .translationY(NativeTheme.dp(getContext(), 28))
-            .setDuration(220).withEndAction(() -> {
-                if (!controlsVisible) bottomPanel.setVisibility(View.GONE);
-            }).start();
-        if (engine.isPlaying()) {
-            topBar.animate().alpha(0f).setDuration(180).withEndAction(() -> {
-                if (!controlsVisible && engine.isPlaying()) topBar.setVisibility(View.GONE);
-            }).start();
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showControls() {
+        if (this.closing || this.destroyed) {
+            return;
         }
-        main.removeCallbacks(hideControlsRunnable);
+        this.controlsVisible = true;
+        this.bottomPanel.animate().cancel();
+        this.bottomPanel.setVisibility(0);
+        this.bottomPanel.setAlpha(1.0f);
+        this.bottomPanel.setTranslationY(0.0f);
+        this.main.removeCallbacks(this.hideControlsRunnable);
+        if (this.engine.isPlaying() && !this.scrubbing) {
+            this.main.postDelayed(this.hideControlsRunnable, 4200L);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void hideControls() {
+        if (!this.controlsVisible || this.scrubbing) {
+            return;
+        }
+        this.controlsVisible = false;
+        this.bottomPanel.animate().alpha(0.0f).translationY(NativeTheme.dp(getContext(), 28.0f)).setDuration(220L).withEndAction(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$hideControls$31();
+            }
+        }).start();
+        this.main.removeCallbacks(this.hideControlsRunnable);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$hideControls$31() {
+        if (!this.controlsVisible) {
+            this.bottomPanel.setVisibility(8);
+        }
+    }
+
+    private void beginVideoTouch(float x, float y, long at) {
+        this.landscapeStage = isLandscapeNow();
+        Log.d(TAG, "begin x=" + x + " y=" + y + " fs=" + this.portraitFullscreen + " land=" + this.landscapeStage + " bottom=" + this.videoBottomPx + " panel=" + this.panelTopPx);
+        this.touchStartX = x;
+        this.touchStartY = y;
+        this.edgeStartX = x;
+        this.touchStartAt = at;
+        this.dragging = false;
+        this.pulling = false;
+        this.edgeClosing = false;
+        this.immersiveEdgeClose = false;
+        this.twoFingerTracking = false;
+        this.sidePullLandscape = false;
+        this.sidePullProgress = 0.0f;
+        this.landscapeReturnDrag = false;
+        this.portraitFullscreenReturnDrag = false;
+        this.portraitFullscreenEdgeReturnDrag = false;
+        this.landscapeControlType = 0;
+        this.landscapeControlLocked = false;
+        if (this.landscapeStage) {
+            int width = Math.max(1, getWidth());
+            if (this.touchStartX < width / 3.0f) {
+                this.landscapeControlType = 1;
+                this.landscapeControlStart = currentBrightness();
+            } else if (this.touchStartX > (width * 2.0f) / 3.0f) {
+                this.landscapeControlType = 2;
+                AudioManager audio = audioManager();
+                this.landscapeVolumeStart = audio == null ? 0 : audio.getStreamVolume(3);
+            }
+        }
+        animate().cancel();
+        setTranslationX(0.0f);
+        setTranslationY(0.0f);
+        setAlpha(1.0f);
+        this.dismissFromPull = false;
+        this.dismissDirection = 1.0f;
+        this.gestureOffset = 0.0f;
+        cancelLongPressSpeed();
+        this.pullProgress = 0.0f;
+        this.singleTapPending = false;
+        this.multiTouchGesture = false;
+        this.main.removeCallbacks(this.singleTapRunnable);
+        this.main.postDelayed(this.longPressRunnable, 350L);
+    }
+
+    private void cancelLongPressSpeed() {
+        this.main.removeCallbacks(this.longPressRunnable);
+        if (!this.longPressed) {
+            return;
+        }
+        this.longPressed = false;
+        this.engine.setSpeed(this.playbackSpeed);
     }
 
     private boolean onVideoTouch(View view, MotionEvent event) {
+        boolean z = false;
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                touchStartX = event.getX();
-                touchStartY = event.getY();
-                edgeStartX = event.getX();
-                touchStartAt = System.currentTimeMillis();
-                dragging = false;
-                pulling = false;
-                edgeClosing = false;
-                immersiveEdgeClose = false;
-                twoFingerTracking = false;
-                animate().cancel();
-                setTranslationX(0);
-                setAlpha(1f);
-                longPressed = false;
-                pullProgress = 0;
-                singleTapPending = false;
-                main.removeCallbacks(singleTapRunnable);
-                main.postDelayed(longPressRunnable, 350);
+            case 0:
+                beginVideoTouch(event.getX(), event.getY(), System.currentTimeMillis());
                 return true;
-            case MotionEvent.ACTION_POINTER_DOWN:
-                if (event.getPointerCount() >= 2 && isFullscreenStage()) {
-                    main.removeCallbacks(longPressRunnable);
-                    longPressed = false;
-                    dragging = false;
-                    pulling = false;
-                    edgeClosing = false;
-                    if (immersiveEdgeClose) {
-                        immersiveEdgeClose = false;
-                        cancelImmersiveEdgeClose();
-                    }
-                    twoFingerTracking = true;
-                    twoFingerStartY = averagePointerY(event);
-                }
-                return true;
-            case MotionEvent.ACTION_POINTER_UP:
-                if (event.getPointerCount() <= 2) twoFingerTracking = false;
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                if (twoFingerTracking) {
-                    if (twoFingerStartY - averagePointerY(event)
-                        > NativeTheme.dp(getContext(), 48)) {
-                        twoFingerTracking = false;
-                        toggleQualityToolbar();
+            case 1:
+            case 3:
+                this.twoFingerTracking = false;
+                cancelLongPressSpeed();
+                boolean cancelled = event.getActionMasked() == 3;
+                if (this.landscapeReturnDrag) {
+                    float dy = event.getY() - this.touchStartY;
+                    long elapsed = Math.max(1L, System.currentTimeMillis() - this.touchStartAt);
+                    float velocity = dy / (elapsed / 1000.0f);
+                    this.landscapeReturnDrag = false;
+                    this.videoStage.setTranslationY(0.0f);
+                    resetPull();
+                    if (!cancelled && (Math.abs(dy) > getHeight() * 0.1f || Math.abs(velocity) > 450.0f)) {
+                        returnToHalfScreen();
                     }
                     return true;
                 }
-                float moveDx = event.getX() - touchStartX;
-                float moveDy = event.getY() - touchStartY;
-                float slop = NativeTheme.dp(getContext(), 12);
-                if (!dragging && !pulling && !edgeClosing
-                    && Math.abs(moveDx) > slop
-                    && Math.abs(moveDx) > Math.abs(moveDy) * 1.3f) {
-                    int screenWidth = Math.max(1, getWidth());
-                    boolean fromLeft = edgeStartX < screenWidth / 6f;
-                    boolean fromRight = edgeStartX > screenWidth * 5f / 6f;
-                    boolean inwardRight = fromLeft && moveDx > 0;
-                    boolean inwardLeft = fromRight && moveDx < 0;
-                    if (inwardRight || inwardLeft) {
-                        main.removeCallbacks(longPressRunnable);
-                        longPressed = false;
-                        edgeClosing = true;
-                        if (handedOff) {
-                            immersiveEdgeClose = true;
-                            FrameLayout.LayoutParams params =
-                                (FrameLayout.LayoutParams) videoStage.getLayoutParams();
-                            edgeCloseStartTop = params.topMargin;
-                            edgeCloseStartHeight = params.height;
-                            bringChildToFront(videoStage);
-                        }
+                if (this.portraitFullscreenReturnDrag) {
+                    float dy2 = event.getY() - this.touchStartY;
+                    long elapsed2 = Math.max(1L, System.currentTimeMillis() - this.touchStartAt);
+                    float velocity2 = dy2 / (elapsed2 / 1000.0f);
+                    this.portraitFullscreenReturnDrag = false;
+                    if (!cancelled && (this.portraitStageFraction < 0.9f || Math.abs(velocity2) > 450.0f)) {
+                        z = true;
                     }
+                    boolean back = z;
+                    animatePortraitStageTo(back ? 0.0f : 1.0f);
+                    if (back) {
+                        performHapticFeedback(4);
+                    }
+                    return true;
                 }
-                if (edgeClosing) {
-                    if (immersiveEdgeClose) {
-                        float p = Math.min(1f, Math.abs(moveDx)
-                            / Math.max(1f, getWidth() * 0.42f));
-                        applyImmersiveEdgeProgress(p);
+                if (this.landscapeControlType != 0) {
+                    this.landscapeControlType = 0;
+                }
+                this.landscapeControlLocked = false;
+                if (this.sidePullLandscape) {
+                    float dy3 = event.getY() - this.touchStartY;
+                    long elapsed3 = Math.max(1L, System.currentTimeMillis() - this.touchStartAt);
+                    float velocity3 = dy3 / (elapsed3 / 1000.0f);
+                    boolean enter = !cancelled && (this.sidePullProgress > 0.18f || velocity3 > 320.0f);
+                    this.sidePullLandscape = false;
+                    this.sidePullProgress = 0.0f;
+                    if (enter) {
+                        enterPortraitFullscreen();
                     } else {
-                        setTranslationX(moveDx);
-                        setAlpha(Math.max(0.55f, 1f - Math.abs(moveDx)
-                            / (Math.max(1, getWidth()) * 1.4f)));
+                        animatePortraitStageTo(0.0f);
                     }
                     return true;
                 }
-                if (!dragging && !pulling && Math.abs(moveDx) > slop
-                    && Math.abs(moveDx) > Math.abs(moveDy) * 1.3f) {
-                    main.removeCallbacks(longPressRunnable);
-                    longPressed = false;
-                    if (!live && durationMs > 0) {
-                        dragging = true;
-                        beginScrub();
-                    }
-                } else if (!dragging && !pulling && !live
-                    && moveDy > slop * 1.6f && Math.abs(moveDy) > Math.abs(moveDx) * 1.2f) {
-                    main.removeCallbacks(longPressRunnable);
-                    longPressed = false;
-                    pulling = true;
-                }
-                if (dragging) {
-                    updateScrub(moveDx);
-                    return true;
-                }
-                if (pulling) {
-                    float max = Math.max(NativeTheme.dp(getContext(), 120), getHeight() * 0.52f);
-                    pullProgress = Math.min(1f, Math.max(0f, moveDy / max));
-                    float offset = moveDy * 0.55f;
-                    videoStage.setTranslationY(offset);
-                    contentHost.setTranslationY(offset);
-                    bottomPanel.setTranslationY(offset);
-                    alphaForPull(pullProgress);
-                    return true;
-                }
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                twoFingerTracking = false;
-                main.removeCallbacks(longPressRunnable);
-                if (edgeClosing) {
-                    float dx = event.getX() - touchStartX;
-                    long elapsed = Math.max(1, System.currentTimeMillis() - touchStartAt);
-                    float velocity = Math.abs(dx) / (elapsed / 1000f);
-                    edgeClosing = false;
-                    boolean closeNow = Math.abs(dx) > getWidth() * 0.22f
-                        || velocity > 380f;
-                    if (immersiveEdgeClose) {
-                        immersiveEdgeClose = false;
-                        if (closeNow) {
-                            close();
-                        } else {
-                            cancelImmersiveEdgeClose();
-                        }
-                    } else if (closeNow) {
-                        close();
-                    } else {
-                        animate().translationX(0).alpha(1f)
-                            .setDuration(220).start();
-                    }
-                    return true;
-                }
-                if (longPressed) {
-                    longPressed = false;
-                    engine.setSpeed(playbackSpeed);
-                    return true;
-                }
-                if (dragging) {
-                    float dx = event.getX() - touchStartX;
+                if (this.dragging) {
+                    float dx = event.getX() - this.touchStartX;
                     finishScrub(dx);
-                    dragging = false;
+                    this.dragging = false;
                     return true;
                 }
-                if (pulling) {
-                    float dy = event.getY() - touchStartY;
-                    long elapsed = Math.max(1, System.currentTimeMillis() - touchStartAt);
-                    float velocity = Math.max(0, dy) / (elapsed / 1000f);
-                    pulling = false;
-                    if (pullProgress > 0.28f || velocity > 800f) {
+                if (this.pulling) {
+                    float dy4 = event.getY() - this.touchStartY;
+                    long elapsed4 = Math.max(1L, System.currentTimeMillis() - this.touchStartAt);
+                    float velocity4 = Math.max(0.0f, dy4) / (elapsed4 / 1000.0f);
+                    this.pulling = false;
+                    if (this.pullProgress > 0.28f || velocity4 > 800.0f) {
+                        this.dismissFromPull = true;
+                        this.dismissDirection = 0.0f;
                         close();
                     } else {
                         resetPull();
                     }
                     return true;
                 }
-                long elapsed = System.currentTimeMillis() - touchStartAt;
-                float movedX = Math.abs(event.getX() - touchStartX);
-                float movedY = Math.abs(event.getY() - touchStartY);
-                if (elapsed < 260 && movedX < NativeTheme.dp(getContext(), 18)
-                    && movedY < NativeTheme.dp(getContext(), 18)) {
+                long elapsed5 = System.currentTimeMillis() - this.touchStartAt;
+                float movedX = Math.abs(event.getX() - this.touchStartX);
+                float movedY = Math.abs(event.getY() - this.touchStartY);
+                if (!cancelled && !this.multiTouchGesture && elapsed5 < 260 && movedX < NativeTheme.dp(getContext(), 18.0f) && movedY < NativeTheme.dp(getContext(), 18.0f)) {
                     long now = System.currentTimeMillis();
-                    if (now - lastTapAt < 280) {
-                        lastTapAt = 0;
-                        main.removeCallbacks(singleTapRunnable);
-                        singleTapPending = false;
+                    if (now - this.lastTapAt < ViewConfiguration.getDoubleTapTimeout()) {
+                        this.lastTapAt = 0L;
+                        this.main.removeCallbacks(this.singleTapRunnable);
+                        this.singleTapPending = false;
                         togglePlay();
                     } else {
-                        lastTapAt = now;
-                        singleTapPending = true;
-                        main.postDelayed(singleTapRunnable, 280);
+                        this.lastTapAt = now;
+                        this.singleTapPending = true;
+                        this.main.postDelayed(this.singleTapRunnable, ViewConfiguration.getDoubleTapTimeout() + 40);
                     }
                 }
                 return true;
+            case 2:
+                if (this.longPressed) {
+                    return true;
+                }
+                if (this.twoFingerTracking) {
+                    if (this.twoFingerStartY - averagePointerY(event) > NativeTheme.dp(getContext(), 48.0f)) {
+                        this.twoFingerTracking = false;
+                        toggleQualityToolbar();
+                    }
+                    return true;
+                }
+                float moveDx = event.getX() - this.touchStartX;
+                float moveDy = event.getY() - this.touchStartY;
+                float slop = NativeTheme.dp(getContext(), 12.0f);
+                if (this.sidePullLandscape) {
+                    this.sidePullProgress = portraitStageProgressFor(moveDy - this.gestureOffset);
+                    applyPortraitStageFraction(this.sidePullProgress);
+                    return true;
+                }
+                if (this.portraitFullscreenReturnDrag) {
+                    float p = portraitStageProgressFor(Math.abs(moveDy) - this.gestureOffset);
+                    applyPortraitStageFraction(1.0f - p);
+                    return true;
+                }
+                if (this.landscapeReturnDrag) {
+                    float p2 = Math.min(1.0f, Math.max(0.0f, Math.abs(moveDy) / Math.max(NativeTheme.dp(getContext(), 120.0f), getHeight() * 0.52f)));
+                    this.videoStage.setTranslationY(moveDy * 0.25f);
+                    alphaForPull(0.5f * p2);
+                    return true;
+                }
+                if (this.portraitFullscreen && Math.abs(moveDy) > slop * 1.4f && Math.abs(moveDy) > Math.abs(moveDx) * 1.2f) {
+                    this.main.removeCallbacks(this.longPressRunnable);
+                    this.longPressed = false;
+                    cancelPortraitStageAnimation();
+                    this.portraitFullscreenReturnDrag = true;
+                    this.gestureOffset = slop * 1.4f;
+                    float p3 = portraitStageProgressFor(Math.abs(moveDy) - this.gestureOffset);
+                    applyPortraitStageFraction(1.0f - p3);
+                    return true;
+                }
+                if (this.landscapeStage) {
+                    if (this.landscapeControlType == 1 || this.landscapeControlType == 2) {
+                        if (!this.landscapeControlLocked && Math.abs(moveDy) > slop) {
+                            this.landscapeControlLocked = true;
+                            this.main.removeCallbacks(this.longPressRunnable);
+                            this.longPressed = false;
+                        }
+                        if (this.landscapeControlLocked) {
+                            if (this.landscapeControlType == 1) {
+                                float value = Math.max(0.04f, Math.min(1.0f, this.landscapeControlStart - (moveDy / (getHeight() * 0.7f))));
+                                applyBrightness(value);
+                                showLandscapeValue(Math.round(100.0f * value));
+                            } else {
+                                AudioManager audio = audioManager();
+                                if (audio != null) {
+                                    int max = Math.max(1, audio.getStreamMaxVolume(3));
+                                    int steps = Math.round((-moveDy) / Math.max(1.0f, getHeight() / 14.0f));
+                                    int target = Math.max(0, Math.min(max, this.landscapeVolumeStart + steps));
+                                    if (target != audio.getStreamVolume(3)) {
+                                        audio.setStreamVolume(3, target, 0);
+                                    }
+                                    showLandscapeValue(Math.round((target * 100.0f) / max));
+                                }
+                            }
+                            return true;
+                        }
+                    } else if (Math.abs(moveDy) > slop * 1.6f && Math.abs(moveDy) > Math.abs(moveDx) * 1.2f && this.touchStartX > getWidth() / 3.0f && this.touchStartX < (getWidth() * 2.0f) / 3.0f) {
+                        this.main.removeCallbacks(this.longPressRunnable);
+                        this.longPressed = false;
+                        this.landscapeReturnDrag = true;
+                        float p4 = Math.min(1.0f, Math.abs(moveDy) / Math.max(NativeTheme.dp(getContext(), 120.0f), getHeight() * 0.52f));
+                        this.videoStage.setTranslationY(moveDy * 0.25f);
+                        alphaForPull(0.5f * p4);
+                        return true;
+                    }
+                } else if (!this.dragging && !this.pulling && inEdgeGestureLane(this.touchStartX) && moveDy > slop && moveDy > Math.abs(moveDx) * 0.9f) {
+                    this.main.removeCallbacks(this.longPressRunnable);
+                    this.longPressed = false;
+                    cancelPortraitStageAnimation();
+                    this.sidePullLandscape = true;
+                    this.gestureOffset = slop;
+                    this.sidePullProgress = portraitStageProgressFor(moveDy - this.gestureOffset);
+                    applyPortraitStageFraction(this.sidePullProgress);
+                    return true;
+                }
+                if (!this.dragging && !this.pulling && Math.abs(moveDx) > slop && Math.abs(moveDx) > Math.abs(moveDy) * 1.3f) {
+                    this.main.removeCallbacks(this.longPressRunnable);
+                    this.longPressed = false;
+                    if (!this.live && this.durationMs > 0 && canStartScrub(this.touchStartX)) {
+                        this.dragging = true;
+                        beginScrub();
+                    }
+                } else if (!this.dragging && !this.pulling && !this.live && !inEdgeGestureLane(this.touchStartX) && moveDy > slop * 1.6f && Math.abs(moveDy) > Math.abs(moveDx) * 1.2f) {
+                    this.main.removeCallbacks(this.longPressRunnable);
+                    this.longPressed = false;
+                    this.pulling = true;
+                    this.gestureOffset = slop * 1.6f;
+                }
+                if (this.dragging) {
+                    updateScrub(moveDx);
+                    return true;
+                }
+                if (!this.pulling) {
+                    return true;
+                }
+                float offset = Math.max(0.0f, moveDy - this.gestureOffset);
+                setTranslationY(offset);
+                this.pullProgress = Math.min(1.0f, offset / Math.max(1.0f, getHeight() * 0.52f));
+                alphaForPull(this.pullProgress);
+                return true;
+            case 4:
             default:
                 return false;
+            case 5:
+                this.multiTouchGesture = true;
+                this.lastTapAt = 0L;
+                this.singleTapPending = false;
+                this.main.removeCallbacks(this.singleTapRunnable);
+                cancelLongPressSpeed();
+                if (event.getPointerCount() >= 2 && isFullscreenStage()) {
+                    this.dragging = false;
+                    this.pulling = false;
+                    this.edgeClosing = false;
+                    if (this.immersiveEdgeClose) {
+                        this.immersiveEdgeClose = false;
+                        cancelImmersiveEdgeClose();
+                    }
+                    this.twoFingerTracking = true;
+                    this.twoFingerStartY = averagePointerY(event);
+                }
+                return true;
+            case 6:
+                if (event.getPointerCount() <= 2) {
+                    this.twoFingerTracking = false;
+                }
+                return true;
         }
     }
 
     private void alphaForPull(float progress) {
-        float alpha = Math.max(0.25f, 1f - progress * 0.9f);
-        topBar.setAlpha(alpha);
-        bottomPanel.setAlpha(alpha);
-        playButton.setAlpha(alpha * (engine.isPlaying() ? 0f : 1f));
+        float alpha = Math.max(0.25f, 1.0f - (0.9f * progress));
+        this.bottomPanel.setAlpha(alpha);
+        float playAlpha = (isPlaybackLoading() || this.engine.isPlaying()) ? 0.0f : 1.0f;
+        this.playButton.setAlpha(alpha * playAlpha);
     }
 
     private void resetPull() {
-        videoStage.animate().translationY(0f).setDuration(220)
-            .setInterpolator(new DecelerateInterpolator()).start();
-        contentHost.animate().translationY(0f).setDuration(220)
-            .setInterpolator(new DecelerateInterpolator()).start();
-        bottomPanel.animate().translationY(0f).setDuration(220).start();
-        topBar.animate().alpha(1f).setDuration(200).start();
-        bottomPanel.animate().alpha(controlsVisible ? 1f : 0f).setDuration(200).start();
-        playButton.setAlpha(engine.isPlaying() ? 0f : 1f);
-        pullProgress = 0;
+        this.videoStage.setTranslationY(0.0f);
+        this.contentHost.setTranslationY(0.0f);
+        this.bottomPanel.setTranslationY(0.0f);
+        animate().cancel();
+        animate().translationY(0.0f).setInterpolator(new DecelerateInterpolator(1.3f)).setDuration(200L).start();
+        this.bottomPanel.animate().alpha(this.controlsVisible ? 1.0f : 0.0f).setDuration(180L).start();
+        applyPlayButtonState(this.engine.isPlaying());
+        this.pullProgress = 0.0f;
     }
 
     private void beginScrub() {
-        scrubbing = true;
-        wasPlayingBeforeScrub = engine.isWantPlay();
-        engine.pause();
-        danmaku.setPlaying(false, engine.player().getCurrentPosition());
+        this.scrubbing = true;
+        this.wasPlayingBeforeScrub = this.engine.isWantPlay();
+        this.engine.pause();
+        this.danmaku.setPlaying(false, this.engine.player().getCurrentPosition());
         showControls();
-        durationMs = Math.max(durationMs, engine.player().getDuration());
-        scrubStartRatio = durationMs > 0
-            ? Math.max(0, Math.min(1, engine.player().getCurrentPosition()
-                / (float) durationMs)) : 0;
-        scrubRatio = scrubStartRatio;
-        lastLiveSeekAt = 0;
-        seekBubble.setVisibility(View.VISIBLE);
+        this.durationMs = Math.max(this.durationMs, this.engine.player().getDuration());
+        float fMax = this.durationMs > 0 ? Math.max(0.0f, Math.min(1.0f, this.engine.player().getCurrentPosition() / this.durationMs)) : 0.0f;
+        this.scrubStartRatio = fMax;
+        this.scrubRatio = fMax;
+        this.lastLiveSeekAt = 0L;
+        this.seekBubble.setVisibility(0);
     }
 
     private void updateScrub(float dx) {
-        if (durationMs <= 0) return;
-        int width = Math.max(1, videoStage.getWidth());
-        double secondsPerWidth = Math.max(20, Math.min(durationMs / 1000.0 * 0.25, 120));
-        double seconds = (dx / (double) width) * secondsPerWidth;
-        scrubRatio = (float) Math.max(0, Math.min(1,
-            scrubStartRatio + seconds / (durationMs / 1000.0)));
-        long value = (long) (durationMs * scrubRatio);
-        wheel.setProgress(value, durationMs);
-        grid.setProgress(value, durationMs);
-        seekBubble.setText(formatBubble(value));
+        if (this.durationMs <= 0) {
+            return;
+        }
+        int width = Math.max(1, this.videoStage.getWidth());
+        double secondsPerWidth = Math.max(20.0d, Math.min((this.durationMs / 1000.0d) * 0.25d, 120.0d));
+        double seconds = (((double) dx) / ((double) width)) * secondsPerWidth;
+        this.scrubRatio = (float) Math.max(0.0d, Math.min(1.0d, ((double) this.scrubStartRatio) + (seconds / (this.durationMs / 1000.0d))));
+        long value = (long) (this.durationMs * this.scrubRatio);
+        this.wheel.setProgress(value, this.durationMs);
+        this.grid.setProgress(value, this.durationMs);
+        this.seekBubble.setText(formatBubble(value));
         long now = System.currentTimeMillis();
-        if (now - lastLiveSeekAt >= 100) {
-            lastLiveSeekAt = now;
-            engine.seekTo(value);
+        if (now - this.lastLiveSeekAt >= 100) {
+            this.lastLiveSeekAt = now;
+            this.engine.seekTo(value);
         }
     }
 
     private void finishScrub(float dx) {
-        if (durationMs > 0) {
-            int width = Math.max(1, videoStage.getWidth());
-            double secondsPerWidth = Math.max(20, Math.min(durationMs / 1000.0 * 0.25, 120));
-            double seconds = (dx / (double) width) * secondsPerWidth;
-            scrubRatio = (float) Math.max(0, Math.min(1,
-                scrubStartRatio + seconds / (durationMs / 1000.0)));
-            long value = (long) (durationMs * scrubRatio);
-            engine.seekTo(value);
-            danmaku.seekTo(value);
-            wheel.setProgress(value, durationMs);
-            grid.setProgress(value, durationMs);
+        if (this.durationMs > 0) {
+            int width = Math.max(1, this.videoStage.getWidth());
+            double secondsPerWidth = Math.max(20.0d, Math.min((this.durationMs / 1000.0d) * 0.25d, 120.0d));
+            double seconds = (((double) dx) / ((double) width)) * secondsPerWidth;
+            this.scrubRatio = (float) Math.max(0.0d, Math.min(1.0d, ((double) this.scrubStartRatio) + (seconds / (this.durationMs / 1000.0d))));
+            long value = (long) (this.durationMs * this.scrubRatio);
+            this.engine.seekTo(value);
+            this.danmaku.seekTo(value);
+            this.wheel.setProgress(value, this.durationMs);
+            this.grid.setProgress(value, this.durationMs);
         }
-        scrubbing = false;
-        seekBubble.setVisibility(View.GONE);
-        if (wasPlayingBeforeScrub) engine.play();
-        else engine.pause();
+        this.scrubbing = false;
+        this.seekBubble.setVisibility(8);
+        if (this.wasPlayingBeforeScrub) {
+            this.engine.play();
+        } else {
+            this.engine.pause();
+        }
         showControls();
     }
 
-    private void onWheelScrub(double ratio, boolean finished) {
-        if (durationMs <= 0) return;
-        if (!finished) {
-            if (!scrubbing) {
-                scrubbing = true;
-                wasPlayingBeforeScrub = engine.isWantPlay();
-                engine.pause();
-                danmaku.setPlaying(false, engine.player().getCurrentPosition());
-                seekBubble.setVisibility(View.VISIBLE);
-                showControls();
-            }
-            long value = (long) (durationMs * ratio);
-            wheel.setProgress(value, durationMs);
-            grid.setProgress(value, durationMs);
-            seekBubble.setText(formatBubble(value));
+    /* JADX INFO: Access modifiers changed from: private */
+    public void onWheelScrub(double ratio, boolean finished) {
+        if (this.durationMs <= 0) {
             return;
         }
-        // A wheel tap can finish without a drag; use the current intent then.
-        if (!scrubbing) wasPlayingBeforeScrub = engine.isWantPlay();
-        engine.seekTo((long) (durationMs * ratio));
-        danmaku.seekTo((long) (durationMs * ratio));
-        scrubbing = false;
-        seekBubble.setVisibility(View.GONE);
-        if (wasPlayingBeforeScrub) engine.play();
-        else engine.pause();
+        if (!finished) {
+            if (!this.scrubbing) {
+                this.scrubbing = true;
+                this.wasPlayingBeforeScrub = this.engine.isWantPlay();
+                this.engine.pause();
+                this.danmaku.setPlaying(false, this.engine.player().getCurrentPosition());
+                this.seekBubble.setVisibility(0);
+                showControls();
+            }
+            long value = (long) (this.durationMs * ratio);
+            this.wheel.setProgress(value, this.durationMs);
+            this.grid.setProgress(value, this.durationMs);
+            this.seekBubble.setText(formatBubble(value));
+            return;
+        }
+        if (!this.scrubbing) {
+            this.wasPlayingBeforeScrub = this.engine.isWantPlay();
+        }
+        this.engine.seekTo((long) (this.durationMs * ratio));
+        this.danmaku.seekTo((long) (this.durationMs * ratio));
+        this.scrubbing = false;
+        this.seekBubble.setVisibility(8);
+        if (this.wasPlayingBeforeScrub) {
+            this.engine.play();
+        } else {
+            this.engine.pause();
+        }
     }
 
     private static String formatBubble(long ms) {
-        long total = Math.max(0, ms) / 1000;
+        long total = Math.max(0L, ms) / 1000;
         int minutes = (int) (total / 60);
         int seconds = (int) (total % 60);
-        int millis = (int) (Math.max(0, ms) % 1000);
-        return String.format(java.util.Locale.CHINA, "%02d:%02d.%03d",
-            minutes, seconds, millis);
+        int millis = (int) (Math.max(0L, ms) % 1000);
+        return String.format(Locale.CHINA, "%02d:%02d.%03d", Integer.valueOf(minutes), Integer.valueOf(seconds), Integer.valueOf(millis));
     }
 
-    private void contentScrolled(int delta, int position) {
-        contentScrollPosition = position;
-        if (Math.abs(delta) < 8) return;
-        long now = System.currentTimeMillis();
-        if ((delta > 0) != (dockAccumulator > 0)) {
-            dockAccumulator = 0;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void contentScrolled(int delta, int position) {
+        this.contentScrollPosition = position;
+        if (Math.abs(delta) < 8) {
+            return;
         }
-        dockAccumulator += delta;
-        if (delta > 0 && !dockHidden && position > NativeTheme.dp(getContext(), 24)
-            && dockAccumulator > NativeTheme.dp(getContext(), 44)
-            && now - dockLastChange > 240) {
-            dockAccumulator = 0;
-            dockLastChange = now;
+        long now = System.currentTimeMillis();
+        if ((delta > 0) != (this.dockAccumulator > 0)) {
+            this.dockAccumulator = 0;
+        }
+        this.dockAccumulator += delta;
+        if (delta > 0 && !this.dockHidden && position > NativeTheme.dp(getContext(), 24.0f) && this.dockAccumulator > NativeTheme.dp(getContext(), 44.0f) && now - this.dockLastChange > 240) {
+            this.dockAccumulator = 0;
+            this.dockLastChange = now;
             setDockHidden(true, true);
-        } else if (delta < 0 && dockHidden
-            && dockAccumulator < -NativeTheme.dp(getContext(), 16)
-            && now - dockLastChange > 180) {
-            dockAccumulator = 0;
-            dockLastChange = now;
+        } else if (delta < 0 && this.dockHidden && this.dockAccumulator < (-NativeTheme.dp(getContext(), 16.0f)) && now - this.dockLastChange > 180) {
+            this.dockAccumulator = 0;
+            this.dockLastChange = now;
             setDockHidden(false, true);
         }
     }
 
     private void setDockHidden(boolean hidden, boolean animate) {
-        if (dockHidden == hidden) return;
-        dockHidden = hidden;
-        dockAccumulator = 0;
-        tabDock.setEnabled(!hidden);
-        float distance = tabDock.getHeight() + NativeTheme.dp(getContext(), 28);
-        if (animate) {
-            tabDock.animate().cancel();
-            tabDock.animate()
-                .translationY(hidden ? distance : 0)
-                .setDuration(500)
-                .setInterpolator(new DecelerateInterpolator())
-                .start();
-        } else {
-            tabDock.animate().cancel();
-            tabDock.setTranslationY(hidden ? distance : 0);
+        if (this.dockHidden == hidden) {
+            return;
+        }
+        this.dockHidden = hidden;
+        this.dockAccumulator = 0;
+        this.tabDock.setEnabled(!hidden);
+        float distance = Math.max(this.tabDock.getHeight(), NativeTheme.dp(getContext(), 66.0f)) + NativeTheme.dp(getContext(), 28.0f) + this.navInset + NativeTheme.dp(getContext(), 8.0f);
+        this.tabDock.animate().cancel();
+        if (this.dockBlur != null) {
+            this.dockBlur.animate().cancel();
+        }
+        if (!animate) {
+            this.tabDock.setTranslationY(hidden ? distance : 0.0f);
+            this.tabDock.setVisibility(hidden ? 4 : 0);
+            if (this.dockBlur != null) {
+                this.dockBlur.setTranslationY(hidden ? distance : 0.0f);
+                this.dockBlur.setVisibility(this.tabDock.getVisibility());
+                return;
+            }
+            return;
+        }
+        if (!hidden) {
+            this.tabDock.setVisibility(0);
+            if (this.dockBlur != null) {
+                this.dockBlur.setVisibility(0);
+            }
+        }
+        this.tabDock.animate().translationY(hidden ? distance : 0.0f).setDuration(500L).setInterpolator(new DecelerateInterpolator()).start();
+        if (this.dockBlur != null) {
+            this.dockBlur.animate().translationY(hidden ? distance : 0.0f).setDuration(500L).setInterpolator(new DecelerateInterpolator()).start();
+        }
+        if (hidden) {
+            this.tabDock.postDelayed(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda53
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$setDockHidden$32();
+                }
+            }, 520L);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setDockHidden$32() {
+        if (this.dockHidden) {
+            this.tabDock.setVisibility(4);
+            if (this.dockBlur != null) {
+                this.dockBlur.setVisibility(4);
+            }
+        }
+    }
+
+    private View tabView(int index) {
+        if (index == 0) {
+            return this.detailView;
+        }
+        if (index == 1) {
+            return this.commentsView;
+        }
+        if (index == 2) {
+            return this.episodesView;
+        }
+        return this.relatedView;
+    }
+
+    private void cancelTabSwitch() {
+        ValueAnimator animator = this.tabSwitchAnimator;
+        if (animator != null) {
+            this.tabSwitchAnimator = null;
+            animator.cancel();
+        }
+        for (int i = 0; i < 4; i++) {
+            View view = tabView(i);
+            if (view != null) {
+                view.setTranslationX(0.0f);
+            }
         }
     }
 
     private void selectTab(int index) {
-        if (index < 0 || index > 2) return;
-        if (index != TAB_COMMENTS && System.currentTimeMillis() < tabLockUntil) {
+        if (index < 0 || index > 3) {
             return;
         }
-        contentScrollPosition = 0;
-        if (dockHidden) setDockHidden(false, false);
-        selectedTab = index;
-        if (detailView != null) detailView.setVisibility(index == TAB_DETAIL
-            ? View.VISIBLE : View.GONE);
-        if (commentsView != null) commentsView.setVisibility(index == TAB_COMMENTS
-            ? View.VISIBLE : View.GONE);
-        if (relatedView != null) relatedView.setVisibility(index == TAB_RELATED
-            ? View.VISIBLE : View.GONE);
-        if (index == TAB_DETAIL) ensureDetail();
-        if (index == TAB_COMMENTS) ensureComments();
-        if (index == TAB_RELATED) ensureRelated();
+        if (index == 2 && this.videoPages.size() <= 1) {
+            return;
+        }
+        if (index != 1 && System.currentTimeMillis() < this.tabLockUntil) {
+            return;
+        }
+        if (index == 0) {
+            ensureDetail();
+        } else if (index == 1) {
+            ensureComments();
+        } else if (index == 2) {
+            if (ensureEpisodes() == null) {
+                return;
+            } else {
+                this.episodesView.refreshProgress();
+            }
+        } else {
+            ensureRelated();
+        }
+        int previous = this.selectedTab;
+        final View incoming = tabView(index);
+        if (incoming == null) {
+            return;
+        }
+        View outgoing = previous == index ? null : tabView(previous);
+        this.contentScrollPosition = 0;
+        if (this.dockHidden) {
+            setDockHidden(false, false);
+        }
+        cancelTabSwitch();
+        this.selectedTab = index;
+        for (int i = 0; i < 4; i++) {
+            View view = tabView(i);
+            if (view != null && view != incoming && view != outgoing) {
+                view.setVisibility(8);
+                view.setTranslationX(0.0f);
+            }
+        }
+        if (this.dockBlur != null) {
+            this.dockBlur.setSource(incoming);
+        }
         updateTabStyles();
-        if (detailView != null) detailView.setPlaybackState(qualityQn, danmakuOn, loopOn);
+        if (this.detailView != null) {
+            this.detailView.setPlaybackState(this.qualityQn, this.danmakuOn, this.loopOn);
+        }
+        final int width = this.contentHost.getWidth();
+        if (outgoing == null || width <= 0) {
+            incoming.setVisibility(0);
+            incoming.setTranslationX(0.0f);
+            if (outgoing != null) {
+                outgoing.setVisibility(8);
+                outgoing.setTranslationX(0.0f);
+                return;
+            }
+            return;
+        }
+        int direction = index <= previous ? -1 : 1;
+        incoming.setVisibility(0);
+        incoming.setTranslationX(direction * width);
+        outgoing.setVisibility(0);
+        outgoing.setTranslationX(0.0f);
+        this.contentHost.bringChildToFront(incoming);
+        if (this.dockBlur != null) {
+            this.contentHost.bringChildToFront(this.dockBlur);
+        }
+        this.contentHost.bringChildToFront(this.tabDock);
+        ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        animator.setDuration(280L);
+        animator.setInterpolator(new DecelerateInterpolator(1.6f));
+        final View out = outgoing;
+        final int dir = direction;
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda15
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                PlayerOverlay.lambda$selectTab$33(incoming, dir, width, out, valueAnimator);
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay.5
+            @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+            public void onAnimationEnd(Animator animation) {
+                if (PlayerOverlay.this.tabSwitchAnimator != animation) {
+                    return;
+                }
+                PlayerOverlay.this.tabSwitchAnimator = null;
+                incoming.setTranslationX(0.0f);
+                incoming.setVisibility(0);
+                out.setTranslationX(0.0f);
+                out.setVisibility(8);
+            }
+        });
+        this.tabSwitchAnimator = animator;
+        animator.start();
     }
 
-    private void selectAdjacentTab(int step) {
-        int next = selectedTab + step;
-        if (next < 0 || next > 2) return;
-        selectTab(next);
-        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+    static /* synthetic */ void lambda$selectTab$33(View in, int dir, int travel, View out, ValueAnimator a) {
+        float t = ((Float) a.getAnimatedValue()).floatValue();
+        in.setTranslationX(dir * travel * (1.0f - t));
+        out.setTranslationX((-dir) * travel * t);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: selectAdjacentTab, reason: merged with bridge method [inline-methods] */
+    public void lambda$ensureComments$38(int step) {
+        int next = this.selectedTab + (step >= 0 ? 1 : -1);
+        while (next >= 0 && next <= 3) {
+            if (next != 2 || this.videoPages.size() > 1) {
+                selectTab(next);
+                performHapticFeedback(4);
+                return;
+            }
+            next += step >= 0 ? 1 : -1;
+        }
     }
 
     private void updateTabStyles() {
         boolean dark = NativeTheme.isDark(getContext());
-        for (int i = 0; i < 3; i++) {
-            boolean on = i == selectedTab;
-            int soft = TAB_SOFT[i];
-            int deep = TAB_DEEP[i];
-            int base = dark ? soft : deep;
-            int fg = on ? base : (base & 0x00FFFFFF) | 0xCC000000;
-            tabButtons[i].setTextColor(fg);
-            tabButtons[i].setTypeface(NativeTheme.titleTypeface());
-            tabButtons[i].setCompoundDrawableTintList(ColorStateList.valueOf(fg));
-            int activeBackground = dark
-                ? (deep & 0x00FFFFFF) | 0x57000000
-                : soft;
-            tabButtons[i].setBackground(on ? NativeTheme.rounded(
-                activeBackground, NativeTheme.dp(getContext(), 18)) : null);
+        int i = 0;
+        while (i < 4) {
+            if (this.tabButtons[i] != null) {
+                boolean visible = i != 2 || this.videoPages.size() > 1;
+                this.tabButtons[i].setVisibility(visible ? 0 : 8);
+                if (visible) {
+                    boolean on = i == this.selectedTab;
+                    int soft = TAB_SOFT[i];
+                    int deep = TAB_DEEP[i];
+                    int base = dark ? soft : deep;
+                    int fg = on ? base : (base & ViewCompat.MEASURED_SIZE_MASK) | (-872415232);
+                    this.tabLabels[i].setTextColor(fg);
+                    this.tabIconViews[i].setColorFilter(fg);
+                    int activeBackground = dark ? (16777215 & deep) | 1459617792 : soft;
+                    this.tabButtons[i].setBackground(on ? NativeTheme.rounded(activeBackground, NativeTheme.dp(getContext(), 18.0f)) : null);
+                }
+            }
+            i++;
+        }
+    }
+
+    private void loadPages() {
+        if (this.live || this.item.roomId > 0 || this.item.bvid == null || this.item.bvid.isEmpty()) {
+            return;
+        }
+        final int token = this.pagesToken + 1;
+        this.pagesToken = token;
+        final String bvid = this.item.bvid;
+        this.pool.execute(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda20
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadPages$35(bvid, token);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadPages$35(String bvid, final int token) {
+        JSONObject info = this.extras.videoInfo(bvid);
+        JSONArray array = info == null ? null : info.optJSONArray("pages");
+        final ArrayList<VideoPage> values = new ArrayList<>();
+        if (array != null) {
+            for (int i = 0; i < array.length(); i++) {
+                VideoPage page = VideoPage.from(array.optJSONObject(i), i);
+                if (page != null) {
+                    values.add(page);
+                }
+            }
+        }
+        this.main.post(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda47
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$loadPages$34(token, values);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadPages$34(int token, ArrayList values) {
+        if (this.destroyed || this.closing || token != this.pagesToken) {
+            return;
+        }
+        setPages(values);
+    }
+
+    private void setPages(List<VideoPage> values) {
+        this.videoPages.clear();
+        this.videoPages.addAll(values);
+        if (this.currentPageCid <= 0 && !this.videoPages.isEmpty()) {
+            this.currentPageCid = this.videoPages.get(0).cid;
+        }
+        migrateLegacyProgress();
+        if (this.episodesView != null) {
+            this.episodesView.setPages(this.videoPages, this.currentPageCid);
+        }
+        boolean hasEpisodes = this.videoPages.size() > 1;
+        if (this.tabButtons[2] != null) {
+            this.tabButtons[2].setVisibility(hasEpisodes ? 0 : 8);
+        }
+        if (!hasEpisodes && this.selectedTab == 2) {
+            selectTab(1);
+        }
+        updateTabStyles();
+    }
+
+    private void migrateLegacyProgress() {
+        long duration;
+        if (this.videoPages.size() > 1 || this.item.cid <= 0 || WatchStore.position(this.item.bvid, this.item.cid) > 0) {
+            return;
+        }
+        long legacy = WatchStore.position(this.item.bvid);
+        if (legacy < 5) {
+            return;
+        }
+        if (this.item.durationSec > 0) {
+            duration = this.item.durationSec;
+        } else {
+            duration = this.engine.player().getDuration() / 1000;
+        }
+        if (duration <= 0 || legacy < duration - 3) {
+            WatchStore.save(this.item.bvid, this.item.cid, legacy * 1000, duration * 1000);
+            if (this.engine.player().getCurrentPosition() < 5000) {
+                this.engine.seekTo(1000 * legacy);
+            }
+        }
+    }
+
+    private EpisodesView ensureEpisodes() {
+        if (this.episodesView != null) {
+            return this.episodesView;
+        }
+        if (this.videoPages.size() <= 1) {
+            return null;
+        }
+        this.episodesView = new EpisodesView(getContext(), this.videoPages, this.currentPageCid);
+        this.episodesView.setListener(new EpisodesView.Listener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda23
+            @Override // com.o11a1.videotest.EpisodesView.Listener
+            public final void onSelect(VideoPage videoPage) {
+                this.f$0.selectPage(videoPage);
+            }
+        });
+        this.episodesView.setProgressSource(new EpisodesView.ProgressSource() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay.6
+            @Override // com.o11a1.videotest.EpisodesView.ProgressSource
+            public long position(VideoPage page) {
+                if (page.cid == PlayerOverlay.this.currentPageCid && PlayerOverlay.this.firstFrameRendered && PlayerOverlay.this.engine != null) {
+                    long live = PlayerOverlay.this.engine.player().getCurrentPosition();
+                    if (live > 0) {
+                        return live / 1000;
+                    }
+                }
+                return WatchStore.position(page.cid);
+            }
+
+            @Override // com.o11a1.videotest.EpisodesView.ProgressSource
+            public boolean watched(VideoPage page) {
+                return WatchStore.hasWatchedCid(page.cid);
+            }
+        });
+        this.contentHost.addView(this.episodesView, 0, new FrameLayout.LayoutParams(-1, -1));
+        this.episodesView.setVisibility(this.selectedTab != 2 ? 8 : 0);
+        return this.episodesView;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void selectPage(VideoPage page) {
+        if (page == null || page.cid <= 0 || page.cid == this.item.cid) {
+            return;
+        }
+        saveProgress();
+        this.currentPageCid = page.cid;
+        this.item.cid = page.cid;
+        if (page.duration > 0) {
+            this.item.durationSec = page.duration;
+        }
+        this.progressSaved = false;
+        this.initialStartMs = initialStart(getContext(), this.item);
+        this.firstFrameRendered = false;
+        this.started = false;
+        this.playbackRetry = 0;
+        if (this.episodesView != null) {
+            this.episodesView.setCurrentCid(page.cid);
+            this.episodesView.refreshProgress();
+        }
+        loadQuality(this.qualityQn);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void warmTabs() {
+        if (this.destroyed || this.closing) {
+            return;
+        }
+        if (this.openingTransition || (!this.firstFrameRendered && this.warmTabsTries < 25)) {
+            this.warmTabsTries++;
+            this.main.postDelayed(new PlayerOverlay$$ExternalSyntheticLambda12(this), 160L);
+        } else {
+            if (this.live || this.item.roomId > 0 || this.item.bvid.isEmpty()) {
+                return;
+            }
+            ensureDetail();
+            ensureRelated();
+        }
+    }
+
+    private void prefetchTabData() {
+        if (this.live || this.item.roomId > 0 || this.item.bvid == null || this.item.bvid.isEmpty()) {
+            return;
+        }
+        final String bvid = this.item.bvid;
+        this.pool.execute(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda4
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$prefetchTabData$37(bvid);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$prefetchTabData$37(String bvid) {
+        JSONArray items;
+        JSONObject value = this.extras.related(bvid);
+        if (value == null || !value.optBoolean("ok", false) || (items = value.optJSONArray("items")) == null || items.length() == 0) {
+            return;
+        }
+        final ArrayList<VideoItem> videos = new ArrayList<>();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject row = items.optJSONObject(i);
+            if (row != null) {
+                VideoItem video = VideoItem.from(row);
+                if (video.bvid != null && !video.bvid.isEmpty()) {
+                    videos.add(video);
+                }
+            }
+        }
+        this.main.post(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda51
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$prefetchTabData$36(videos);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$prefetchTabData$36(ArrayList videos) {
+        if (this.destroyed || this.closing) {
+            return;
+        }
+        for (int i = 0; i < videos.size(); i++) {
+            VideoItem video = (VideoItem) videos.get(i);
+            if (video.pic != null && !video.pic.isEmpty()) {
+                Glide.with(this).load(video.pic).preload();
+            }
+            if (i < 4) {
+                this.extras.prefetchPlay(video, NativeTheme.quality(getContext()));
+            }
         }
     }
 
     private PlayerDetailView ensureDetail() {
-        if (detailView != null) return detailView;
-        detailView = new PlayerDetailView(getContext(), api, extras, item);
-        detailView.setListener(new PlayerDetailView.Listener() {
-            @Override public void onOpenProfile(long mid) {
-                openProfile(mid);
+        if (this.detailView != null) {
+            return this.detailView;
+        }
+        this.detailView = new PlayerDetailView(getContext(), this.api, this.extras, this.item);
+        this.detailView.setListener(new PlayerDetailView.Listener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay.7
+            @Override // com.o11a1.videotest.PlayerDetailView.Listener
+            public void onOpenProfile(long mid) {
+                PlayerOverlay.this.openProfile(mid);
             }
 
-            @Override public void onOpenVideo(VideoItem value) {
-                openRelated(value);
+            @Override // com.o11a1.videotest.PlayerDetailView.Listener
+            public void onOpenVideo(VideoItem value) {
+                PlayerOverlay.this.openRelated(value);
             }
 
-            @Override public void onQuality(int qn) {
-                loadQuality(qn);
+            @Override // com.o11a1.videotest.PlayerDetailView.Listener
+            public void onQuality(int qn) {
+                PlayerOverlay.this.networkRetry = 0;
+                PlayerOverlay.this.loadQuality(qn);
             }
 
-            @Override public void onDanmaku(boolean on) {
-                danmakuOn = on;
-                danmaku.setDanmakuEnabled(on);
-                dmToggle.setTextColor(on ? 0xFFFFFFFF : 0x66FFFFFF);
+            @Override // com.o11a1.videotest.PlayerDetailView.Listener
+            public void onDanmaku(boolean on) {
+                PlayerOverlay.this.danmakuOn = on;
+                PlayerOverlay.this.danmaku.setDanmakuEnabled(on);
             }
 
-            @Override public void onLoop(boolean on) {
-                loopOn = on;
-                engine.player().setRepeatMode(on
-                    ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+            @Override // com.o11a1.videotest.PlayerDetailView.Listener
+            public void onLoop(boolean z) {
+                PlayerOverlay.this.loopOn = z;
+                PlayerOverlay.this.engine.player().setRepeatMode(z ? 1 : 0);
             }
         });
-        detailView.setOnSwipeListener(this::selectAdjacentTab);
-        detailView.setOnContentScrollListener(this::contentScrolled);
-        detailView.setPlaybackState(qualityQn, danmakuOn, loopOn);
-        contentHost.addView(detailView, 0, new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        detailView.setVisibility(selectedTab == TAB_DETAIL ? View.VISIBLE : View.GONE);
-        return detailView;
+        this.detailView.setOnSwipeListener(new PlayerOverlay$$ExternalSyntheticLambda8(this));
+        this.detailView.setOnContentScrollListener(new PlayerOverlay$$ExternalSyntheticLambda11(this));
+        this.detailView.setPlaybackState(this.qualityQn, this.danmakuOn, this.loopOn);
+        this.contentHost.addView(this.detailView, 0, new FrameLayout.LayoutParams(-1, -1));
+        this.detailView.setVisibility(this.selectedTab != 0 ? 8 : 0);
+        return this.detailView;
     }
 
     private CommentsPanelView ensureComments() {
-        if (commentsView != null) return commentsView;
-        commentsView = new CommentsPanelView(getContext(), api, extras, item.aid);
-        commentsView.setOnSwipeListener(direction -> selectAdjacentTab(direction));
-        commentsView.setOnContentScrollListener(this::contentScrolled);
-        contentHost.addView(commentsView, 0, new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        commentsView.setVisibility(selectedTab == TAB_COMMENTS ? View.VISIBLE : View.GONE);
-        return commentsView;
+        if (this.commentsView != null) {
+            return this.commentsView;
+        }
+        this.commentsView = new CommentsPanelView(getContext(), this.api, this.extras, this.item.aid);
+        this.commentsView.setOnSwipeListener(new IntConsumer() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda0
+            @Override // java.util.function.IntConsumer
+            public final void accept(int i) {
+                this.f$0.lambda$ensureComments$38(i);
+            }
+        });
+        this.commentsView.setOnContentScrollListener(new PlayerOverlay$$ExternalSyntheticLambda11(this));
+        this.contentHost.addView(this.commentsView, 0, new FrameLayout.LayoutParams(-1, -1));
+        this.commentsView.setVisibility(this.selectedTab != 1 ? 8 : 0);
+        return this.commentsView;
     }
 
     private RelatedView ensureRelated() {
-        if (relatedView != null) return relatedView;
-        relatedView = new RelatedView(getContext(), extras, item.bvid);
-        relatedView.setListener(this::openRelated);
-        relatedView.setOnSwipeListener(this::selectAdjacentTab);
-        relatedView.setOnContentScrollListener(this::contentScrolled);
-        contentHost.addView(relatedView, 0, new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        relatedView.setVisibility(selectedTab == TAB_RELATED ? View.VISIBLE : View.GONE);
-        return relatedView;
+        if (this.relatedView != null) {
+            return this.relatedView;
+        }
+        this.relatedView = new RelatedView(getContext(), this.extras, this.item.bvid);
+        this.relatedView.setListener(new RelatedView.Listener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda7
+            @Override // com.o11a1.videotest.RelatedView.Listener
+            public final void onOpenVideo(VideoItem videoItem) {
+                this.f$0.openRelated(videoItem);
+            }
+        });
+        this.relatedView.setOnSwipeListener(new PlayerOverlay$$ExternalSyntheticLambda8(this));
+        this.relatedView.setOnContentScrollListener(new PlayerOverlay$$ExternalSyntheticLambda11(this));
+        this.contentHost.addView(this.relatedView, 0, new FrameLayout.LayoutParams(-1, -1));
+        this.relatedView.setVisibility(this.selectedTab != 2 ? 8 : 0);
+        return this.relatedView;
     }
 
-    private void openRelated(VideoItem value) {
-        if (value == null) return;
-        if (onOpenVideo != null) onOpenVideo.accept(value);
-        else close();
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openRelated(VideoItem value) {
+        if (value == null) {
+            return;
+        }
+        if (this.onOpenVideo != null) {
+            this.onOpenVideo.accept(value);
+        } else {
+            close();
+        }
     }
 
-    private void openProfile(long mid) {
-        if (mid <= 0) return;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openProfile(long mid) {
+        if (mid <= 0) {
+            return;
+        }
         pauseForProfile();
-        if (onProfile != null) onProfile.accept(mid);
+        if (this.onProfile != null) {
+            this.onProfile.accept(mid);
+        }
     }
 
     void pauseForProfile() {
-        if (profilePaused) return;
-        profilePaused = true;
-        profileWasPlaying = engine.isPlaying();
-        if (profileWasPlaying) engine.pause();
+        if (this.profilePaused) {
+            return;
+        }
+        this.profilePaused = true;
+        this.profileWasPlaying = this.engine.isPlaying();
+        if (this.profileWasPlaying) {
+            this.engine.pause();
+        }
     }
 
     void resumeAfterProfile() {
-        if (!profilePaused) return;
-        profilePaused = false;
-        if (profileWasPlaying) engine.play();
+        if (!this.profilePaused) {
+            return;
+        }
+        this.profilePaused = false;
+        if (this.profileWasPlaying) {
+            this.engine.play();
+        }
     }
 
-    private void toggleFollow() {
-        final long mid = item.mid;
-        if (mid <= 0) return;
-        followButton.setEnabled(false);
-        final boolean next = !following;
-        pool.execute(() -> {
-            JSONObject value = extras.follow(mid, next);
-            main.post(() -> {
-                if (destroyed) return;
-                followButton.setEnabled(true);
-                boolean ok = value != null && value.optBoolean("ok", false);
-                if (ok) {
-                    FollowStore.set(mid, next);
-                    setFollowButton(next);
-                } else {
-                    setFollowButton(following);
-                    android.widget.Toast.makeText(getContext(),
-                        value == null ? "关注失败" : value.optString("error", "关注失败"),
-                        android.widget.Toast.LENGTH_SHORT).show();
-                }
-            });
-        });
-    }
-
-    private void refreshFollow() {
-        final long mid = item.mid;
-        if (mid <= 0) return;
-        final int token = FollowStore.beginRefresh(mid);
-        Boolean cached = FollowStore.cached(mid);
-        if (cached != null) setFollowButton(cached);
-        pool.execute(() -> {
-            JSONObject value = extras.relation(mid);
-            main.post(() -> {
-                if (destroyed) return;
-                if (value != null && value.optBoolean("ok", false)) {
-                    boolean followed = value.optBoolean("followed", false);
-                    FollowStore.applyRemote(mid, followed, token);
-                    setFollowButton(followed);
-                }
-            });
-        });
-    }
-
-    private void setFollowButton(boolean value) {
-        following = value;
-        followButton.setText(value ? "已关注" : "关注");
-        followButton.setTextColor(value ? 0xFFB9DBFF : Color.WHITE);
-        followButton.setBackground(NativeTheme.rounded(
-            value ? 0x332F7CF6 : 0x33FFFFFF, NativeTheme.dp(getContext(), 15)));
-    }
-
-    @Override public void onFollowChanged(long mid, boolean followed) {
-        if (mid == item.mid) main.post(() -> setFollowButton(followed));
-    }
-
-    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-        if (closing || destroyed) return false;
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+    @Override // android.view.ViewGroup
+    public boolean onInterceptTouchEvent(MotionEvent event) {
+        if (this.closing || this.destroyed) {
+            return false;
+        }
+        int action = event.getActionMasked();
+        if (action == 0) {
+            float x = event.getX();
             float y = event.getY();
-            if (y < statusInset || y > videoBottomPx) return false;
-            if (controlsVisible) {
-                if (y >= panelTopPx) return false;
-                if (y <= topBarBottomPx) return false;
-                if (playButton.getVisibility() == View.VISIBLE
-                    && playButton.getAlpha() > 0.4f) {
+            this.landscapeStage = isLandscapeNow();
+            if (this.landscapeStage) {
+                this.videoBottomPx = getHeight();
+            }
+            Log.d(TAG, "intercept down x=" + x + " y=" + y + " fs=" + this.portraitFullscreen + " land=" + this.landscapeStage + " bottom=" + this.videoBottomPx + " panel=" + this.panelTopPx);
+            if (!this.landscapeStage && !this.portraitFullscreen && y > this.videoBottomPx && inEdgeGestureLane(x)) {
+                this.contentSwipePending = true;
+                this.contentSwipeStartX = x;
+                this.contentSwipeStartY = y;
+                this.contentSwipeStartAt = System.currentTimeMillis();
+                return false;
+            }
+            int n = this.landscapeStage ? 0 : this.statusInset;
+            if (y < n || y > this.videoBottomPx) {
+                return false;
+            }
+            if (this.controlsVisible) {
+                if (y >= this.panelTopPx && (this.landscapeStage || !inEdgeGestureLane(x))) {
+                    return false;
+                }
+                if (this.playButton.getVisibility() == 0 && this.playButton.getAlpha() > 0.4f) {
                     int[] location = new int[2];
-                    playButton.getLocationInWindow(location);
-                    float px = location[0] + playButton.getWidth() / 2f;
-                    float py = location[1] + playButton.getHeight() / 2f;
-                    if (Math.abs(event.getRawX() - px) < playButton.getWidth() / 2f
-                        && Math.abs(event.getRawY() - py) < playButton.getHeight() / 2f) {
+                    this.playButton.getLocationInWindow(location);
+                    float px = location[0] + (this.playButton.getWidth() / 2.0f);
+                    float py = location[1] + (this.playButton.getHeight() / 2.0f);
+                    if (Math.abs(event.getRawX() - px) < this.playButton.getWidth() / 2.0f && Math.abs(event.getRawY() - py) < this.playButton.getHeight() / 2.0f) {
                         return false;
                     }
                 }
             }
-            videoGestureTracked = true;
+            this.videoGestureTracked = true;
             return true;
+        }
+        if (action == 2 && this.contentSwipePending) {
+            float dx = event.getX() - this.contentSwipeStartX;
+            float dy = event.getY() - this.contentSwipeStartY;
+            float slop = NativeTheme.dp(getContext(), 12.0f);
+            if (dy <= slop || dy <= Math.abs(dx) * 1.15f) {
+                if (Math.abs(dx) > slop || dy < (-slop)) {
+                    this.contentSwipePending = false;
+                }
+                return false;
+            }
+            this.contentSwipePending = false;
+            beginVideoTouch(this.contentSwipeStartX, this.contentSwipeStartY, this.contentSwipeStartAt);
+            this.videoGestureTracked = true;
+            cancelPortraitStageAnimation();
+            this.sidePullLandscape = true;
+            this.gestureOffset = slop;
+            this.sidePullProgress = portraitStageProgressFor(dy - this.gestureOffset);
+            applyPortraitStageFraction(this.sidePullProgress);
+            return true;
+        }
+        if (action == 1 || action == 3) {
+            this.contentSwipePending = false;
         }
         return false;
     }
 
-    @Override public boolean onTouchEvent(MotionEvent event) {
-        if (!videoGestureTracked) return super.onTouchEvent(event);
+    @Override // android.view.View
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!this.videoGestureTracked) {
+            return super.onTouchEvent(event);
+        }
         boolean handled = onVideoTouch(this, event);
-        if (event.getActionMasked() == MotionEvent.ACTION_UP
-            || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-            videoGestureTracked = false;
+        if (event.getActionMasked() == 1 || event.getActionMasked() == 3) {
+            this.videoGestureTracked = false;
         }
         return handled;
     }
 
     void setPipMode(boolean pip) {
         if (pip) {
-            FrameLayout.LayoutParams stageParams =
-                (FrameLayout.LayoutParams) videoStage.getLayoutParams();
+            FrameLayout.LayoutParams stageParams = (FrameLayout.LayoutParams) this.videoStage.getLayoutParams();
             stageParams.topMargin = 0;
-            stageParams.height = LayoutParams.MATCH_PARENT;
-            videoStage.setLayoutParams(stageParams);
-            FrameLayout.LayoutParams contentParams =
-                (FrameLayout.LayoutParams) contentHost.getLayoutParams();
+            stageParams.height = -1;
+            this.videoStage.setLayoutParams(stageParams);
+            FrameLayout.LayoutParams contentParams = (FrameLayout.LayoutParams) this.contentHost.getLayoutParams();
             contentParams.topMargin = 0;
             contentParams.height = 0;
-            contentHost.setLayoutParams(contentParams);
-            contentHost.setVisibility(View.GONE);
-            topBar.setVisibility(View.GONE);
-            bottomPanel.setVisibility(View.GONE);
-            seekBubble.setVisibility(View.GONE);
-            playButton.setVisibility(View.GONE);
-            poster.setVisibility(View.GONE);
-            danmaku.setVisibility(View.GONE);
-            liveChat.setVisibility(View.GONE);
-            dim.setVisibility(View.GONE);
-            setBackgroundColor(Color.BLACK);
-        } else {
-            layoutStage();
-            contentHost.setVisibility(View.VISIBLE);
-            topBar.setVisibility(View.VISIBLE);
-            bottomPanel.setVisibility(controlsVisible ? View.VISIBLE : View.GONE);
-            playButton.setVisibility(View.VISIBLE);
-            dim.setVisibility(View.VISIBLE);
-            danmaku.setVisibility(danmakuOn ? View.VISIBLE : View.GONE);
-            liveChat.setVisibility(live ? View.VISIBLE : View.GONE);
-            setBackgroundColor(NativeTheme.surface(getContext()));
+            this.contentHost.setLayoutParams(contentParams);
+            this.contentHost.setVisibility(8);
+            this.bottomPanel.setVisibility(8);
+            this.seekBubble.setVisibility(8);
+            this.playButton.setVisibility(8);
+            this.poster.setVisibility(8);
+            this.danmaku.setVisibility(8);
+            this.liveChat.setVisibility(8);
+            this.dim.setVisibility(8);
+            this.videoBackdrop.setVisibility(8);
+            this.coverBackdrop.setVisibility(8);
+            setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
+            return;
         }
+        layoutStage();
+        this.contentHost.setVisibility(this.portraitFullscreen ? 8 : 0);
+        this.bottomPanel.setVisibility(this.controlsVisible ? 0 : 8);
+        this.playButton.setVisibility(0);
+        this.dim.setVisibility(0);
+        this.videoBackdrop.setVisibility(0);
+        this.coverBackdrop.setVisibility(0);
+        this.danmaku.setVisibility(this.danmakuOn ? 0 : 8);
+        this.liveChat.setVisibility(this.live ? 0 : 8);
+        setBackgroundColor(NativeTheme.surface(getContext()));
     }
 
     boolean isPlaying() {
-        return engine.isPlaying();
+        return this.engine.isPlaying();
+    }
+
+    @Override // android.view.ViewGroup, android.view.View
+    protected void onAttachedToWindow() {
+        View surface;
+        super.onAttachedToWindow();
+        if (this.panelBlur != null && (surface = this.engine.videoSurface()) != null) {
+            this.panelBlur.setSource(surface);
+        }
+    }
+
+    private boolean isLandscapeNow() {
+        return getWidth() > getHeight();
+    }
+
+    boolean isFastClose() {
+        return this.fastClose;
+    }
+
+    boolean handleSystemBack() {
+        Log.i("O11A1Back", "player back closing=" + this.closing + " w=" + getWidth() + " h=" + getHeight() + " land=" + this.landscapeStage + " connecting=" + this.connecting + " first=" + this.firstFrameRendered);
+        if (this.closing) {
+            return true;
+        }
+        if (isLandscapeNow()) {
+            returnToHalfScreen();
+            return true;
+        }
+        if (this.portraitFullscreen) {
+            exitPortraitFullscreen();
+            return true;
+        }
+        close();
+        return true;
     }
 
     void close() {
-        if (closing) return;
-        closing = true;
-        saveProgress();
-        stopLiveChat();
-        if (handedOff) {
-            animateReturnToFeed();
+        Log.i("O11A1Back", "player close start closing=" + this.closing + " connecting=" + this.connecting + " first=" + this.firstFrameRendered + " handed=" + this.handedOff);
+        if (this.closing) {
             return;
         }
-        engine.stop();
-        onClose.run();
+        cancelLongPressSpeed();
+        Haptics.tap(this);
+        this.closing = true;
+        saveProgress();
+        stopLiveChat();
+        if (this.dismissFromPull) {
+            this.engine.stop();
+            animateDismiss();
+            return;
+        }
+        int playbackState = this.engine.player().getPlaybackState();
+        if (this.connecting || !this.firstFrameRendered || playbackState == 2) {
+            Log.i("O11A1Back", "fast close while loading");
+            this.fastClose = true;
+            this.onClose.run();
+            Log.i("O11A1Back", "fast close returned");
+            return;
+        }
+        if (this.handedOff && (this.sourceView instanceof ImmersiveFeedView.ImmersivePageView)) {
+            animateReturnToFeed();
+        } else {
+            this.engine.stop();
+            animateDismiss();
+        }
+    }
+
+    private void animateDismiss() {
+        float direction = this.dismissDirection;
+        int width = getWidth();
+        int height = getHeight();
+        if (this.destroyed || width <= 0 || height <= 0) {
+            this.onClose.run();
+            return;
+        }
+        animate().cancel();
+        if (this.dismissFromPull) {
+            final float startY = getTranslationY();
+            final float endY = height;
+            float remaining = Math.max(0.0f, endY - startY) / Math.max(1.0f, height);
+            setAlpha(1.0f);
+            ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
+            animator.setDuration(Math.max(140, Math.round((280.0f * remaining) + 130.0f)));
+            animator.setInterpolator(new DecelerateInterpolator(1.5f));
+            animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda33
+                @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+                public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                    this.f$0.lambda$animateDismiss$39(startY, endY, valueAnimator);
+                }
+            });
+            animator.addListener(new AnimatorListenerAdapter() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay.8
+                @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+                public void onAnimationEnd(Animator animation) {
+                    PlayerOverlay.this.onClose.run();
+                }
+            });
+            animator.start();
+            return;
+        }
+        setTranslationY(0.0f);
+        final float startX = getTranslationX();
+        if (startX < -1.0f) {
+            direction = -1.0f;
+        } else if (startX > 1.0f) {
+            direction = 1.0f;
+        }
+        if (direction == 0.0f) {
+            direction = 1.0f;
+        }
+        final float endX = width * direction;
+        final float alphaStart = getAlpha();
+        float remaining2 = Math.min(1.0f, Math.abs(endX - startX) / Math.max(1.0f, width));
+        ValueAnimator animator2 = ValueAnimator.ofFloat(0.0f, 1.0f);
+        animator2.setDuration(Math.max(140, Math.round((210.0f * remaining2) + 150.0f)));
+        animator2.setInterpolator(new DecelerateInterpolator(1.4f));
+        animator2.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda44
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                this.f$0.lambda$animateDismiss$40(startX, endX, alphaStart, valueAnimator);
+            }
+        });
+        animator2.addListener(new AnimatorListenerAdapter() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay.9
+            @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+            public void onAnimationEnd(Animator animation) {
+                PlayerOverlay.this.onClose.run();
+            }
+        });
+        animator2.start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$animateDismiss$39(float startY, float endY, ValueAnimator a) {
+        float t = ((Float) a.getAnimatedValue()).floatValue();
+        setTranslationY(((endY - startY) * t) + startY);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$animateDismiss$40(float startX, float endX, float alphaStart, ValueAnimator a) {
+        float t = ((Float) a.getAnimatedValue()).floatValue();
+        setTranslationX(((endX - startX) * t) + startX);
+        setAlpha((1.0f - t) * alphaStart);
     }
 
     String immersiveBvid() {
-        return item.bvid;
+        return this.item.bvid;
     }
 
     ImmersiveFeedView.Handoff takeImmersiveHandback() {
-        if (!handedOff || !returningToFeed) return null;
+        if (!this.handedOff || !this.returningToFeed) {
+            return null;
+        }
         ImmersiveFeedView.Handoff handoff = new ImmersiveFeedView.Handoff();
-        handoff.engine = engine;
-        handoff.bvid = item.bvid;
-        handoff.cid = item.cid;
-        handoff.positionMs = Math.max(0, engine.player().getCurrentPosition());
-        handoff.durationMs = Math.max(0, engine.player().getDuration());
-        handoff.quality = qualityQn;
-        handoff.qualityLabel = quality.getText() == null ? "" : quality.getText().toString();
-        handedBack = true;
+        handoff.engine = this.engine;
+        handoff.bvid = this.item.bvid;
+        handoff.cid = this.item.cid;
+        handoff.positionMs = Math.max(0L, this.engine.player().getCurrentPosition());
+        handoff.durationMs = Math.max(0L, this.engine.player().getDuration());
+        handoff.quality = this.qualityQn;
+        handoff.qualityLabel = qualityLabel(this.qualityQn);
+        this.handedBack = true;
         return handoff;
     }
 
     private void applyImmersiveEdgeProgress(float p) {
-        FrameLayout.LayoutParams params =
-            (FrameLayout.LayoutParams) videoStage.getLayoutParams();
-        params.topMargin = Math.round(edgeCloseStartTop * (1f - p));
-        params.height = Math.round(edgeCloseStartHeight
-            + (getHeight() - edgeCloseStartHeight) * p);
-        videoStage.setLayoutParams(params);
-        contentHost.setAlpha(Math.max(0f, 1f - p * 1.4f));
-        topBar.setAlpha(0f);
-        bottomPanel.setAlpha(0f);
-        playButton.setAlpha(0f);
-        loadingPill.setAlpha(0f);
-        dim.setAlpha(Math.max(0f, 1f - p * 0.9f));
+        applyPortraitStageFraction(p);
+        this.bottomPanel.setAlpha(0.0f);
+        this.playButton.setAlpha(0.0f);
+        this.loadingPill.setAlpha(0.0f);
+        this.dim.setAlpha(Math.max(0.0f, 1.0f - (0.9f * p)));
     }
 
     private void cancelImmersiveEdgeClose() {
-        FrameLayout.LayoutParams params =
-            (FrameLayout.LayoutParams) videoStage.getLayoutParams();
-        params.topMargin = edgeCloseStartTop;
-        params.height = edgeCloseStartHeight;
-        videoStage.setLayoutParams(params);
-        contentHost.setAlpha(1f);
-        topBar.setAlpha(controlsVisible ? 1f : 0f);
-        bottomPanel.setAlpha(controlsVisible ? 1f : 0f);
-        playButton.setAlpha(engine.isPlaying() ? 0f : 1f);
-        loadingPill.setAlpha(1f);
-        dim.setAlpha(1f);
+        animatePortraitStageTo(0.0f);
     }
 
     private void animateReturnToFeed() {
-        if (destroyed || getHeight() <= 0) {
-            onClose.run();
+        if (this.destroyed || getHeight() <= 0) {
+            this.onClose.run();
             return;
         }
-        returningToFeed = true;
-        if (openingAnimator != null) {
-            openingAnimator.cancel();
-            openingAnimator = null;
+        this.returningToFeed = true;
+        if (this.openingAnimator != null) {
+            this.openingAnimator.cancel();
+            this.openingAnimator = null;
         }
-        openingTransition = false;
+        this.openingTransition = false;
         animate().cancel();
-        setTranslationX(0f);
-        setAlpha(1f);
-        videoStage.setTranslationY(0f);
-        contentHost.setTranslationY(0f);
-        bottomPanel.setTranslationY(0f);
-        FrameLayout.LayoutParams params =
-            (FrameLayout.LayoutParams) videoStage.getLayoutParams();
+        setTranslationX(0.0f);
+        setTranslationY(0.0f);
+        setAlpha(1.0f);
+        this.videoStage.setTranslationY(0.0f);
+        this.contentHost.setTranslationY(0.0f);
+        this.bottomPanel.setTranslationY(0.0f);
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) this.videoStage.getLayoutParams();
         final int startTop = params.topMargin;
         final int startHeight = params.height;
-        final int finalTop = 0;
         final int finalHeight = getHeight();
-        bringChildToFront(videoStage);
-        contentHost.setAlpha(0f);
-        topBar.setAlpha(0f);
-        bottomPanel.setAlpha(0f);
-        playButton.setAlpha(0f);
-        loadingPill.setAlpha(0f);
-        danmakuLogPanel.setVisibility(View.GONE);
-        dim.setAlpha(0f);
-        engine.play();
-        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(400L);
+        bringChildToFront(this.videoStage);
+        this.contentHost.setAlpha(0.0f);
+        this.bottomPanel.setAlpha(0.0f);
+        this.playButton.setAlpha(0.0f);
+        this.loadingPill.setAlpha(0.0f);
+        this.danmakuLogPanel.setVisibility(8);
+        this.dim.setAlpha(0.0f);
+        this.engine.play();
+        ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        float remainingHeight = Math.abs(finalHeight - startHeight) / Math.max(1, finalHeight);
+        animator.setDuration(Math.max(150, Math.round((300.0f * remainingHeight) + 150.0f)));
         animator.setInterpolator(new DecelerateInterpolator(1.4f));
-        animator.addUpdateListener(animation -> {
-            float t = animation.getAnimatedFraction();
-            FrameLayout.LayoutParams value =
-                (FrameLayout.LayoutParams) videoStage.getLayoutParams();
-            value.topMargin = Math.round(startTop + (finalTop - startTop) * t);
-            value.height = Math.round(startHeight + (finalHeight - startHeight) * t);
-            videoStage.setLayoutParams(value);
-            contentHost.setAlpha(0f);
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda2
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                this.f$0.lambda$animateReturnToFeed$41(startTop, startHeight, finalHeight, valueAnimator);
+            }
         });
         animator.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) {
-                contentHost.setAlpha(0f);
-                onClose.run();
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay.10
+            @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+            public void onAnimationEnd(Animator animation) {
+                PlayerOverlay.this.contentHost.setAlpha(0.0f);
+                PlayerOverlay.this.onClose.run();
             }
         });
         animator.start();
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$animateReturnToFeed$41(int startTop, int startHeight, int finalHeight, ValueAnimator animation) {
+        float t = ((Float) animation.getAnimatedValue()).floatValue();
+        FrameLayout.LayoutParams value = (FrameLayout.LayoutParams) this.videoStage.getLayoutParams();
+        value.topMargin = Math.round(startTop + ((0 - startTop) * t));
+        value.height = Math.round(startHeight + ((finalHeight - startHeight) * t));
+        this.videoStage.setLayoutParams(value);
+        this.contentHost.setAlpha(0.0f);
+    }
+
     private void saveProgress() {
-        if (progressSaved) return;
-        progressSaved = true;
-        long position = engine.player().getCurrentPosition();
-        long duration = engine.player().getDuration();
-        if (duration <= 0) duration = durationMs;
-        if (position > 0) WatchStore.save(item.bvid, position, duration);
+        long duration;
+        if (this.progressSaved) {
+            return;
+        }
+        this.progressSaved = true;
+        long position = this.engine.player().getCurrentPosition();
+        long duration2 = this.engine.player().getDuration();
+        if (duration2 > 0) {
+            duration = duration2;
+        } else {
+            duration = this.durationMs;
+        }
+        if (position > 0) {
+            WatchStore.save(this.item.bvid, this.item.cid, position, duration);
+        }
+        if (position >= 1000 && duration > 0) {
+            reportWatchHistory((int) (position / 1000));
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void reportWatchHistory(final int seconds) {
+        if (this.live || this.item.roomId > 0 || this.item.aid <= 0 || this.item.cid <= 0 || seconds < 1) {
+            return;
+        }
+        final long aid = this.item.aid;
+        final long cid = this.item.cid;
+        try {
+            this.pool.execute(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda10
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$reportWatchHistory$42(aid, cid, seconds);
+                }
+            });
+        } catch (Throwable th) {
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$reportWatchHistory$42(long aid, long cid, int seconds) {
+        this.extras.reportHistory(aid, cid, seconds);
     }
 
     void destroy() {
-        if (destroyed) return;
-        destroyed = true;
+        if (this.destroyed) {
+            return;
+        }
+        Log.i("O11A1Back", "destroy start");
+        cancelLongPressSpeed();
+        this.destroyed = true;
+        this.progressTicking = false;
+        Choreographer.getInstance().removeFrameCallback(this.progressTicker);
         saveProgress();
         stopLiveChat();
-        FollowStore.removeListener(this);
-        if (detailView != null) detailView.destroy();
-        if (commentsView != null) commentsView.destroy();
-        if (relatedView != null) relatedView.destroy();
-        if (danmakuDialog != null) {
-            danmakuDialog.dismiss();
-            danmakuDialog = null;
+        if (this.detailView != null) {
+            this.detailView.destroy();
         }
-        danmaku.destroy();
-        if (!handedBack) engine.release();
-        pool.shutdownNow();
-        main.removeCallbacksAndMessages(null);
+        if (this.commentsView != null) {
+            this.commentsView.destroy();
+        }
+        if (this.relatedView != null) {
+            this.relatedView.destroy();
+        }
+        if (this.danmakuDialog != null) {
+            this.danmakuDialog.dismiss();
+            this.danmakuDialog = null;
+        }
+        Log.i("O11A1Back", "destroy child views");
+        this.danmaku.destroy();
+        Log.i("O11A1Back", "destroy danmaku done");
+        Activity host = activity();
+        if (host != null) {
+            WindowManager.LayoutParams params = host.getWindow().getAttributes();
+            if (params.screenBrightness >= 0.0f) {
+                params.screenBrightness = -1.0f;
+                host.getWindow().setAttributes(params);
+            }
+        }
+        if (!this.handedBack) {
+            Log.i("O11A1Back", "destroy engine.release start");
+            this.engine.release();
+            Log.i("O11A1Back", "destroy engine.release done");
+        }
+        this.pool.shutdownNow();
+        this.playbackPool.shutdownNow();
+        this.main.removeCallbacksAndMessages(null);
+        Log.i("O11A1Back", "destroy done");
     }
 
     private void startLiveChat() {
-        if (liveChatClient != null || item.roomId <= 0) return;
-        liveChatClient = new LiveChatClient();
-        pool.execute(() -> {
-            JSONObject info = extras.liveDanmuInfo(item.roomId);
-            final String token = info == null ? "" : info.optString("token", "");
-            final String host = info == null ? "" : info.optString("host", "");
-            final int port = info == null ? 443 : info.optInt("wssPort", 443);
-            main.post(() -> {
-                if (destroyed || closing || token.isEmpty() || host.isEmpty()) return;
-                LiveChatClient client = liveChatClient;
-                if (client == null) return;
-                client.connect(item.roomId, token, host, port, new LiveChatClient.Listener() {
-                    @Override public void onMessage(String user, String text) {
-                        appendLiveChat(user, text);
-                    }
-
-                    @Override public void onClosed() {}
-                });
-            });
+        if (this.liveChatClient != null || this.item.roomId <= 0) {
+            return;
+        }
+        this.liveChatClient = new LiveChatClient();
+        this.pool.execute(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda19
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$startLiveChat$44();
+            }
         });
     }
 
-    private void appendLiveChat(String user, String text) {
-        if (destroyed || text == null || text.isEmpty()) return;
-        liveMessages.add(new String[]{user == null || user.isEmpty() ? "观众" : user, text});
-        while (liveMessages.size() > 5) liveMessages.remove(0);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startLiveChat$44() {
+        JSONObject info = this.extras.liveDanmuInfo(this.item.roomId);
+        final String token = info == null ? "" : info.optString("token", "");
+        final String host = info != null ? info.optString("host", "") : "";
+        final int port = info != null ? info.optInt("wssPort", 443) : 443;
+        this.main.post(new Runnable() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay$$ExternalSyntheticLambda45
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$startLiveChat$43(token, host, port);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startLiveChat$43(String token, String host, int port) {
+        LiveChatClient client;
+        if (this.destroyed || this.closing || token.isEmpty() || host.isEmpty() || (client = this.liveChatClient) == null) {
+            return;
+        }
+        client.connect(this.item.roomId, token, host, port, new LiveChatClient.Listener() {
+        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.o11a1.videotest.PlayerOverlay.11
+            @Override // com.o11a1.videotest.LiveChatClient.Listener
+            public void onMessage(String user, String text) {
+                PlayerOverlay.this.appendLiveChat(user, text);
+            }
+
+            @Override // com.o11a1.videotest.LiveChatClient.Listener
+            public void onClosed() {
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void appendLiveChat(String user, String text) {
+        if (this.destroyed || text == null || text.isEmpty()) {
+            return;
+        }
+        List<String[]> list = this.liveMessages;
+        String[] strArr = new String[2];
+        strArr[0] = (user == null || user.isEmpty()) ? "观众" : user;
+        strArr[1] = text;
+        list.add(strArr);
+        while (this.liveMessages.size() > 5) {
+            this.liveMessages.remove(0);
+        }
         renderLiveChat();
     }
 
     private void renderLiveChat() {
-        liveChat.removeAllViews();
-        for (String[] message : liveMessages) {
+        this.liveChat.removeAllViews();
+        for (String[] message : this.liveMessages) {
             TextView line = new TextView(getContext());
             String prefix = message[0] + "：";
-            android.text.SpannableString value =
-                new android.text.SpannableString(prefix + message[1]);
-            value.setSpan(new android.text.style.ForegroundColorSpan(0xFF8FC4FF),
-                0, prefix.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            SpannableString value = new SpannableString(prefix + message[1]);
+            value.setSpan(new ForegroundColorSpan(-7355137), 0, prefix.length(), 33);
             line.setText(value);
-            line.setTextColor(Color.WHITE);
-            line.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            line.setTextColor(-1);
+            line.setTextSize(2, 11.0f);
+            line.setTypeface(NativeTheme.bodyTypeface());
             line.setMaxLines(1);
-            line.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            line.setShadowLayer(2f, 0f, 0f, Color.BLACK);
-            liveChat.addView(line);
+            line.setEllipsize(TextUtils.TruncateAt.END);
+            line.setShadowLayer(2.0f, 0.0f, 0.0f, ViewCompat.MEASURED_STATE_MASK);
+            this.liveChat.addView(line);
         }
     }
 
     private void stopLiveChat() {
-        LiveChatClient client = liveChatClient;
-        liveChatClient = null;
-        if (client != null) client.close();
-        liveMessages.clear();
-        liveChat.removeAllViews();
-    }
-
-    private void showDanmakuInput() {
-        final android.widget.EditText input = new android.widget.EditText(getContext());
-        input.setHint("发一条弹幕");
-        input.setSingleLine(true);
-        input.setTextColor(NativeTheme.foreground(getContext()));
-        input.setHintTextColor(NativeTheme.tertiary(getContext()));
-        int pad = NativeTheme.dp(getContext(), 12);
-        input.setPadding(pad, pad / 2, pad, pad / 2);
-        new android.app.AlertDialog.Builder(getContext())
-            .setTitle("发弹幕")
-            .setView(input)
-            .setPositiveButton("发送", (dialog, which) -> {
-                String text = input.getText().toString().trim();
-                if (text.isEmpty()) return;
-                danmaku.send(text, engine.player().getCurrentPosition());
-            })
-            .setNegativeButton("取消", null)
-            .show();
+        LiveChatClient client = this.liveChatClient;
+        this.liveChatClient = null;
+        if (client != null) {
+            client.close();
+        }
+        this.liveMessages.clear();
+        this.liveChat.removeAllViews();
     }
 }

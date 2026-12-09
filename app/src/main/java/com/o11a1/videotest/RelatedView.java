@@ -1,307 +1,340 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-
+import androidx.core.view.GravityCompat;
 import com.bumptech.glide.Glide;
-
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.IntConsumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-
-/** Recommendation page under the player, equivalent to iOS RelatedViewController. */
+/* JADX INFO: loaded from: classes3.dex */
 final class RelatedView extends FrameLayout {
-    interface Listener {
-        void onOpenVideo(VideoItem item);
-    }
-
     private final Context context;
+    private boolean destroyed;
     private final BiliExtras extras;
+    private Listener listener;
+    private final Handler main;
+    private final ExecutorService pool;
+    private ContentScrollListener scrollListener;
     private final LinearLayout stack;
     private final TextView status;
-    private final ExecutorService pool = Executors.newSingleThreadExecutor();
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private Listener listener;
-    private ContentScrollListener scrollListener;
-    private java.util.function.IntConsumer swipeListener;
-    private float swipeDownX = 0;
-    private float swipeDownY = 0;
-    private boolean swipeTracking = false;
-    private boolean swipeHorizontal = false;
-    private boolean destroyed = false;
+    private float swipeDownX;
+    private float swipeDownY;
+    private boolean swipeHorizontal;
+    private IntConsumer swipeListener;
+    private boolean swipeTracking;
+
+    interface Listener {
+        void onOpenVideo(VideoItem videoItem);
+    }
 
     RelatedView(Context context, BiliExtras extras, String bvid) {
         super(context);
+        this.pool = Executors.newSingleThreadExecutor();
+        this.main = new Handler(Looper.getMainLooper());
+        this.swipeDownX = 0.0f;
+        this.swipeDownY = 0.0f;
+        this.swipeTracking = false;
+        this.swipeHorizontal = false;
+        this.destroyed = false;
         this.context = context;
         this.extras = extras;
         setBackgroundColor(NativeTheme.surface(context));
-
         ScrollView scroll = new ScrollView(context);
         scroll.setClipToPadding(false);
-        scroll.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-            int dy = scrollY - oldScrollY;
-            if (dy != 0 && scrollListener != null) {
-                scrollListener.onContentScroll(dy, scrollY);
+        scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+        final RelatedView f$0 = RelatedView.this; // from class: com.o11a1.videotest.RelatedView$$ExternalSyntheticLambda1
+            @Override // android.view.View.OnScrollChangeListener
+            public final void onScrollChange(View view, int i, int i2, int i3, int i4) {
+                this.f$0.lambda$new$0(view, i, i2, i3, i4);
             }
         });
-        scroll.setPadding(0, NativeTheme.dp(context, 56), 0,
-            NativeTheme.dp(context, 140));
-        addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
+        scroll.setPadding(0, NativeTheme.dp(context, 56.0f), 0, NativeTheme.dp(context, 96.0f));
+        FrameLayout contentHost = new FrameLayout(context);
+        contentHost.setBackgroundColor(NativeTheme.surface(context));
+        contentHost.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        addView(contentHost, new FrameLayout.LayoutParams(-1, -1));
         FrostedBackdropView headerBlur = new FrostedBackdropView(context);
-        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
-        headerBlurParams.gravity = Gravity.TOP;
+        headerBlur.setSource(contentHost);
+        headerBlur.setSolidColor(NativeTheme.solidGlassColor(context));
+        headerBlur.setFrameIntervalMs(30L);
+        headerBlur.setBlurRadiusDp(44.0f);
+        headerBlur.setGpuBlurEnabled(false);
+        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 56.0f));
+        headerBlurParams.gravity = 48;
         addView(headerBlur, headerBlurParams);
-
         FrameLayout headerBar = new FrameLayout(context);
-        headerBar.setBackgroundColor(NativeTheme.isDark(context)
-            ? 0x94000000 : 0x57FFFFFF);
-        FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, NativeTheme.dp(context, 56));
-        headerParams.gravity = Gravity.TOP;
+        headerBar.setBackgroundColor(NativeTheme.glassBarColor(context));
+        FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 56.0f));
+        headerParams.gravity = 48;
         addView(headerBar, headerParams);
         TextView headerTitle = new TextView(context);
         headerTitle.setText("推荐");
         headerTitle.setTextColor(NativeTheme.foreground(context));
-        headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        headerTitle.setTypeface(NativeTheme.titleTypeface());
-        headerTitle.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout.LayoutParams headerTitleParams = new FrameLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT);
-        headerTitleParams.leftMargin = NativeTheme.dp(context, 18);
+        headerTitle.setTextSize(2, 15.0f);
+        headerTitle.setTypeface(NativeTheme.bodyTypeface());
+        headerTitle.setGravity(16);
+        FrameLayout.LayoutParams headerTitleParams = new FrameLayout.LayoutParams(-2, -1);
+        headerTitleParams.leftMargin = NativeTheme.dp(context, 18.0f);
         headerBar.addView(headerTitle, headerTitleParams);
         View headerLine = new View(context);
         headerLine.setBackgroundColor(NativeTheme.hairline(context));
-        FrameLayout.LayoutParams headerLineParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, Math.max(1, NativeTheme.dp(context, 0.5f)));
-        headerLineParams.gravity = Gravity.BOTTOM;
-        headerLineParams.leftMargin = NativeTheme.dp(context, 18);
-        headerLineParams.rightMargin = NativeTheme.dp(context, 18);
+        FrameLayout.LayoutParams headerLineParams = new FrameLayout.LayoutParams(-1, Math.max(1, NativeTheme.dp(context, 0.5f)));
+        headerLineParams.gravity = 80;
+        headerLineParams.leftMargin = NativeTheme.dp(context, 18.0f);
+        headerLineParams.rightMargin = NativeTheme.dp(context, 18.0f);
         headerBar.addView(headerLine, headerLineParams);
-
-        stack = new LinearLayout(context);
-        stack.setOrientation(LinearLayout.VERTICAL);
-        stack.setPadding(NativeTheme.dp(context, 10), NativeTheme.dp(context, 4),
-            NativeTheme.dp(context, 10), NativeTheme.dp(context, 24));
-        scroll.addView(stack, new ScrollView.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        status = new TextView(context);
-        status.setText("正在加载推荐…");
-        status.setTextColor(NativeTheme.secondary(context));
-        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(0, NativeTheme.dp(context, 24), 0, 0);
-        stack.addView(status);
-
+        this.stack = new LinearLayout(context);
+        this.stack.setOrientation(1);
+        this.stack.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 4.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 16.0f));
+        scroll.addView(this.stack, new FrameLayout.LayoutParams(-1, -2));
+        this.status = new TextView(context);
+        this.status.setText("正在加载推荐…");
+        this.status.setTextColor(NativeTheme.secondary(context));
+        this.status.setTextSize(2, 11.0f);
+        this.status.setGravity(17);
+        this.status.setPadding(0, NativeTheme.dp(context, 24.0f), 0, 0);
+        this.stack.addView(this.status);
         load(bvid);
     }
 
-    void setListener(Listener value) {
-        listener = value;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0(View view, int scrollX, int scrollY, int oldScrollX, int oldScrollY) {
+        final RelatedView f$0 = RelatedView.this;
+        int dy = scrollY - oldScrollY;
+        if (dy != 0 && this.scrollListener != null) {
+            this.scrollListener.onContentScroll(dy, scrollY);
+        }
     }
 
-    void setOnSwipeListener(java.util.function.IntConsumer value) {
-        swipeListener = value;
+    void setListener(Listener value) {
+        this.listener = value;
+    }
+
+    void setOnSwipeListener(IntConsumer value) {
+        this.swipeListener = value;
     }
 
     void setOnContentScrollListener(ContentScrollListener value) {
-        scrollListener = value;
+        this.scrollListener = value;
     }
 
-    @Override public boolean onInterceptTouchEvent(android.view.MotionEvent event) {
+    @Override // android.view.ViewGroup
+    public boolean onInterceptTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
-            case android.view.MotionEvent.ACTION_DOWN:
-                swipeDownX = event.getX();
-                swipeDownY = event.getY();
-                swipeTracking = true;
-                swipeHorizontal = false;
+            case 0:
+                this.swipeDownX = event.getX();
+                this.swipeDownY = event.getY();
+                this.swipeTracking = true;
+                this.swipeHorizontal = false;
                 return false;
-            case android.view.MotionEvent.ACTION_MOVE:
-                if (!swipeTracking) return false;
-                float dx = event.getX() - swipeDownX;
-                float dy = event.getY() - swipeDownY;
-                float slop = NativeTheme.dp(context, 14);
-                if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.4f) {
-                    swipeHorizontal = true;
-                    return true;
-                }
-                return false;
+            case 1:
             default:
                 return false;
-        }
-    }
-
-    @Override public boolean onTouchEvent(android.view.MotionEvent event) {
-        if (!swipeHorizontal) return super.onTouchEvent(event);
-        switch (event.getActionMasked()) {
-            case android.view.MotionEvent.ACTION_MOVE:
-                return true;
-            case android.view.MotionEvent.ACTION_UP:
-            case android.view.MotionEvent.ACTION_CANCEL:
-                float dx = event.getX() - swipeDownX;
-                if (Math.abs(dx) > NativeTheme.dp(context, 40) && swipeListener != null) {
-                    swipeListener.accept(dx < 0 ? 1 : -1);
+            case 2:
+                if (!this.swipeTracking) {
+                    return false;
                 }
-                swipeHorizontal = false;
-                swipeTracking = false;
-                return true;
-            default:
+                float dx = event.getX() - this.swipeDownX;
+                float dy = event.getY() - this.swipeDownY;
+                float slop = NativeTheme.dp(this.context, 14.0f);
+                if (Math.abs(dx) <= slop || Math.abs(dx) <= Math.abs(dy) * 1.4f) {
+                    return false;
+                }
+                this.swipeHorizontal = true;
                 return true;
         }
     }
 
-    private void load(String bvid) {
-        pool.execute(() -> {
-            JSONObject value = extras.related(bvid);
-            main.post(() -> {
-                if (destroyed) return;
-                if (value == null || !value.optBoolean("ok", false)) {
-                    status.setText(value == null ? "推荐加载失败"
-                        : value.optString("error", "推荐加载失败"));
-                    return;
+    @Override // android.view.View
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!this.swipeHorizontal) {
+            return super.onTouchEvent(event);
+        }
+        switch (event.getActionMasked()) {
+            case 1:
+            case 3:
+                float dx = event.getX() - this.swipeDownX;
+                if (Math.abs(dx) > NativeTheme.dp(this.context, 40.0f) && this.swipeListener != null) {
+                    this.swipeListener.accept(dx < 0.0f ? 1 : -1);
                 }
-                stack.removeView(status);
-                JSONArray items = value.optJSONArray("items");
-                if (items == null || items.length() == 0) {
-                    status.setText("暂无相关推荐");
-                    return;
-                }
-                for (int i = 0; i < items.length(); i++) {
-                    JSONObject row = items.optJSONObject(i);
-                    if (row == null) continue;
-                    VideoItem video = VideoItem.from(row);
-                    if (video.bvid.isEmpty()) continue;
+                this.swipeHorizontal = false;
+                this.swipeTracking = false;
+                return true;
+            case 2:
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void load(final String bvid) {
+        this.pool.execute(new Runnable() {
+        final RelatedView f$0 = RelatedView.this; // from class: com.o11a1.videotest.RelatedView$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$load$2(bvid);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$load$2(String bvid) {
+        final JSONObject value = this.extras.related(bvid);
+        this.main.post(new Runnable() {
+        final RelatedView f$0 = RelatedView.this; // from class: com.o11a1.videotest.RelatedView$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$load$1(value);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$load$1(JSONObject value) {
+        if (this.destroyed) {
+            return;
+        }
+        if (value == null || !value.optBoolean("ok", false)) {
+            this.status.setText(value != null ? value.optString("error", "推荐加载失败") : "推荐加载失败");
+            return;
+        }
+        this.stack.removeView(this.status);
+        JSONArray items = value.optJSONArray("items");
+        if (items == null || items.length() == 0) {
+            this.status.setText("暂无相关推荐");
+            return;
+        }
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject row = items.optJSONObject(i);
+            if (row != null) {
+                VideoItem video = VideoItem.from(row);
+                if (!video.bvid.isEmpty()) {
                     View view = videoRow(video);
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-                    params.topMargin = NativeTheme.dp(context, 6);
-                    stack.addView(view, params);
+                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+                    params.topMargin = NativeTheme.dp(this.context, 6.0f);
+                    this.stack.addView(view, params);
+                    if (i < 4) {
+                        this.extras.prefetchPlay(video, NativeTheme.quality(this.context));
+                    }
                 }
-            });
-        });
+            }
+        }
     }
 
-    private View videoRow(VideoItem video) {
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.TOP);
-        row.setPadding(0, NativeTheme.dp(context, 6), 0, NativeTheme.dp(context, 6));
-        row.setOnClickListener(v -> {
-            if (listener != null) listener.onOpenVideo(video);
+    private View videoRow(final VideoItem video) {
+        LinearLayout linearLayout = new LinearLayout(this.context);
+        linearLayout.setOrientation(0);
+        linearLayout.setGravity(48);
+        linearLayout.setPadding(0, NativeTheme.dp(this.context, 6.0f), 0, NativeTheme.dp(this.context, 6.0f));
+        linearLayout.setOnClickListener(new View.OnClickListener() {
+        final RelatedView f$0 = RelatedView.this; // from class: com.o11a1.videotest.RelatedView$$ExternalSyntheticLambda3
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$videoRow$3(video, view);
+            }
         });
-
-        FrameLayout thumb = new FrameLayout(context);
-        thumb.setBackground(NativeTheme.rounded(
-            0xFFE4E7EC, NativeTheme.videoCornerRadius(context)));
+        FrameLayout thumb = new FrameLayout(this.context);
+        thumb.setBackground(NativeTheme.rounded(NativeTheme.mediaPlaceholder(this.context), NativeTheme.videoCornerRadius(this.context)));
         thumb.setClipToOutline(true);
-        row.addView(thumb, new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 132), NativeTheme.dp(context, 74)));
-
-        ImageView image = new ImageView(context);
+        linearLayout.addView(thumb, new LinearLayout.LayoutParams(NativeTheme.dp(this.context, 132.0f), NativeTheme.dp(this.context, 74.0f)));
+        ImageView image = new ImageView(this.context);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumb.addView(image, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        thumb.addView(image, new FrameLayout.LayoutParams(-1, -1));
         Glide.with(this).load(video.pic).centerCrop().into(image);
-
-        TextView duration = new TextView(context);
+        TextView duration = new TextView(this.context);
         duration.setText(video.duration);
-        duration.setTextColor(Color.WHITE);
-        duration.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        duration.setTextColor(-1);
+        duration.setTextSize(2, 11.0f);
         duration.setTypeface(NativeTheme.numberTypeface());
-        duration.setPadding(NativeTheme.dp(context, 4), 0, NativeTheme.dp(context, 4), 0);
-        duration.setBackground(NativeTheme.rounded(0xB3000000, NativeTheme.dp(context, 4)));
-        FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-        durationParams.gravity = Gravity.END | Gravity.BOTTOM;
-        durationParams.rightMargin = NativeTheme.dp(context, 4);
-        durationParams.bottomMargin = NativeTheme.dp(context, 4);
+        duration.setPadding(NativeTheme.dp(this.context, 4.0f), 0, NativeTheme.dp(this.context, 4.0f), 0);
+        duration.setBackground(NativeTheme.rounded(-1291845632, NativeTheme.dp(this.context, 4.0f)));
+        FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(-2, -2);
+        durationParams.gravity = 8388693;
+        durationParams.rightMargin = NativeTheme.dp(this.context, 4.0f);
+        durationParams.bottomMargin = NativeTheme.dp(this.context, 4.0f);
         thumb.addView(duration, durationParams);
-
-        LinearLayout copy = new LinearLayout(context);
-        copy.setOrientation(LinearLayout.VERTICAL);
-        copy.setMinimumHeight(NativeTheme.dp(context, 74));
-        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
-            0, LayoutParams.WRAP_CONTENT, 1f);
-        copyParams.leftMargin = NativeTheme.dp(context, 10);
-        row.addView(copy, copyParams);
-
-        TextView title = new TextView(context);
+        LinearLayout linearLayout2 = new LinearLayout(this.context);
+        linearLayout2.setOrientation(1);
+        linearLayout2.setMinimumHeight(NativeTheme.dp(this.context, 74.0f));
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        copyParams.leftMargin = NativeTheme.dp(this.context, 10.0f);
+        linearLayout.addView(linearLayout2, copyParams);
+        TextView title = new TextView(this.context);
         title.setText(video.title);
-        title.setTextColor(NativeTheme.foreground(context));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        title.setTextColor(NativeTheme.foreground(this.context));
+        title.setTextSize(2, 14.0f);
+        title.setTypeface(NativeTheme.bodyTypeface());
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setLineSpacing(0, 1.15f);
-        copy.addView(title, new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        TextView owner = new TextView(context);
+        NativeTheme.applyIosLineHeight(title, 17.0f);
+        linearLayout2.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        TextView owner = new TextView(this.context);
         owner.setText(video.owner == null ? "" : video.owner);
-        owner.setTextColor(NativeTheme.secondary(context));
-        owner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        owner.setTextColor(NativeTheme.secondary(this.context));
+        owner.setTextSize(2, 11.0f);
+        owner.setTypeface(NativeTheme.bodyTypeface());
         owner.setSingleLine(true);
         owner.setEllipsize(TextUtils.TruncateAt.END);
-        owner.setVisibility(owner.getText().length() == 0 ? GONE : VISIBLE);
-        LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        ownerParams.topMargin = NativeTheme.dp(context, 3);
-        copy.addView(owner, ownerParams);
-
-        View spacer = new View(context);
-        copy.addView(spacer, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
-
-        LinearLayout metaRow = new LinearLayout(context);
-        metaRow.setOrientation(LinearLayout.HORIZONTAL);
-        metaRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        metaParams.topMargin = NativeTheme.dp(context, 4);
-        copy.addView(metaRow, metaParams);
-
-        TextView play = new TextView(context);
-        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        owner.setVisibility(owner.getText().length() == 0 ? 8 : 0);
+        LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(-1, -2);
+        ownerParams.topMargin = NativeTheme.dp(this.context, 3.0f);
+        linearLayout2.addView(owner, ownerParams);
+        View spacer = new View(this.context);
+        linearLayout2.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        LinearLayout metaRow = new LinearLayout(this.context);
+        metaRow.setOrientation(0);
+        metaRow.setGravity(16);
+        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
+        metaParams.topMargin = NativeTheme.dp(this.context, 4.0f);
+        linearLayout2.addView(metaRow, metaParams);
+        TextView play = new TextView(this.context);
+        play.setTextSize(2, 11.0f);
+        play.setTypeface(NativeTheme.bodyTypeface());
         play.setSingleLine(true);
-        play.setTextColor(NativeTheme.playColor(video.play));
+        play.setTextColor(NativeTheme.playColor(this.context, video.play));
         if (video.play > 0) {
             play.setText(NativeTheme.count(video.play) + "播放");
         } else {
-            play.setVisibility(GONE);
+            play.setVisibility(8);
         }
         metaRow.addView(play);
-
-        View metaGap = new View(context);
-        metaRow.addView(metaGap, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        TextView fresh = new TextView(context);
-        fresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        View metaGap = new View(this.context);
+        metaRow.addView(metaGap, new LinearLayout.LayoutParams(0, 1, 1.0f));
+        TextView fresh = new TextView(this.context);
+        fresh.setTextSize(2, 11.0f);
+        fresh.setTypeface(NativeTheme.bodyTypeface());
         fresh.setSingleLine(true);
-        fresh.setGravity(Gravity.END);
+        fresh.setGravity(GravityCompat.END);
         fresh.setText(NativeTheme.freshness(video.pubdate));
         fresh.setTextColor(NativeTheme.freshnessColor(video.pubdate));
-        fresh.setVisibility(fresh.getText().length() == 0 ? GONE : VISIBLE);
+        fresh.setVisibility(fresh.getText().length() == 0 ? 8 : 0);
         metaRow.addView(fresh);
-        return row;
+        return linearLayout;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$videoRow$3(VideoItem video, View v) {
+        if (this.listener != null) {
+            this.listener.onOpenVideo(video);
+        }
     }
 
     void destroy() {
-        destroyed = true;
-        pool.shutdownNow();
-        main.removeCallbacksAndMessages(null);
+        this.destroyed = true;
+        this.pool.shutdownNow();
+        this.main.removeCallbacksAndMessages(null);
     }
 }

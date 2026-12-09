@@ -1,41 +1,34 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
-import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
-
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.resource.bitmap.CircleCrop;
-
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
+/* JADX INFO: loaded from: classes3.dex */
 final class ModuleAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
-    interface OnClick {
-        void onClick(ModuleItem item, View source);
-    }
-
     private static final int TYPE_MEDIA = 1;
     private static final int TYPE_MESSAGE = 2;
-
     private final Context context;
-    private final List<ModuleItem> items = new ArrayList<>();
     private final int horizontalPadding;
+    private final List<ModuleItem> items = new ArrayList();
     private final OnClick onClick;
+
+    interface OnClick {
+        void onClick(ModuleItem moduleItem, View view);
+    }
 
     ModuleAdapter(Context context, int horizontalPadding, OnClick onClick) {
         this.context = context;
@@ -44,62 +37,92 @@ final class ModuleAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     }
 
     void setItems(List<ModuleItem> values) {
-        items.clear();
-        if (values != null) items.addAll(values);
+        this.items.clear();
+        if (values != null) {
+            this.items.addAll(values);
+        }
         notifyDataSetChanged();
     }
 
     void append(List<ModuleItem> values) {
-        if (values == null || values.isEmpty()) return;
-        int start = items.size();
-        items.addAll(values);
+        if (values == null || values.isEmpty()) {
+            return;
+        }
+        int start = this.items.size();
+        this.items.addAll(values);
         notifyItemRangeInserted(start, values.size());
     }
 
     int itemCount() {
-        return items.size();
+        return this.items.size();
     }
 
-    @Override public int getItemViewType(int position) {
-        return items.get(position).kind == ModuleItem.Kind.MESSAGE ? TYPE_MESSAGE : TYPE_MEDIA;
+    @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+    public int getItemViewType(int position) {
+        return this.items.get(position).kind == ModuleItem.Kind.MESSAGE ? 2 : 1;
     }
 
-    @NonNull
-    @Override public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        if (viewType == TYPE_MESSAGE) {
-            MessageRow row = new MessageRow(context);
-            row.setLayoutParams(new RecyclerView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+    public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+        if (viewType == 2) {
+            MessageRow row = new MessageRow(this.context);
+            row.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
             return new MessageHolder(row);
         }
-        MediaRow row = new MediaRow(context, horizontalPadding);
-        row.setLayoutParams(new RecyclerView.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return new MediaHolder(row);
+        MediaRow row2 = new MediaRow(this.context, this.horizontalPadding);
+        row2.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
+        return new MediaHolder(row2);
     }
 
-    @Override public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-        ModuleItem item = items.get(position);
+    @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+    public void onBindViewHolder(final RecyclerView.ViewHolder holder, int position) {
+        final ModuleItem item = this.items.get(position);
         if (holder instanceof MessageHolder) {
             ((MessageHolder) holder).row.setItem(item);
-            holder.itemView.setOnClickListener(v -> {
-                if (onClick != null) onClick.onClick(item, holder.itemView);
+            holder.itemView.setOnClickListener(new View.OnClickListener() {
+        final ModuleAdapter f$0 = ModuleAdapter.this; // from class: com.o11a1.videotest.ModuleAdapter$$ExternalSyntheticLambda0
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$onBindViewHolder$0(item, holder, view);
+                }
             });
         } else {
-            MediaHolder media = (MediaHolder) holder;
+            final MediaHolder media = (MediaHolder) holder;
             media.row.setItem(item);
-            media.row.setOnClickListener(v -> {
-                if (onClick != null) onClick.onClick(item, media.row.cover);
+            media.row.setOnClickListener(new View.OnClickListener() {
+        final ModuleAdapter f$0 = ModuleAdapter.this; // from class: com.o11a1.videotest.ModuleAdapter$$ExternalSyntheticLambda1
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$onBindViewHolder$1(item, media, view);
+                }
             });
         }
     }
 
-    @Override public int getItemCount() {
-        return items.size();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onBindViewHolder$0(ModuleItem item, RecyclerView.ViewHolder holder, View v) {
+        Haptics.tap(v);
+        if (this.onClick != null) {
+            this.onClick.onClick(item, holder.itemView);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onBindViewHolder$1(ModuleItem item, MediaHolder media, View v) {
+        Haptics.tap(v);
+        if (this.onClick != null) {
+            this.onClick.onClick(item, media.row.cover);
+        }
+    }
+
+    @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+    public int getItemCount() {
+        return this.items.size();
     }
 
     static final class MediaHolder extends RecyclerView.ViewHolder {
         final MediaRow row;
+
         MediaHolder(MediaRow row) {
             super(row);
             this.row = row;
@@ -108,6 +131,7 @@ final class ModuleAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
 
     static final class MessageHolder extends RecyclerView.ViewHolder {
         final MessageRow row;
+
         MessageHolder(MessageRow row) {
             super(row);
             this.row = row;
@@ -115,163 +139,156 @@ final class ModuleAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     }
 
     static final class MediaRow extends LinearLayout {
-        final ImageView cover = new ImageView(getContext());
-        private final TextView title = new TextView(getContext());
-        private final TextView meta = new TextView(getContext());
-        private final TextView duration = new TextView(getContext());
-        private final TextView badge = new TextView(getContext());
+        private final TextView badge;
+        final ImageView cover;
+        private final TextView duration;
+        private final TextView meta;
+        private final TextView title;
 
         MediaRow(Context context, int horizontalPadding) {
             super(context);
-            setOrientation(HORIZONTAL);
-            setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(horizontalPadding, NativeTheme.dp(context, 8),
-                horizontalPadding, NativeTheme.dp(context, 8));
-
+            this.cover = new ImageView(getContext());
+            this.title = new TextView(getContext());
+            this.meta = new TextView(getContext());
+            this.duration = new TextView(getContext());
+            this.badge = new TextView(getContext());
+            setOrientation(0);
+            setGravity(16);
+            setPadding(horizontalPadding, NativeTheme.dp(context, 8.0f), horizontalPadding, NativeTheme.dp(context, 8.0f));
             FrameLayout thumb = new FrameLayout(context);
-            thumb.setBackground(NativeTheme.rounded(
-                0xFFE4E7EC, NativeTheme.videoCornerRadius(context)));
+            thumb.setBackground(NativeTheme.rounded(NativeTheme.mediaPlaceholder(context), NativeTheme.videoCornerRadius(context)));
             thumb.setClipToOutline(true);
-            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            cover.setBackgroundColor(0xFF141414);
-            thumb.addView(cover, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-            duration.setTextColor(Color.WHITE);
-            duration.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            duration.setTypeface(NativeTheme.numberTypeface());
-            duration.setGravity(Gravity.CENTER);
-            duration.setBackground(NativeTheme.rounded(0x99000000, NativeTheme.dp(context, 4)));
-            duration.setPadding(NativeTheme.dp(context, 4), 0, NativeTheme.dp(context, 4), 0);
-            FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, NativeTheme.dp(context, 17));
-            durationParams.gravity = Gravity.END | Gravity.BOTTOM;
-            durationParams.rightMargin = NativeTheme.dp(context, 4);
-            durationParams.bottomMargin = NativeTheme.dp(context, 4);
-            thumb.addView(duration, durationParams);
-
-            badge.setTextColor(Color.WHITE);
-            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            badge.setGravity(Gravity.CENTER);
-            badge.setBackground(NativeTheme.rounded(0xCCFF5C75, NativeTheme.dp(context, 18)));
-            badge.setPadding(NativeTheme.dp(context, 4), 0, NativeTheme.dp(context, 4), 0);
-            FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, NativeTheme.dp(context, 18));
-            badgeParams.gravity = Gravity.START | Gravity.TOP;
-            badgeParams.leftMargin = NativeTheme.dp(context, 4);
-            badgeParams.topMargin = NativeTheme.dp(context, 4);
-            thumb.addView(badge, badgeParams);
-
-            addView(thumb, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 142), NativeTheme.dp(context, 86)));
-
+            this.cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            this.cover.setBackgroundColor(-15461356);
+            thumb.addView(this.cover, new FrameLayout.LayoutParams(-1, -1));
+            this.duration.setTextColor(-1);
+            this.duration.setTextSize(2, 11.0f);
+            this.duration.setTypeface(NativeTheme.numberTypeface());
+            this.duration.setGravity(17);
+            this.duration.setBackground(NativeTheme.rounded(-1728053248, NativeTheme.dp(context, 4.0f)));
+            this.duration.setPadding(NativeTheme.dp(context, 4.0f), 0, NativeTheme.dp(context, 4.0f), 0);
+            FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(-2, NativeTheme.dp(context, 17.0f));
+            durationParams.gravity = 8388693;
+            durationParams.rightMargin = NativeTheme.dp(context, 4.0f);
+            durationParams.bottomMargin = NativeTheme.dp(context, 4.0f);
+            thumb.addView(this.duration, durationParams);
+            this.badge.setTextColor(-1);
+            this.badge.setTextSize(2, 9.0f);
+            this.badge.setTypeface(NativeTheme.numberTypeface());
+            this.badge.setGravity(17);
+            this.badge.setBackground(NativeTheme.rounded(-855679883, NativeTheme.dp(context, 18.0f)));
+            this.badge.setPadding(NativeTheme.dp(context, 4.0f), 0, NativeTheme.dp(context, 4.0f), 0);
+            FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(-2, NativeTheme.dp(context, 18.0f));
+            badgeParams.gravity = 8388659;
+            badgeParams.leftMargin = NativeTheme.dp(context, 4.0f);
+            badgeParams.topMargin = NativeTheme.dp(context, 4.0f);
+            thumb.addView(this.badge, badgeParams);
+            addView(thumb, new LinearLayout.LayoutParams(NativeTheme.dp(context, 142.0f), NativeTheme.dp(context, 86.0f)));
             LinearLayout texts = new LinearLayout(context);
-            texts.setOrientation(VERTICAL);
-            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            textParams.leftMargin = NativeTheme.dp(context, 12);
+            texts.setOrientation(1);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+            textParams.leftMargin = NativeTheme.dp(context, 12.0f);
             addView(texts, textParams);
-
-            title.setTextColor(NativeTheme.foreground(context));
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            title.setTypeface(NativeTheme.titleTypeface());
-            title.setMaxLines(2);
-            title.setEllipsize(TextUtils.TruncateAt.END);
-            texts.addView(title, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-            meta.setTextColor(NativeTheme.secondary(context));
-            meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            metaParams.topMargin = NativeTheme.dp(context, 8);
-            texts.addView(meta, metaParams);
-
-            setMinimumHeight(NativeTheme.dp(context, 102));
+            this.title.setTextColor(NativeTheme.foreground(context));
+            this.title.setTextSize(2, 14.0f);
+            this.title.setTypeface(NativeTheme.bodyTypeface());
+            this.title.setMaxLines(2);
+            this.title.setEllipsize(TextUtils.TruncateAt.END);
+            NativeTheme.applyIosLineHeight(this.title, 17.0f);
+            texts.addView(this.title, new LinearLayout.LayoutParams(-1, -2));
+            this.meta.setTextColor(NativeTheme.secondary(context));
+            this.meta.setTextSize(2, 11.0f);
+            this.meta.setTypeface(NativeTheme.bodyTypeface());
+            LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
+            metaParams.topMargin = NativeTheme.dp(context, 8.0f);
+            texts.addView(this.meta, metaParams);
+            setMinimumHeight(NativeTheme.dp(context, 102.0f));
         }
 
         void setItem(ModuleItem item) {
-            title.setText(item.title);
-            meta.setText(item.meta == null || item.meta.isEmpty() ? item.owner : item.meta);
-            duration.setText(item.duration == null || item.duration.isEmpty() ? "" : item.duration);
-            duration.setVisibility(item.duration == null || item.duration.isEmpty() ? GONE : VISIBLE);
-            badge.setText(item.badge);
-            badge.setVisibility(item.badge == null || item.badge.isEmpty() ? GONE : VISIBLE);
+            this.title.setText(item.title);
+            this.meta.setText((item.meta == null || item.meta.isEmpty()) ? item.owner : item.meta);
+            this.duration.setText((item.duration == null || item.duration.isEmpty()) ? "" : item.duration);
+            this.duration.setVisibility((item.duration == null || item.duration.isEmpty()) ? 8 : 0);
+            this.badge.setText(item.badge);
+            this.badge.setVisibility((item.badge == null || item.badge.isEmpty()) ? 8 : 0);
             if (item.kind == ModuleItem.Kind.SEASON) {
-                View thumb = (View) cover.getParent();
+                View thumb = (View) this.cover.getParent();
                 ViewGroup.LayoutParams lp = thumb.getLayoutParams();
-                lp.width = NativeTheme.dp(getContext(), 100);
-                lp.height = NativeTheme.dp(getContext(), 136);
+                lp.width = NativeTheme.dp(getContext(), 100.0f);
+                lp.height = NativeTheme.dp(getContext(), 136.0f);
                 thumb.setLayoutParams(lp);
             } else {
-                View thumb = (View) cover.getParent();
-                ViewGroup.LayoutParams lp = thumb.getLayoutParams();
-                lp.width = NativeTheme.dp(getContext(), 142);
-                lp.height = NativeTheme.dp(getContext(), 86);
-                thumb.setLayoutParams(lp);
+                View thumb2 = (View) this.cover.getParent();
+                ViewGroup.LayoutParams lp2 = thumb2.getLayoutParams();
+                lp2.width = NativeTheme.dp(getContext(), 142.0f);
+                lp2.height = NativeTheme.dp(getContext(), 86.0f);
+                thumb2.setLayoutParams(lp2);
             }
-            Glide.with(this).load(item.pic).centerCrop().into(cover);
+            Glide.with(this).load(item.pic).centerCrop().into(this.cover);
         }
     }
 
     static final class MessageRow extends LinearLayout {
-        private final ImageView avatar = new ImageView(getContext());
-        private final TextView name = new TextView(getContext());
-        private final TextView text = new TextView(getContext());
-        private final TextView time = new TextView(getContext());
+        private final ImageView avatar;
+        private final TextView name;
+        private final TextView text;
+        private final TextView time;
 
         MessageRow(Context context) {
             super(context);
-            setOrientation(HORIZONTAL);
-            setPadding(NativeTheme.dp(context, 18), NativeTheme.dp(context, 12),
-                NativeTheme.dp(context, 18), NativeTheme.dp(context, 12));
-
-            avatar.setBackgroundColor(0xFF141414);
-            addView(avatar, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 42), NativeTheme.dp(context, 42)));
-
+            this.avatar = new ImageView(getContext());
+            this.name = new TextView(getContext());
+            this.text = new TextView(getContext());
+            this.time = new TextView(getContext());
+            setOrientation(0);
+            setPadding(NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 12.0f), NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 12.0f));
+            this.avatar.setBackground(NativeTheme.circle(-15461356));
+            this.avatar.setClipToOutline(true);
+            addView(this.avatar, new LinearLayout.LayoutParams(NativeTheme.dp(context, 42.0f), NativeTheme.dp(context, 42.0f)));
             LinearLayout body = new LinearLayout(context);
-            body.setOrientation(VERTICAL);
-            LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            bodyParams.leftMargin = NativeTheme.dp(context, 12);
+            body.setOrientation(1);
+            LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+            bodyParams.leftMargin = NativeTheme.dp(context, 12.0f);
             addView(body, bodyParams);
-
-            name.setTextColor(NativeTheme.secondary(context));
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            body.addView(name);
-
-            text.setTextColor(NativeTheme.foreground(context));
-            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            text.setMaxLines(3);
-            text.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            textParams.topMargin = NativeTheme.dp(context, 4);
-            body.addView(text, textParams);
-
-            time.setTextColor(NativeTheme.tertiary(context));
-            time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            timeParams.topMargin = NativeTheme.dp(context, 6);
-            body.addView(time, timeParams);
+            this.name.setTextColor(NativeTheme.secondary(context));
+            this.name.setTextSize(2, 12.0f);
+            this.name.setTypeface(NativeTheme.bodyTypeface());
+            body.addView(this.name);
+            this.text.setTextColor(NativeTheme.foreground(context));
+            this.text.setTextSize(2, 14.0f);
+            this.text.setTypeface(NativeTheme.bodyTypeface());
+            NativeTheme.applyIosLineHeight(this.text, 17.0f);
+            this.text.setMaxLines(3);
+            this.text.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(-1, -2);
+            textParams.topMargin = NativeTheme.dp(context, 4.0f);
+            body.addView(this.text, textParams);
+            this.time.setTextColor(NativeTheme.tertiary(context));
+            this.time.setTextSize(2, 11.0f);
+            this.time.setTypeface(NativeTheme.numberTypeface());
+            LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(-2, -2);
+            timeParams.topMargin = NativeTheme.dp(context, 6.0f);
+            body.addView(this.time, timeParams);
         }
 
         void setItem(ModuleItem item) {
-            name.setText(item.user);
-            text.setText(item.text);
+            this.name.setText(item.user);
+            this.text.setText(item.text);
             if (item.time > 0) {
-                long seconds = item.time > 100000000000L ? item.time / 1000 : item.time;
-                time.setText(new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
-                    .format(new Date(seconds * 1000)));
+                long j = item.time;
+                long seconds = item.time;
+                if (j > 100000000000L) {
+                    seconds /= 1000;
+                }
+                this.time.setText(new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(1000 * seconds)));
             } else {
-                time.setText("");
+                this.time.setText("");
             }
             if (item.avatar == null || item.avatar.isEmpty()) {
-                avatar.setImageResource(android.R.drawable.sym_def_app_icon);
+                this.avatar.setImageResource(android.R.drawable.sym_def_app_icon);
             } else {
-                Glide.with(this).load(item.avatar).transform(new CircleCrop()).into(avatar);
+                Glide.with(this).load(item.avatar).transform(new CircleCrop()).into(this.avatar);
             }
         }
     }

@@ -2,449 +2,774 @@ package com.o11a1.videotest;
 
 import android.app.Dialog;
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.Typeface;
+import android.content.DialogInterface;
+import android.content.SharedPreferences;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
-import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewPropertyAnimator;
 import android.view.Window;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.core.view.ViewCompat;
+import androidx.media3.extractor.metadata.dvbsi.AppInfoTableDecoder;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
-/**
- * Settings tab, mirroring the iOS settings page: no page title, flat
- * small-radius rows, two-line sliders, and bottom drawers for choices.
- */
+/* JADX INFO: loaded from: classes3.dex */
 final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listener {
-    interface Host {
-        boolean settingsLoggedIn();
-        void settingsLogin();
-        void settingsLogout();
-        void settingsLayoutChanged(int mode);
-        void settingsPreviewChanged(boolean enabled);
-        void settingsThemeChanged();
-        void settingsFeedFilterChanged();
-    }
-
-    private interface Picker {
-        void onPick(int index);
-    }
-
     private final Context context;
-    private final Host host;
-    private final LinearLayout list;
-    private final ScrollView scroll;
-    private final String[] themeLabels = {"跟随系统", "浅色", "深色"};
-    private final String[] themeValues = {"system", "light", "dark"};
-    private final String[] qualityLabels = {"4K", "1080P60", "1080P+", "1080P",
-        "720P60", "720P", "480P", "360P"};
-    private final int[] qualityValues = {120, 116, 112, 80, 74, 64, 32, 16};
-    private final String[] layoutLabels = HomeFeedLayout.labels;
-    private TextView themeValue;
-    private TextView qualityValue;
-    private TextView layoutValue;
-    private TextView timeValue;
-    private SettingsToggle sideLyingToggle;
     private Dialog drawer;
+    private final Host host;
+    private final String[] layoutLabels;
+    private TextView layoutValue;
+    private final LinearLayout list;
+    private final String[] qualityLabels;
+    private TextView qualityValue;
+    private final int[] qualityValues;
+    private final ScrollView scroll;
+    private SettingsToggle sideLyingToggle;
+    private final String[] themeLabels;
+    private TextView themeValue;
+    private final String[] themeValues;
+    private TextView timeValue;
+
+    interface Host {
+        void settingsFeedFilterChanged();
+
+        void settingsLayoutChanged(int i);
+
+        boolean settingsLoggedIn();
+
+        void settingsLogin();
+
+        void settingsLogout();
+
+        void settingsPreviewChanged(boolean z);
+
+        void settingsThemeChanged();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    interface Picker {
+        void onPick(int i);
+    }
 
     SettingsHomeView(Context context, Host host) {
         super(context);
+        this.themeLabels = new String[]{"跟随系统", "浅色", "深色"};
+        this.themeValues = new String[]{"system", "light", "dark"};
+        this.qualityLabels = new String[]{"1080P60", "1080P+", "1080P", "720P60", "720P", "480P", "360P"};
+        this.qualityValues = new int[]{AppInfoTableDecoder.APPLICATION_INFORMATION_TABLE_ID, 112, 80, 74, 64, 32, 16};
+        this.layoutLabels = HomeFeedLayout.labels;
         this.context = context;
         this.host = host;
         SideLyingMode.addListener(this);
         setBackgroundColor(NativeTheme.background(context));
-
-        scroll = new ScrollView(context);
-        scroll.setFillViewport(true);
-        scroll.setVerticalScrollBarEnabled(false);
-        addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT,
-            LayoutParams.MATCH_PARENT));
-
-        list = new LinearLayout(context);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(2), statusBar() + dp(8), dp(2),
-            dp(118) + navigationBar());
-        scroll.addView(list, new ScrollView.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        int topHeight = statusBar() + dp(18);
+        this.scroll = new ScrollView(context);
+        this.scroll.setFillViewport(true);
+        this.scroll.setVerticalScrollBarEnabled(false);
+        FrameLayout contentHost = new FrameLayout(context);
+        contentHost.setBackgroundColor(NativeTheme.background(context));
+        contentHost.addView(this.scroll, new FrameLayout.LayoutParams(-1, -1));
+        addView(contentHost, new FrameLayout.LayoutParams(-1, -1));
+        this.list = new LinearLayout(context);
+        this.list.setOrientation(1);
+        this.list.setPadding(dp(2.0f), TopBlur.insetTop(this) + dp(8.0f), dp(2.0f), dp(118.0f) + navigationBar());
+        this.scroll.addView(this.list, new FrameLayout.LayoutParams(-1, -2));
+        int topHeight = TopBlur.height(this, 14);
         FrostedBackdropView topBlur = new FrostedBackdropView(context);
-        topBlur.setClickable(false);
-        addView(topBlur, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
-        View fade = new View(context);
-        GradientDrawable fadeDrawable = new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0x00FFFFFF & NativeTheme.background(context),
-                NativeTheme.background(context)});
-        fade.setBackground(fadeDrawable);
-        fade.setClickable(false);
-        addView(fade, new LayoutParams(LayoutParams.MATCH_PARENT, topHeight));
-
+        topBlur.setSource(contentHost);
+        addView(topBlur, new FrameLayout.LayoutParams(-1, topHeight));
+        TopBlur.install(this, topBlur, 14);
         rebuild();
     }
 
-    @Override protected void onAttachedToWindow() {
+    @Override // android.view.ViewGroup, android.view.View
+    protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (list.getChildCount() > 0) rebuild();
+        if (this.list.getChildCount() > 0) {
+            rebuild();
+        }
     }
 
-    @Override public void onSideLyingChanged(boolean enabled) {
-        if (sideLyingToggle != null) {
-            sideLyingToggle.setChecked(enabled);
+    @Override // com.o11a1.videotest.SideLyingMode.Listener
+    public void onSideLyingChanged(boolean enabled) {
+        if (this.sideLyingToggle != null) {
+            this.sideLyingToggle.setChecked(enabled);
         }
     }
 
     private void rebuild() {
-        int keepY = scroll.getScrollY();
-        list.removeAllViews();
+        final int keepY = this.scroll.getScrollY();
+        this.list.removeAllViews();
         addSection("外观");
-        themeValue = addNavigation("色彩主题", themeLabel(), this::showThemeDrawer);
-        sideLyingToggle = addToggle("侧躺模式", SideLyingMode.enabled(context),
-            (button, checked) -> SideLyingMode.setEnabled(context, checked));
-        addToggle("无摩擦模式", FrictionlessSettings.enabled(context),
-            (button, checked) -> FrictionlessSettings.setEnabled(context, checked));
+        this.themeValue = addNavigation("色彩主题", themeLabel(), new Runnable() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda26
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.showThemeDrawer();
+            }
+        });
+        this.sideLyingToggle = addToggle("侧躺模式", SideLyingMode.enabled(this.context), new SettingsToggle.OnCheckedChangeListener() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda3
+            @Override // com.o11a1.videotest.SettingsToggle.OnCheckedChangeListener
+            public final void onCheckedChanged(SettingsToggle settingsToggle, boolean z) {
+                this.f$0.lambda$rebuild$0(settingsToggle, z);
+            }
+        });
+        addToggle("无摩擦模式", FrictionlessSettings.enabled(this.context), new SettingsToggle.OnCheckedChangeListener() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda4
+            @Override // com.o11a1.videotest.SettingsToggle.OnCheckedChangeListener
+            public final void onCheckedChanged(SettingsToggle settingsToggle, boolean z) {
+                this.f$0.lambda$rebuild$1(settingsToggle, z);
+            }
+        });
         addSpeedSlider();
-
         addSection("播放");
-        qualityValue = addNavigation("播放", qualityLabel(NativeTheme.quality(context)),
-            this::showQualityDrawer);
-
+        this.qualityValue = addNavigation("播放", qualityLabel(NativeTheme.quality(this.context)), new Runnable() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda5
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.showQualityDrawer();
+            }
+        });
         addSection("播放列表");
-        layoutValue = addNavigation("首页布局", HomeFeedLayout.title(context), this::showLayoutDrawer);
-
-
-        addToggle("过滤看过的", FeedFilterSettings.filterWatched(context),
-            (button, checked) -> {
-                FeedFilterSettings.setFilterWatched(context, checked);
-                host.settingsFeedFilterChanged();
-            });
-        timeValue = addNavigation("时间筛选",
-            FeedFilterSettings.timeTitle(context), this::showTimeFilterDrawer);
-        addToggle("自动播放预览",
-            NativeTheme.prefs(context).getBoolean("feed_preview", true),
-            (button, checked) -> {
-                NativeTheme.prefs(context).edit()
-                    .putBoolean("feed_preview", checked).apply();
-                host.settingsPreviewChanged(checked);
-            });
-
+        this.layoutValue = addNavigation("首页布局", HomeFeedLayout.title(this.context), new Runnable() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.showLayoutDrawer();
+            }
+        });
+        addToggle("过滤看过的", FeedFilterSettings.filterWatched(this.context), new SettingsToggle.OnCheckedChangeListener() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda7
+            @Override // com.o11a1.videotest.SettingsToggle.OnCheckedChangeListener
+            public final void onCheckedChanged(SettingsToggle settingsToggle, boolean z) {
+                this.f$0.lambda$rebuild$2(settingsToggle, z);
+            }
+        });
+        this.timeValue = addNavigation("时间筛选", FeedFilterSettings.timeTitle(this.context), new Runnable() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda8
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.showTimeFilterDrawer();
+            }
+        });
+        addToggle("自动播放预览", NativeTheme.prefs(this.context).getBoolean("feed_preview", true), new SettingsToggle.OnCheckedChangeListener() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda9
+            @Override // com.o11a1.videotest.SettingsToggle.OnCheckedChangeListener
+            public final void onCheckedChanged(SettingsToggle settingsToggle, boolean z) {
+                this.f$0.lambda$rebuild$3(settingsToggle, z);
+            }
+        });
         addSection("弹幕");
-        addToggle("弹幕显示",
-            NativeTheme.prefs(context).getBoolean("danmaku_enabled", true),
-            (button, checked) -> NativeTheme.prefs(context).edit()
-                .putBoolean("danmaku_enabled", checked).apply());
-
+        addToggle("弹幕显示", DanmakuSettings.enabled(this.context), new SettingsToggle.OnCheckedChangeListener() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda10
+            @Override // com.o11a1.videotest.SettingsToggle.OnCheckedChangeListener
+            public final void onCheckedChanged(SettingsToggle settingsToggle, boolean z) {
+                this.f$0.lambda$rebuild$4(settingsToggle, z);
+            }
+        });
+        addDanmakuSlider("不透明度", 0.0f, 100.0f, 1.0f, DanmakuSettings.opacity(this.context), new Function() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda12
+            @Override // java.util.function.Function
+            public final Object apply(Object obj) {
+                return SettingsHomeView.lambda$rebuild$5((Float) obj);
+            }
+        }, new Consumer() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda27
+            @Override // java.util.function.Consumer
+            public final void accept(Object obj) {
+                this.f$0.lambda$rebuild$6((Float) obj);
+            }
+        });
+        addDanmakuSlider("字号", 50.0f, 150.0f, 1.0f, DanmakuSettings.size(this.context), new Function() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda28
+            @Override // java.util.function.Function
+            public final Object apply(Object obj) {
+                return SettingsHomeView.lambda$rebuild$7((Float) obj);
+            }
+        }, new Consumer() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda29
+            @Override // java.util.function.Consumer
+            public final void accept(Object obj) {
+                this.f$0.lambda$rebuild$8((Float) obj);
+            }
+        });
+        addDanmakuSlider("速度", 50.0f, 200.0f, 1.0f, DanmakuSettings.speed(this.context), new Function() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda30
+            @Override // java.util.function.Function
+            public final Object apply(Object obj) {
+                return String.format(Locale.CHINA, "%.1f×", Float.valueOf(((Float) obj).floatValue() / 100.0f));
+            }
+        }, new Consumer() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda31
+            @Override // java.util.function.Consumer
+            public final void accept(Object obj) {
+                this.f$0.lambda$rebuild$10((Float) obj);
+            }
+        });
+        addDanmakuSlider("显示区域", 5.0f, 100.0f, 5.0f, DanmakuSettings.area(this.context), new Function() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda32
+            @Override // java.util.function.Function
+            public final Object apply(Object obj) {
+                return SettingsHomeView.lambda$rebuild$11((Float) obj);
+            }
+        }, new Consumer() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda1
+            @Override // java.util.function.Consumer
+            public final void accept(Object obj) {
+                this.f$0.lambda$rebuild$12((Float) obj);
+            }
+        });
         addLogout();
-        scroll.post(() -> scroll.scrollTo(0, keepY));
+        this.scroll.post(new Runnable() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$rebuild$13(keepY);
+            }
+        });
     }
 
-    // MARK: - Rows
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$rebuild$0(SettingsToggle button, boolean checked) {
+        SideLyingMode.setEnabled(this.context, checked);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$rebuild$1(SettingsToggle button, boolean checked) {
+        FrictionlessSettings.setEnabled(this.context, checked);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$rebuild$2(SettingsToggle button, boolean checked) {
+        FeedFilterSettings.setFilterWatched(this.context, checked);
+        this.host.settingsFeedFilterChanged();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$rebuild$3(SettingsToggle button, boolean checked) {
+        NativeTheme.prefs(this.context).edit().putBoolean("feed_preview", checked).apply();
+        this.host.settingsPreviewChanged(checked);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$rebuild$4(SettingsToggle button, boolean checked) {
+        DanmakuSettings.setEnabled(this.context, checked);
+    }
+
+    static /* synthetic */ String lambda$rebuild$5(Float value) {
+        return Math.round(value.floatValue()) + "%";
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$rebuild$6(Float value) {
+        DanmakuSettings.setOpacity(this.context, value.floatValue());
+    }
+
+    static /* synthetic */ String lambda$rebuild$7(Float value) {
+        return Math.round(value.floatValue()) + "%";
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$rebuild$8(Float value) {
+        DanmakuSettings.setSize(this.context, value.floatValue());
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$rebuild$10(Float value) {
+        DanmakuSettings.setSpeed(this.context, value.floatValue());
+    }
+
+    static /* synthetic */ String lambda$rebuild$11(Float value) {
+        return Math.round(value.floatValue()) + "%";
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$rebuild$12(Float value) {
+        DanmakuSettings.setArea(this.context, value.floatValue());
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$rebuild$13(int keepY) {
+        this.scroll.scrollTo(0, keepY);
+    }
 
     private void addSection(String title) {
-        if (list.getChildCount() > 0) {
+        if (this.list.getChildCount() > 0) {
             addDivider();
         }
-        TextView header = new TextView(context);
+        TextView header = new TextView(this.context);
         header.setText(title);
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        header.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        header.setTextColor(NativeTheme.foreground(context));
-        header.setPadding(dp(8), dp(16), dp(8), dp(8));
-        list.addView(header, new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        header.setTextSize(2, 15.0f);
+        header.setTypeface(NativeTheme.bodyTypeface());
+        header.setTextColor(NativeTheme.foreground(this.context));
+        header.setPadding(dp(8.0f), dp(16.0f), dp(8.0f), dp(8.0f));
+        this.list.addView(header, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private TextView addNavigation(String title, String value, Runnable action) {
-        LinearLayout row = row();
+    private TextView addNavigation(String title, String value, final Runnable action) {
+        LinearLayout linearLayoutRow = row();
         TextView titleView = titleView(title);
-        row.addView(titleView, new LinearLayout.LayoutParams(0,
-            LayoutParams.WRAP_CONTENT, 1f));
-        FrameLayout trailing = new FrameLayout(context);
-        LinearLayout.LayoutParams trailingParams = new LinearLayout.LayoutParams(
-            dp(72), LayoutParams.MATCH_PARENT);
-        row.addView(trailing, trailingParams);
-
+        linearLayoutRow.addView(titleView, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        FrameLayout trailing = new FrameLayout(this.context);
+        LinearLayout.LayoutParams trailingParams = new LinearLayout.LayoutParams(dp(72.0f), -1);
+        linearLayoutRow.addView(trailing, trailingParams);
         TextView valueView = valueView(value);
-        FrameLayout.LayoutParams valueParams = new FrameLayout.LayoutParams(
-            dp(56), LayoutParams.WRAP_CONTENT,
-            Gravity.START | Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams valueParams = new FrameLayout.LayoutParams(dp(56.0f), -2, 8388627);
         trailing.addView(valueView, valueParams);
-        TextView chevron = new TextView(context);
-        chevron.setText("\u203A");
-        chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        chevron.setTextColor(NativeTheme.tertiary(context));
-        FrameLayout.LayoutParams chevronParams = new FrameLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
-            Gravity.END | Gravity.CENTER_VERTICAL);
+        TextView chevron = new TextView(this.context);
+        chevron.setText("›");
+        chevron.setTextSize(2, 15.0f);
+        chevron.setTextColor(NativeTheme.tertiary(this.context));
+        FrameLayout.LayoutParams chevronParams = new FrameLayout.LayoutParams(-2, -2, 8388629);
         trailing.addView(chevron, chevronParams);
-        row.setOnClickListener(v -> action.run());
-        list.addView(row, rowParams());
+        linearLayoutRow.setOnClickListener(new View.OnClickListener() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda0
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                SettingsHomeView.lambda$addNavigation$14(action, view);
+            }
+        });
+        this.list.addView(linearLayoutRow, rowParams());
         return valueView;
     }
 
-    private SettingsToggle addToggle(String title, boolean isOn,
-                                     SettingsToggle.OnCheckedChangeListener listener) {
-        LinearLayout row = row();
-        TextView titleView = titleView(title);
-        row.addView(titleView, new LinearLayout.LayoutParams(0,
-            LayoutParams.WRAP_CONTENT, 1f));
-        FrameLayout trailing = new FrameLayout(context);
-        LinearLayout.LayoutParams trailingParams = new LinearLayout.LayoutParams(
-            dp(72), LayoutParams.MATCH_PARENT);
-        row.addView(trailing, trailingParams);
+    static /* synthetic */ void lambda$addNavigation$14(Runnable action, View v) {
+        Haptics.tap(v);
+        action.run();
+    }
 
-        SettingsToggle toggle = new SettingsToggle(context);
+    private SettingsToggle addToggle(String title, boolean isOn, SettingsToggle.OnCheckedChangeListener listener) {
+        LinearLayout linearLayoutRow = row();
+        TextView titleView = titleView(title);
+        linearLayoutRow.addView(titleView, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        FrameLayout trailing = new FrameLayout(this.context);
+        LinearLayout.LayoutParams trailingParams = new LinearLayout.LayoutParams(dp(72.0f), -1);
+        linearLayoutRow.addView(trailing, trailingParams);
+        final SettingsToggle toggle = new SettingsToggle(this.context);
         toggle.setChecked(isOn);
         toggle.setContentDescription(title);
         toggle.setOnCheckedChangeListener(listener);
-        row.setOnClickListener(v -> toggle.toggle());
-        trailing.addView(toggle, new FrameLayout.LayoutParams(
-            dp(72), dp(52), Gravity.START | Gravity.CENTER_VERTICAL));
-        list.addView(row, rowParams());
+        linearLayoutRow.setOnClickListener(new View.OnClickListener() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda23
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                toggle.toggle();
+            }
+        });
+        trailing.addView(toggle, new FrameLayout.LayoutParams(dp(72.0f), dp(52.0f), 8388627));
+        this.list.addView(linearLayoutRow, rowParams());
         return toggle;
     }
 
     private void addSpeedSlider() {
-        SettingsBarSlider bar = new SettingsBarSlider(context);
-        bar.configure("滚动速度",
-            speedLabel(FrictionlessSettings.multiplier(context)),
-            speedFraction(FrictionlessSettings.multiplier(context)));
-        bar.setOnValueChangedListener(value -> {
-            bar.setValueText(speedLabel(speedValue(value)));
-            FrictionlessSettings.setMultiplier(context, speedValue(value));
+        final SettingsBarSlider bar = new SettingsBarSlider(this.context);
+        bar.configure("滚动速度", speedLabel(FrictionlessSettings.multiplier(this.context)), speedFraction(FrictionlessSettings.multiplier(this.context)));
+        bar.setOnValueChangedListener(new SettingsBarSlider.OnValueChanged() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda19
+            @Override // com.o11a1.videotest.SettingsBarSlider.OnValueChanged
+            public final void onChanged(float f) {
+                this.f$0.lambda$addSpeedSlider$16(bar, f);
+            }
         });
-        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, dp(52));
-        barParams.leftMargin = dp(7);
-        barParams.rightMargin = dp(11);
-        barParams.bottomMargin = dp(4);
-        list.addView(bar, barParams);    }
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(-1, dp(52.0f));
+        barParams.leftMargin = dp(7.0f);
+        barParams.rightMargin = dp(11.0f);
+        barParams.bottomMargin = dp(4.0f);
+        this.list.addView(bar, barParams);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$addSpeedSlider$16(SettingsBarSlider bar, float value) {
+        bar.setValueText(speedLabel(speedValue(value)));
+        FrictionlessSettings.setMultiplier(this.context, speedValue(value));
+    }
+
+    private void addDanmakuSlider(String title, final float min, final float max, final float step, float current, final Function<Float, String> format, final Consumer<Float> setter) {
+        final SettingsBarSlider bar = new SettingsBarSlider(this.context);
+        float fraction = (current - min) / (max - min);
+        bar.configure(title, format.apply(Float.valueOf(current)), fraction);
+        bar.setOnValueChangedListener(new SettingsBarSlider.OnValueChanged() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda21
+            @Override // com.o11a1.videotest.SettingsBarSlider.OnValueChanged
+            public final void onChanged(float f) {
+                SettingsHomeView.lambda$addDanmakuSlider$17(min, max, step, bar, format, setter, f);
+            }
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(52.0f));
+        params.leftMargin = dp(7.0f);
+        params.rightMargin = dp(11.0f);
+        params.bottomMargin = dp(4.0f);
+        this.list.addView(bar, params);
+    }
+
+    static /* synthetic */ void lambda$addDanmakuSlider$17(float min, float max, float step, SettingsBarSlider bar, Function format, Consumer setter, float value) {
+        float raw = ((max - min) * value) + min;
+        if (step > 0.0f) {
+            raw = Math.round(raw / step) * step;
+        }
+        float raw2 = Math.max(min, Math.min(max, raw));
+        bar.setValueText((String) format.apply(Float.valueOf(raw2)));
+        setter.accept(Float.valueOf(raw2));
+    }
 
     private void addLogout() {
-        if (list.getChildCount() > 0) {
+        if (this.list.getChildCount() > 0) {
             addDivider();
         }
-        TextView button = new TextView(context);
+        TextView button = new TextView(this.context);
         button.setText("退出登录");
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setTextColor(0xFFC24762);
-        button.setGravity(Gravity.CENTER);
+        button.setTextSize(2, 14.0f);
+        button.setTypeface(NativeTheme.titleTypeface());
+        button.setTextColor(-4044958);
+        button.setGravity(17);
         GradientDrawable background = new GradientDrawable();
-        background.setColor(0xFFFFDDE5);
-        background.setCornerRadius(dp(6));
+        background.setColor(-8731);
+        background.setCornerRadius(dp(6.0f));
         button.setBackground(background);
-        button.setOnClickListener(v -> {
-            if (host.settingsLoggedIn()) host.settingsLogout();
-            else host.settingsLogin();
+        button.setOnClickListener(new View.OnClickListener() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda22
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                this.f$0.lambda$addLogout$18(view);
+            }
         });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, dp(54));
-        params.topMargin = dp(10);
-        params.bottomMargin = dp(24);
-        list.addView(button, params);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(54.0f));
+        params.topMargin = dp(10.0f);
+        params.bottomMargin = dp(24.0f);
+        this.list.addView(button, params);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$addLogout$18(View v) {
+        Haptics.tap(v);
+        if (!this.host.settingsLoggedIn()) {
+            this.host.settingsLogin();
+        } else {
+            this.host.settingsLogout();
+        }
     }
 
     private void addDivider() {
-        View divider = new View(context);
-        divider.setBackgroundColor(NativeTheme.commentSeparator(context));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, Math.max(1, dp(0.5f)));
-        params.leftMargin = dp(10);
-        params.rightMargin = dp(10);
-        params.topMargin = dp(8);
-        list.addView(divider, params);
+        View divider = new View(this.context);
+        divider.setBackgroundColor(NativeTheme.commentSeparator(this.context));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, Math.max(1, dp(0.5f)));
+        params.leftMargin = dp(10.0f);
+        params.rightMargin = dp(10.0f);
+        params.topMargin = dp(8.0f);
+        this.list.addView(divider, params);
     }
 
     private LinearLayout row() {
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), 0, dp(10), 0);
+        LinearLayout row = new LinearLayout(this.context);
+        row.setOrientation(0);
+        row.setGravity(16);
+        row.setPadding(dp(8.0f), 0, dp(10.0f), 0);
         row.setClickable(true);
         return row;
     }
 
     private LinearLayout.LayoutParams rowParams() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, dp(52));
-        params.bottomMargin = dp(4);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(52.0f));
+        params.bottomMargin = dp(4.0f);
         return params;
     }
 
     private TextView titleView(String text) {
-        TextView view = new TextView(context);
+        TextView view = new TextView(this.context);
         view.setText(text);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        view.setTextSize(2, 14.0f);
         view.setTextColor(optionTextColor());
-        view.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        view.setTypeface(NativeTheme.bodyTypeface());
         view.setMaxLines(1);
         return view;
     }
 
     private int optionTextColor() {
-        return (NativeTheme.foreground(context) & 0x00FFFFFF) | 0xC0000000;
+        return (NativeTheme.foreground(this.context) & ViewCompat.MEASURED_SIZE_MASK) | (-1073741824);
     }
 
     private TextView valueView(String text) {
-        TextView view = new TextView(context);
+        TextView view = new TextView(this.context);
         view.setText(text);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        view.setTextColor(NativeTheme.secondary(context));
-        view.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        view.setTextSize(2, 11.0f);
+        view.setTypeface(NativeTheme.bodyTypeface());
+        view.setTextColor(NativeTheme.secondary(this.context));
+        view.setGravity(8388627);
         view.setMaxLines(1);
         view.setEllipsize(TextUtils.TruncateAt.END);
         return view;
     }
 
-    // MARK: - Drawers
-
-    private void showThemeDrawer() {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showThemeDrawer() {
         int selected = 0;
-        String current = NativeTheme.themeMode(context);
-        for (int i = 0; i < themeValues.length; i++) {
-            if (themeValues[i].equals(current)) selected = i;
+        String current = NativeTheme.themeMode(this.context);
+        for (int i = 0; i < this.themeValues.length; i++) {
+            if (this.themeValues[i].equals(current)) {
+                selected = i;
+            }
         }
-        showDrawer(themeLabels, selected, index -> {
-            NativeTheme.setThemeMode(context, themeValues[index]);
-            if (themeValue != null) themeValue.setText(themeLabels[index]);
-            host.settingsThemeChanged();
+        showDrawer(this.themeLabels, selected, new Picker() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda25
+            @Override // com.o11a1.videotest.SettingsHomeView.Picker
+            public final void onPick(int i2) {
+                this.f$0.lambda$showThemeDrawer$19(i2);
+            }
         });
     }
 
-    private void showQualityDrawer() {
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showThemeDrawer$19(int index) {
+        NativeTheme.setThemeMode(this.context, this.themeValues[index]);
+        if (this.themeValue != null) {
+            this.themeValue.setText(this.themeLabels[index]);
+        }
+        this.host.settingsThemeChanged();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showQualityDrawer() {
         int selected = 3;
-        int current = NativeTheme.quality(context);
-        for (int i = 0; i < qualityValues.length; i++) {
-            if (qualityValues[i] == current) selected = i;
+        int current = NativeTheme.quality(this.context);
+        for (int i = 0; i < this.qualityValues.length; i++) {
+            if (this.qualityValues[i] == current) {
+                selected = i;
+            }
         }
-        showDrawer(qualityLabels, selected, index -> {
-            NativeTheme.setQuality(context, qualityValues[index]);
-            if (qualityValue != null) qualityValue.setText(qualityLabels[index]);
-            Toast.makeText(context, "已设为 " + qualityLabels[index],
-                Toast.LENGTH_SHORT).show();
+        showDrawer(this.qualityLabels, selected, new Picker() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda24
+            @Override // com.o11a1.videotest.SettingsHomeView.Picker
+            public final void onPick(int i2) {
+                this.f$0.lambda$showQualityDrawer$20(i2);
+            }
         });
     }
 
-    private void showLayoutDrawer() {
-        showDrawer(layoutLabels, HomeFeedLayout.displayIndex(context), index -> {
-            int mode = HomeFeedLayout.modeAtDisplayIndex(index);
-            HomeFeedLayout.setMode(context, mode);
-            if (layoutValue != null) layoutValue.setText(layoutLabels[index]);
-            host.settingsLayoutChanged(mode);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showQualityDrawer$20(int index) {
+        NativeTheme.setQuality(this.context, this.qualityValues[index]);
+        if (this.qualityValue != null) {
+            this.qualityValue.setText(this.qualityLabels[index]);
+        }
+        Toast.makeText(this.context, "已设为 " + this.qualityLabels[index], 0).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showLayoutDrawer() {
+        showDrawer(this.layoutLabels, HomeFeedLayout.displayIndex(this.context), new Picker() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda13
+            @Override // com.o11a1.videotest.SettingsHomeView.Picker
+            public final void onPick(int i) {
+                this.f$0.lambda$showLayoutDrawer$21(i);
+            }
         });
     }
 
-    private void showTimeFilterDrawer() {
-        showDrawer(FeedFilterSettings.timeLabels,
-            FeedFilterSettings.timeIndex(context), index -> {
-                FeedFilterSettings.setTimeIndex(context, index);
-                if (timeValue != null) {
-                    timeValue.setText(FeedFilterSettings.timeLabels[index]);
-                }
-                host.settingsFeedFilterChanged();
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showLayoutDrawer$21(int index) {
+        int mode = HomeFeedLayout.modeAtDisplayIndex(index);
+        HomeFeedLayout.setMode(this.context, mode);
+        if (this.layoutValue != null) {
+            this.layoutValue.setText(this.layoutLabels[index]);
+        }
+        this.host.settingsLayoutChanged(mode);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showTimeFilterDrawer() {
+        showDrawer(FeedFilterSettings.timeLabels, FeedFilterSettings.timeIndex(this.context), new Picker() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda11
+            @Override // com.o11a1.videotest.SettingsHomeView.Picker
+            public final void onPick(int i) {
+                this.f$0.lambda$showTimeFilterDrawer$22(i);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showTimeFilterDrawer$22(int index) {
+        FeedFilterSettings.setTimeIndex(this.context, index);
+        if (this.timeValue != null) {
+            this.timeValue.setText(FeedFilterSettings.timeLabels[index]);
+        }
+        this.host.settingsFeedFilterChanged();
     }
 
     private void showDrawer(String[] labels, int selected, final Picker picker) {
-        if (drawer != null && drawer.isShowing()) drawer.dismiss();
-        final Dialog dialog = new SideLyingDialog(context,
-            android.R.style.Theme_Translucent_NoTitleBar);
-        drawer = dialog;
-
-        final LinearLayout sheet = new LinearLayout(context);
-        sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setClickable(true);
-        sheet.setPadding(dp(12), dp(12), dp(12), dp(12) + navigationBar());
+        int i;
+        int iSecondary;
+        int iHairline;
+        Haptics.tap(this);
+        if (this.drawer != null && this.drawer.isShowing()) {
+            this.drawer.dismiss();
+        }
+        final SideLyingDialog sideLyingDialog = new SideLyingDialog(this.context, android.R.style.Theme_Translucent_NoTitleBar);
+        this.drawer = sideLyingDialog;
+        final LinearLayout linearLayout = new LinearLayout(this.context);
+        int i2 = 1;
+        linearLayout.setOrientation(1);
+        linearLayout.setClickable(true);
+        linearLayout.setPadding(dp(12.0f), dp(12.0f), dp(12.0f), dp(12.0f) + navigationBar());
         GradientDrawable background = new GradientDrawable();
-        background.setColor(NativeTheme.isDark(context) ? 0xFF141416 : 0xFFF7F7FA);
-        float radius = dp(8);
-        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
-        sheet.setBackground(background);
-
+        background.setColor(NativeTheme.isDark(this.context) ? -15461354 : -526342);
+        float radius = dp(8.0f);
+        int i3 = 0;
+        int i4 = 2;
+        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0.0f, 0.0f, 0.0f, 0.0f});
+        linearLayout.setBackground(background);
         final boolean[] closed = {false};
-        final Runnable close = () -> {
-            if (closed[0]) return;
-            closed[0] = true;
-            sheet.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-            dialog.dismiss();
+        final Runnable close = new Runnable() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda14
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$showDrawer$23(closed, linearLayout, sideLyingDialog);
+            }
         };
-        dialog.setOnDismissListener(d -> {
-            if (closed[0]) return;
-            closed[0] = true;
-            if (sheet.isAttachedToWindow()) {
-                sheet.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        sideLyingDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda15
+            @Override // android.content.DialogInterface.OnDismissListener
+            public final void onDismiss(DialogInterface dialogInterface) {
+                SettingsHomeView.lambda$showDrawer$24(closed, linearLayout, dialogInterface);
             }
         });
-
-        for (int i = 0; i < labels.length; i++) {
-            final int index = i;
-            TextView button = new TextView(context);
-            button.setText(labels[i]);
-            button.setGravity(Gravity.CENTER);
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            boolean active = index == selected;
-            button.setTextColor(active ? NativeTheme.navBlue(context)
-                : NativeTheme.secondary(context));
+        int i5 = 0;
+        while (i5 < labels.length) {
+            final int index = i5;
+            TextView button = new TextView(this.context);
+            button.setText(labels[i5]);
+            button.setGravity(17);
+            button.setTextSize(i4, 14.0f);
+            button.setTypeface(NativeTheme.titleTypeface());
+            int i6 = index == selected ? i2 : i3;
+            if (i6 != 0) {
+                iSecondary = NativeTheme.navBlue(this.context);
+            } else {
+                iSecondary = NativeTheme.secondary(this.context);
+            }
+            button.setTextColor(iSecondary);
             GradientDrawable outline = new GradientDrawable();
-            outline.setColor(active ? NativeTheme.navSoft(context) : Color.TRANSPARENT);
-            outline.setCornerRadius(dp(6));
-            int navBlue = NativeTheme.navBlue(context);
-            outline.setStroke(Math.max(1, dp(1)), active
-                ? ((navBlue & 0x00FFFFFF) | 0x66000000)
-                : NativeTheme.hairline(context));
+            outline.setColor(i6 != 0 ? NativeTheme.navSoft(this.context) : 0);
+            outline.setCornerRadius(dp(6.0f));
+            int navBlue = NativeTheme.navBlue(this.context);
+            int iMax = Math.max(i2, dp(1.0f));
+            if (i6 != 0) {
+                iHairline = (navBlue & ViewCompat.MEASURED_SIZE_MASK) | 1711276032;
+            } else {
+                iHairline = NativeTheme.hairline(this.context);
+            }
+            outline.setStroke(iMax, iHairline);
             button.setBackground(outline);
-            button.setOnClickListener(v -> {
-                close.run();
-                picker.onPick(index);
+            button.setOnClickListener(new View.OnClickListener() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda16
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    SettingsHomeView.lambda$showDrawer$25(close, picker, index, view);
+                }
             });
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, dp(50));
-            params.bottomMargin = dp(6);
-            sheet.addView(button, params);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(50.0f));
+            params.bottomMargin = dp(6.0f);
+            linearLayout.addView(button, params);
+            i5++;
+            background = background;
+            i2 = 1;
+            i3 = 0;
+            i4 = 2;
         }
-
-        final DrawerRoot root = new DrawerRoot(context, sheet, close);
-        root.setBackgroundColor(0x6B000000);
-        root.setOnClickListener(v -> close.run());
-        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        sheetParams.gravity = Gravity.BOTTOM;
-        root.addView(sheet, sheetParams);
-        sheet.setTranslationY(getResources().getDisplayMetrics().heightPixels);
-        dialog.setContentView(root);
-
-        Window window = dialog.getWindow();
+        DrawerRoot drawerRoot = new DrawerRoot(this.context, linearLayout, close);
+        drawerRoot.setBackgroundColor(1795162112);
+        drawerRoot.setOnClickListener(new View.OnClickListener() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda17
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                close.run();
+            }
+        });
+        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(-1, -2);
+        sheetParams.gravity = 80;
+        drawerRoot.addView(linearLayout, sheetParams);
+        linearLayout.setTranslationY(getResources().getDisplayMetrics().heightPixels);
+        sideLyingDialog.setContentView(drawerRoot);
+        Window window = sideLyingDialog.getWindow();
+        if (window == null) {
+            i = -1;
+        } else {
+            window.setBackgroundDrawable(new ColorDrawable(0));
+            window.setDimAmount(0.0f);
+            i = -1;
+            window.setLayout(-1, -1);
+        }
+        sideLyingDialog.setOnBack(close);
+        sideLyingDialog.show();
         if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setDimAmount(0f);
-            window.setLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
+            window.setLayout(i, i);
         }
-        dialog.show();
-        if (window != null) {
-            window.setLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
-        }
-        sheet.post(() -> {
-            sheet.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-            sheet.animate().translationY(0).setDuration(220).start();
+        linearLayout.post(new Runnable() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda18
+            @Override // java.lang.Runnable
+            public final void run() {
+                SettingsHomeView.lambda$showDrawer$27(linearLayout);
+            }
         });
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showDrawer$23(boolean[] closed, LinearLayout sheet, final SideLyingDialog dialog) {
+        if (closed[0]) {
+            return;
+        }
+        closed[0] = true;
+        sheet.performHapticFeedback(1);
+        float target = Math.max(sheet.getHeight(), getResources().getDisplayMetrics().heightPixels);
+        ViewPropertyAnimator interpolator = sheet.animate().translationY(target).setDuration(200L).setInterpolator(new DecelerateInterpolator(1.4f));
+        Objects.requireNonNull(dialog);
+        interpolator.withEndAction(new Runnable() {
+        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.o11a1.videotest.SettingsHomeView$$ExternalSyntheticLambda20
+            @Override // java.lang.Runnable
+            public final void run() {
+                dialog.dismiss();
+            }
+        }).start();
+    }
+
+    static /* synthetic */ void lambda$showDrawer$24(boolean[] closed, LinearLayout sheet, DialogInterface d) {
+        if (closed[0]) {
+            return;
+        }
+        closed[0] = true;
+        if (sheet.isAttachedToWindow()) {
+            sheet.performHapticFeedback(1);
+        }
+    }
+
+    static /* synthetic */ void lambda$showDrawer$25(Runnable close, Picker picker, int index, View v) {
+        Haptics.tap(v);
+        close.run();
+        picker.onPick(index);
+    }
+
+    static /* synthetic */ void lambda$showDrawer$27(LinearLayout sheet) {
+        sheet.performHapticFeedback(1);
+        sheet.animate().translationY(0.0f).setDuration(220L).start();
+    }
+
     private static final class DrawerRoot extends FrameLayout {
-        private final View sheet;
         private final Runnable dismiss;
-        private float downY;
         private float downX;
+        private float downY;
         private boolean dragging;
+        private final View sheet;
 
         DrawerRoot(Context context, View sheet, Runnable dismiss) {
             super(context);
@@ -453,113 +778,117 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             setClickable(true);
         }
 
-        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+        @Override // android.view.ViewGroup
+        public boolean onInterceptTouchEvent(MotionEvent event) {
             switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    downY = event.getY();
-                    downX = event.getX();
-                    dragging = false;
+                case 0:
+                    this.downY = event.getY();
+                    this.downX = event.getX();
+                    this.dragging = false;
                     break;
-                case MotionEvent.ACTION_MOVE: {
-                    float dy = event.getY() - downY;
-                    float dx = event.getX() - downX;
-                    if (dy > NativeTheme.dp(getContext(), 12)
-                            && dy > Math.abs(dx)) {
-                        dragging = true;
+                case 2:
+                    float dy = event.getY() - this.downY;
+                    float dx = event.getX() - this.downX;
+                    if (dy > NativeTheme.dp(getContext(), 12.0f) && dy > Math.abs(dx)) {
+                        this.dragging = true;
                         return true;
                     }
-                    break;
-                }
-                default:
                     break;
             }
             return super.onInterceptTouchEvent(event);
         }
 
-        @Override public boolean onTouchEvent(MotionEvent event) {
-            if (!dragging) return super.onTouchEvent(event);
-            float dy = Math.max(0, event.getY() - downY);
+        @Override // android.view.View
+        public boolean onTouchEvent(MotionEvent event) {
+            if (!this.dragging) {
+                return super.onTouchEvent(event);
+            }
+            float dy = Math.max(0.0f, event.getY() - this.downY);
+            float visualDy = Math.max(0.0f, dy - NativeTheme.dp(getContext(), 12.0f));
             int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_MOVE) {
-                sheet.setTranslationY(dy);
+            if (action == 2) {
+                this.sheet.setTranslationY(visualDy);
                 return true;
             }
-            if (action == MotionEvent.ACTION_UP
-                    || action == MotionEvent.ACTION_CANCEL) {
-                dragging = false;
-                if (dy > NativeTheme.dp(getContext(), 80)) {
-                    dismiss.run();
-                } else {
-                    sheet.animate().translationY(0).setDuration(160).start();
-                }
+            if (action != 1 && action != 3) {
                 return true;
+            }
+            this.dragging = false;
+            if (dy > NativeTheme.dp(getContext(), 80.0f)) {
+                float target = Math.max(1.0f, Math.max(this.sheet.getHeight(), getHeight()));
+                float remaining = Math.max(0.0f, target - visualDy) / target;
+                this.sheet.animate().translationY(target).setInterpolator(new DecelerateInterpolator(1.4f)).setDuration(Math.max(140, Math.round((180.0f * remaining) + 140.0f))).withEndAction(this.dismiss).start();
+            } else {
+                this.sheet.animate().translationY(0.0f).setDuration(180L).setInterpolator(new DecelerateInterpolator(1.4f)).start();
             }
             return true;
         }
     }
 
-    // MARK: - Values
-
-    private android.content.SharedPreferences prefs() {
-        return NativeTheme.prefs(context);
+    private SharedPreferences prefs() {
+        return NativeTheme.prefs(this.context);
     }
 
     private String themeLabel() {
-        String current = NativeTheme.themeMode(context);
-        for (int i = 0; i < themeValues.length; i++) {
-            if (themeValues[i].equals(current)) return themeLabels[i];
+        String current = NativeTheme.themeMode(this.context);
+        for (int i = 0; i < this.themeValues.length; i++) {
+            if (this.themeValues[i].equals(current)) {
+                return this.themeLabels[i];
+            }
         }
-        return themeLabels[0];
+        return this.themeLabels[0];
     }
 
     private static String qualityLabel(int qn) {
-        if (qn >= 120) return "4K";
-        if (qn >= 116) return "1080P60";
-        if (qn >= 112) return "1080P+";
-        if (qn >= 80) return "1080P";
-        if (qn >= 74) return "720P60";
-        if (qn >= 64) return "720P";
-        if (qn >= 32) return "480P";
-        return "360P";
+        if (qn >= 116) {
+            return "1080P60";
+        }
+        if (qn >= 112) {
+            return "1080P+";
+        }
+        if (qn >= 80) {
+            return "1080P";
+        }
+        if (qn >= 74) {
+            return "720P60";
+        }
+        if (qn >= 64) {
+            return "720P";
+        }
+        return qn >= 32 ? "480P" : "360P";
     }
 
     private static float speedFraction(float speed) {
-        float value = Math.max(FrictionlessSettings.SPEED_MIN,
-            Math.min(FrictionlessSettings.SPEED_MAX, speed));
-        if (value <= 1f) {
-            return (value - FrictionlessSettings.SPEED_MIN)
-                / (1f - FrictionlessSettings.SPEED_MIN) * 0.5f;
-        }
-        return 0.5f + (value - 1f)
-            / (FrictionlessSettings.SPEED_MAX - 1f) * 0.5f;
+        float value = Math.max(0.5f, Math.min(3.0f, speed));
+        return value <= 1.0f ? ((value - 0.5f) / 0.5f) * 0.5f : (((value - 1.0f) / 2.0f) * 0.5f) + 0.5f;
     }
 
     private static float speedValue(float fraction) {
-        float value = Math.max(0f, Math.min(1f, fraction));
-        if (value <= 0.5f) {
-            return FrictionlessSettings.SPEED_MIN
-                + value / 0.5f * (1f - FrictionlessSettings.SPEED_MIN);
+        float value = Math.max(0.0f, Math.min(1.0f, fraction));
+        if (value > 0.5f) {
+            return (((value - 0.5f) / 0.5f) * 2.0f) + 1.0f;
         }
-        return 1f + (value - 0.5f) / 0.5f
-            * (FrictionlessSettings.SPEED_MAX - 1f);
+        return ((value / 0.5f) * 0.5f) + 0.5f;
     }
 
     private static String speedLabel(float value) {
-        return String.format(java.util.Locale.CHINA, "%.1fx", value);
+        return String.format(Locale.CHINA, "%.1fx", Float.valueOf(value));
     }
 
     private int dp(float value) {
-        return NativeTheme.dp(context, value);
+        return NativeTheme.dp(this.context, value);
     }
 
     private int statusBar() {
         int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
-        return id > 0 ? getResources().getDimensionPixelSize(id)
-            : dp(24);
+        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(24.0f);
     }
 
     private int navigationBar() {
         int id = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-        return id > 0 ? getResources().getDimensionPixelSize(id) : 0;
+        if (id > 0) {
+            return getResources().getDimensionPixelSize(id);
+        }
+        return 0;
     }
 }

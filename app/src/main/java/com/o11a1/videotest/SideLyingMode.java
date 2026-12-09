@@ -1,28 +1,30 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
-
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Side-lying preference mirrored from the iOS SideLyingMode. */
+/* JADX INFO: loaded from: classes3.dex */
 final class SideLyingMode {
+    private static final String KEY = "side_lying";
+    private static final List<WeakReference<Listener>> listeners = new ArrayList();
+
     interface Listener {
-        void onSideLyingChanged(boolean enabled);
+        void onSideLyingChanged(boolean z);
     }
 
-    private static final String KEY = "side_lying";
-    private static final List<WeakReference<Listener>> listeners = new ArrayList<>();
-
-    private SideLyingMode() {}
+    private SideLyingMode() {
+    }
 
     static boolean enabled(Context context) {
         return NativeTheme.prefs(context).getBoolean(KEY, false);
     }
 
     static void setEnabled(Context context, boolean value) {
-        if (enabled(context) == value) return;
+        if (enabled(context) == value) {
+            return;
+        }
         NativeTheme.prefs(context).edit().putBoolean(KEY, value).apply();
         List<WeakReference<Listener>> copy = new ArrayList<>(listeners);
         for (WeakReference<Listener> reference : copy) {

@@ -1,12 +1,14 @@
 package com.o11a1.videotest;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.Typeface;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.util.TypedValue;
-import android.view.Gravity;
-import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -15,173 +17,174 @@ import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
-/**
- * Bottom navigation ported from iOS GlassTabBar: four compact slots that
- * unfold upward into one continuous nine-row list. The compact bar and the
- * list share the same item views, so nothing cross-fades between two layouts.
- */
+/* JADX INFO: loaded from: classes3.dex */
 final class GlassTabBarView extends FrameLayout {
-    interface OnSelect {
-        void select(String id);
-    }
+    private String activeExtraId;
+    private final FrostedBackdropView backdrop;
+    private final int barRadius;
+    private final int compactHeight;
+    private final int[] compactSlots;
+    private final View contentClip;
+    private float downX;
+    private float downY;
+    private float dragStartExpansion;
+    private boolean dragging;
+    private final int[] entryIcons;
+    private final String[] entryIds;
+    private final String[] entryTitles;
+    private final int expandedHeight;
+    private float expansion;
+    private ValueAnimator expansionAnimator;
+    private boolean forcedDark;
+    private boolean hidden;
+    private final TabItem[] items;
+    private final int[] macaronDeep;
+    private final int[] macaronSoft;
+    private Runnable onExpand;
+    private OnReselect onReselect;
+    private OnSelect onSelect;
+    private final View pill;
+    private boolean pillAnimating;
+    private ValueAnimator pillAnimator;
+    private final int rowHeight;
+    private String selectedId;
+    private final View[] separators;
+    private final int touchSlop;
+    private VelocityTracker velocity;
 
     interface OnReselect {
-        void reselect(String id);
+        void reselect(String str);
     }
 
-    private final String[] entryTitles = {
-        "推荐", "动态", "养鱼", "收藏", "直播", "番剧", "消息", "历史", "设置"
-    };
-    private final String[] entryIds = {
-        "recommend", "dynamic", "fish", "favorites", "live",
-        "bangumi", "messages", "history", "settings"
-    };
-    private final int[] entryIcons = {
-        R.drawable.ic_nav_home, R.drawable.ic_nav_dynamic, R.drawable.ic_nav_fish,
-        R.drawable.ic_nav_favorite, R.drawable.ic_nav_live, R.drawable.ic_nav_bangumi,
-        R.drawable.ic_nav_messages, R.drawable.ic_nav_history,
-        android.R.drawable.ic_menu_manage
-    };
-    private final int[] macaronSoft = {
-        0xFFF6C9D5, 0xFFCDEBDD, 0xFFDBD7F4, 0xFFFBE9C6,
-        0xFFCFE8F7, 0xFFFAD8C7, 0xFFF2D3E5, 0xFFDDE8D4, 0xFFC2E6E6
-    };
-    private final int[] macaronDeep = {
-        0xFFB65D78, 0xFF4E8B6E, 0xFF6F64A5, 0xFFA17C32,
-        0xFF4B7F9C, 0xFFA76145, 0xFFA25A80, 0xFF5D7F52, 0xFF458C8C
-    };
-
-    private final int compactHeight;
-    private final int rowHeight;
-    private final int expandedHeight;
-    private final int barRadius;
-    private final View contentClip;
-    private final View pill;
-    private final View[] separators = new View[entryTitles.length - 1];
-    private final TabItem[] items = new TabItem[entryTitles.length];
-    private final int[] compactSlots = new int[entryTitles.length];
-    private OnSelect onSelect;
-    private OnReselect onReselect;
-    private Runnable onExpand;
-    private String selectedId = "recommend";
-    private String activeExtraId = "settings";
-    private float expansion = 0f;
-    private float dragStartExpansion = 0f;
-    private float downX = 0f;
-    private float downY = 0f;
-    private boolean dragging = false;
-    private boolean hidden = false;
-    private boolean forcedDark = false;
-    private VelocityTracker velocity;
-    private final int touchSlop;
-    private ValueAnimator expansionAnimator;
-    private ValueAnimator pillAnimator;
-    private boolean pillAnimating = false;
+    interface OnSelect {
+        void select(String str);
+    }
 
     GlassTabBarView(Context context) {
         super(context);
-        compactHeight = NativeTheme.dp(context, 76);
-        rowHeight = NativeTheme.dp(context, 60);
-        expandedHeight = rowHeight * entryTitles.length;
-        barRadius = NativeTheme.dp(context, 18);
-        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        this.entryTitles = new String[]{"推荐", "动态", "养鱼", "收藏", "直播", "番剧", "消息", "历史", "设置"};
+        this.entryIds = new String[]{"recommend", "dynamic", "fish", "favorites", "live", "bangumi", "messages", "history", "settings"};
+        this.entryIcons = new int[]{R.drawable.ic_nav_home, R.drawable.ic_nav_dynamic, R.drawable.ic_nav_fish, R.drawable.ic_nav_favorite, R.drawable.ic_nav_live, R.drawable.ic_nav_bangumi, R.drawable.ic_nav_messages, R.drawable.ic_nav_history, R.drawable.ic_nav_settings};
+        this.macaronSoft = new int[]{-603691, -3281955, -2369548, -267834, -3151625, -337721, -863259, -2234156, -4004122};
+        this.macaronDeep = new int[]{-4825736, -11629714, -9476955, -6194126, -11829348, -5807803, -6137216, -10649774, -12219252};
+        this.separators = new View[this.entryTitles.length - 1];
+        this.items = new TabItem[this.entryTitles.length];
+        this.compactSlots = new int[this.entryTitles.length];
+        this.selectedId = "recommend";
+        this.activeExtraId = "settings";
+        this.expansion = 0.0f;
+        this.dragStartExpansion = 0.0f;
+        this.downX = 0.0f;
+        this.downY = 0.0f;
+        this.dragging = false;
+        this.hidden = false;
+        this.forcedDark = false;
+        this.pillAnimating = false;
+        this.compactHeight = NativeTheme.dp(context, 76.0f);
+        this.rowHeight = NativeTheme.dp(context, 60.0f);
+        this.expandedHeight = this.rowHeight * this.entryTitles.length;
+        this.barRadius = NativeTheme.dp(context, 18.0f);
+        this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         setClipChildren(false);
         setClipToPadding(false);
-
-        GradientDrawable bar = NativeTheme.rounded(0x00000000, barRadius);
-        bar.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)),
-            NativeTheme.hairline(context));
+        GradientDrawable bar = NativeTheme.rounded(0, this.barRadius);
+        bar.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), NativeTheme.hairline(context));
         setBackground(bar);
-        setElevation(NativeTheme.dp(context, 12));
+        setElevation(NativeTheme.dp(context, 12.0f));
         setClipToOutline(true);
-
-        // Blurred page snapshot + a soft material tint, matching the iOS
-        // ultra-thin material rather than a flat translucent rectangle.
-        addView(new FrostedBackdropView(context), new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        contentClip = new View(context);
-        contentClip.setBackgroundColor(NativeTheme.isDark(context)
-            ? 0x94000000 : 0x99FFFFFF);
-        addView(contentClip, new LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        pill = new View(context);
-        pill.setBackground(NativeTheme.rounded(macaronSoft[0], barRadius));
-        addView(pill, new LayoutParams(0, 0));
-
-        for (int i = 0; i < separators.length; i++) {
+        this.backdrop = new FrostedBackdropView(context);
+        this.backdrop.setClickable(false);
+        this.backdrop.setFadeBottom(false);
+        addView(this.backdrop, new FrameLayout.LayoutParams(-1, -1));
+        this.contentClip = new View(context);
+        this.contentClip.setBackgroundColor(NativeTheme.isDark(context) ? -1711276032 : -1275068417);
+        addView(this.contentClip, new FrameLayout.LayoutParams(-1, -1));
+        this.pill = new View(context);
+        this.pill.setBackground(NativeTheme.rounded(this.macaronSoft[0], this.barRadius));
+        addView(this.pill, new FrameLayout.LayoutParams(0, 0));
+        for (int i = 0; i < this.separators.length; i++) {
             View line = new View(context);
             line.setBackgroundColor(NativeTheme.hairline(context));
-            line.setAlpha(0f);
-            addView(line, new LayoutParams(0, 0));
-            separators[i] = line;
+            line.setAlpha(0.0f);
+            addView(line, new FrameLayout.LayoutParams(0, 0));
+            this.separators[i] = line;
         }
-
-        for (int i = 0; i < entryTitles.length; i++) {
-            final int index = i;
+        for (int i2 = 0; i2 < this.entryTitles.length; i2++) {
+            final int index = i2;
             TabItem item = new TabItem(context);
-            item.configure(entryTitles[i], entryIcons[i],
-                macaronSoft[colorIndex(entryIds[i])],
-                macaronDeep[colorIndex(entryIds[i])]);
-            item.setOnClickListener(v -> tapped(index));
-            addView(item, new LayoutParams(0, 0));
-            items[i] = item;
+            item.configure(this.entryTitles[i2], this.entryIcons[i2], this.macaronSoft[colorIndex(this.entryIds[i2])], this.macaronDeep[colorIndex(this.entryIds[i2])]);
+            item.setOnClickListener(new View.OnClickListener() {
+        final GlassTabBarView f$0 = GlassTabBarView.this; // from class: com.o11a1.videotest.GlassTabBarView$$ExternalSyntheticLambda0
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    this.f$0.lambda$new$0(index, view);
+                }
+            });
+            addView(item, new FrameLayout.LayoutParams(0, 0));
+            this.items[i2] = item;
         }
         rebuildSlots();
         updateColors();
-        applyExpansion(0f);
+        applyExpansion(0.0f);
         applyAppearance();
     }
 
-    /**
-     * Douyin mode keeps the bottom bar dark even in the light theme. Every
-     * other page clears this flag so its toolbar follows the normal theme.
-     */
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0(int index, View v) {
+        final GlassTabBarView f$0 = GlassTabBarView.this;
+        tapped(index);
+    }
+
     void setForcedDark(boolean value) {
-        if (forcedDark == value) return;
-        forcedDark = value;
+        if (this.forcedDark == value) {
+            return;
+        }
+        this.forcedDark = value;
         applyAppearance();
+    }
+
+    void setBackdropSource(View view) {
+        this.backdrop.setSource(view);
     }
 
     private void applyAppearance() {
-        boolean dark = forcedDark || NativeTheme.isDark(getContext());
-        contentClip.setBackgroundColor(
-            forcedDark ? 0xE6141414 : (dark ? 0x94000000 : 0x99FFFFFF));
+        boolean dark = this.forcedDark || NativeTheme.isDark(getContext());
+        this.backdrop.setSolidColor(this.forcedDark ? -15658732 : NativeTheme.solidGlassColor(getContext()));
+        this.contentClip.setBackgroundColor(this.forcedDark ? -922746880 : dark ? -1711276032 : -1275068417);
         if (getBackground() instanceof GradientDrawable) {
-            ((GradientDrawable) getBackground()).setStroke(
-                Math.max(1, NativeTheme.dp(getContext(), 0.5f)),
-                dark ? 0x1AFFFFFF : NativeTheme.hairline(getContext()));
+            ((GradientDrawable) getBackground()).setStroke(Math.max(1, NativeTheme.dp(getContext(), 0.5f)), dark ? 452984831 : NativeTheme.hairline(getContext()));
         }
-        int lineColor = dark ? 0x1AFFFFFF : NativeTheme.hairline(getContext());
-        for (View line : separators) {
-            if (line != null) line.setBackgroundColor(lineColor);
+        int lineColor = dark ? 452984831 : NativeTheme.hairline(getContext());
+        for (View line : this.separators) {
+            if (line != null) {
+                line.setBackgroundColor(lineColor);
+            }
         }
-        for (TabItem item : items) {
-            if (item != null) item.setForcedDark(forcedDark);
+        for (TabItem item : this.items) {
+            if (item != null) {
+                item.setForcedDark(this.forcedDark);
+            }
         }
     }
 
     void setOnSelect(OnSelect value) {
-        onSelect = value;
+        this.onSelect = value;
     }
 
     void setOnReselect(OnReselect value) {
-        onReselect = value;
+        this.onReselect = value;
     }
 
-    /** Legacy hook; the bar now expands itself instead of opening a drawer. */
     void setOnExpand(Runnable value) {
-        onExpand = value;
+        this.onExpand = value;
     }
 
     private int colorIndex(String id) {
-        for (int i = 0; i < entryIds.length; i++) {
-            if (entryIds[i].equals(id)) return i;
+        for (int i = 0; i < this.entryIds.length; i++) {
+            if (this.entryIds[i].equals(id)) {
+                return i;
+            }
         }
         return 0;
     }
@@ -191,17 +194,23 @@ final class GlassTabBarView extends FrameLayout {
     }
 
     private void rebuildSlots() {
-        for (int i = 0; i < compactSlots.length; i++) compactSlots[i] = -1;
-        compactSlots[0] = 0;
-        compactSlots[1] = 1;
-        compactSlots[2] = 2;
-        int extra = indexOf(activeExtraId);
-        if (extra >= 0) compactSlots[extra] = 3;
+        for (int i = 0; i < this.compactSlots.length; i++) {
+            this.compactSlots[i] = -1;
+        }
+        this.compactSlots[0] = 0;
+        this.compactSlots[1] = 1;
+        this.compactSlots[2] = 2;
+        int extra = indexOf(this.activeExtraId);
+        if (extra >= 0) {
+            this.compactSlots[extra] = 3;
+        }
     }
 
     private int indexOf(String id) {
-        for (int i = 0; i < entryIds.length; i++) {
-            if (entryIds[i].equals(id)) return i;
+        for (int i = 0; i < this.entryIds.length; i++) {
+            if (this.entryIds[i].equals(id)) {
+                return i;
+            }
         }
         return -1;
     }
@@ -211,9 +220,11 @@ final class GlassTabBarView extends FrameLayout {
     }
 
     void setFourth(String title, int iconRes, String id) {
-        if (id == null || id.isEmpty()) return;
-        activeExtraId = id;
-        selectedId = id;
+        if (id == null || id.isEmpty()) {
+            return;
+        }
+        this.activeExtraId = id;
+        this.selectedId = id;
         rebuildSlots();
         updateColors();
         requestLayout();
@@ -221,75 +232,86 @@ final class GlassTabBarView extends FrameLayout {
 
     void selectId(String id, boolean notify) {
         int index = indexOf(id);
-        if (index < 0) return;
-        activeExtraId = isFixed(id) ? "settings" : id;
-        boolean changed = !id.equals(selectedId);
-        selectedId = id;
+        if (index < 0) {
+            return;
+        }
+        this.activeExtraId = isFixed(id) ? "settings" : id;
+        boolean changed = !id.equals(this.selectedId);
+        this.selectedId = id;
         rebuildSlots();
         updateColors();
         animatePill(changed);
         if (changed) {
-            bounce(items[index]);
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            bounce(this.items[index]);
+            performHapticFeedback(4);
         }
         requestLayout();
-        if (notify && onSelect != null) onSelect.select(id);
-        if (expansion > 0.01f) setExpanded(false, true);
+        if (notify && this.onSelect != null) {
+            this.onSelect.select(id);
+        }
+        if (this.expansion > 0.01f) {
+            setExpanded(false, true);
+        }
     }
 
     void select(int index, boolean notify) {
         String id;
         if (index >= 0 && index <= 2) {
-            id = entryIds[index];
+            id = this.entryIds[index];
         } else {
-            id = activeExtraId;
+            id = this.activeExtraId;
         }
         if (notify) {
             selectId(id, true);
-        } else {
-            activeExtraId = isFixed(id) ? "settings" : id;
-            selectedId = id;
-            rebuildSlots();
-            updateColors();
-            requestLayout();
+            return;
         }
+        this.activeExtraId = isFixed(id) ? "settings" : id;
+        this.selectedId = id;
+        rebuildSlots();
+        updateColors();
+        requestLayout();
     }
 
     private void tapped(int index) {
-        String id = entryIds[index];
-        if (id.equals(selectedId)) {
-            bounce(items[index]);
-            if (onReselect != null) onReselect.reselect(id);
-            if (expansion > 0.01f) setExpanded(false, true);
+        String id = this.entryIds[index];
+        if (id.equals(this.selectedId)) {
+            bounce(this.items[index]);
+            if (this.onReselect != null) {
+                this.onReselect.reselect(id);
+            }
+            if (this.expansion > 0.01f) {
+                setExpanded(false, true);
+                return;
+            }
             return;
         }
         selectId(id, true);
     }
 
     private void updateColors() {
-        for (int i = 0; i < items.length; i++) {
-            items[i].setActive(entryIds[i].equals(selectedId));
+        for (int i = 0; i < this.items.length; i++) {
+            this.items[i].setActive(this.entryIds[i].equals(this.selectedId));
         }
-        int index = Math.max(0, indexOf(selectedId));
-        pill.setBackground(NativeTheme.rounded(
-            macaronSoft[colorIndex(entryIds[index])], barRadius));
+        int index = Math.max(0, indexOf(this.selectedId));
+        this.pill.setBackground(NativeTheme.rounded(this.macaronSoft[colorIndex(this.entryIds[index])], this.barRadius));
     }
 
     private void applyExpansion(float value) {
-        expansion = Math.max(0f, Math.min(1f, value));
-        int height = Math.round(compactHeight
-            + (expandedHeight - compactHeight) * expansion);
+        this.expansion = Math.max(0.0f, Math.min(1.0f, value));
+        int height = Math.round(this.compactHeight + ((this.expandedHeight - this.compactHeight) * this.expansion));
         ViewGroup.LayoutParams params = getLayoutParams();
         if (params != null && params.height != height) {
             params.height = height;
             setLayoutParams(params);
         }
-        for (TabItem item : items) item.setMorph(expansion);
+        for (TabItem item : this.items) {
+            item.setMorph(this.expansion);
+        }
         requestLayout();
     }
 
     boolean isExpanded() {
-        return expansion > 0.01f;
+        return this.expansion > 0.01f;
     }
 
     void collapse() {
@@ -297,30 +319,38 @@ final class GlassTabBarView extends FrameLayout {
     }
 
     void setExpanded(boolean expanded, boolean animate) {
-        if (expansionAnimator != null) expansionAnimator.cancel();
-        float target = expanded ? 1f : 0f;
-        if (!animate || Math.abs(target - expansion) < 0.001f) {
+        if (this.expansionAnimator != null) {
+            this.expansionAnimator.cancel();
+        }
+        final float target = expanded ? 1.0f : 0.0f;
+        if (!animate || Math.abs(target - this.expansion) < 0.001f) {
             applyExpansion(target);
             return;
         }
-        float from = expansion;
-        expansionAnimator = ValueAnimator.ofFloat(0f, 1f);
-        expansionAnimator.setDuration(520);
-        expansionAnimator.addUpdateListener(animation -> {
-            float t = (float) animation.getAnimatedValue();
-            applyExpansion(from + (target - from) * springCurve(t));
+        final float from = this.expansion;
+        this.expansionAnimator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        this.expansionAnimator.setDuration(340L);
+        this.expansionAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final GlassTabBarView f$0 = GlassTabBarView.this; // from class: com.o11a1.videotest.GlassTabBarView$$ExternalSyntheticLambda2
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                this.f$0.lambda$setExpanded$1(from, target, valueAnimator);
+            }
         });
-        expansionAnimator.start();
+        this.expansionAnimator.start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setExpanded$1(float from, float target, ValueAnimator animation) {
+        float t = ((Float) animation.getAnimatedValue()).floatValue();
+        applyExpansion(((target - from) * springCurve(t)) + from);
     }
 
     private static float springCurve(float t) {
-        double zeta = 0.78;
-        double omega = 14.0;
-        double damped = omega * Math.sqrt(1 - zeta * zeta);
-        double time = Math.max(0, Math.min(1, t));
-        double decay = Math.exp(-zeta * omega * time);
-        return (float) (1 - decay * (Math.cos(damped * time)
-            + (zeta * omega / damped) * Math.sin(damped * time)));
+        double damped = Math.sqrt(1.0d - (0.78d * 0.78d)) * 14.0d;
+        double time = Math.max(0.0f, Math.min(1.0f, t));
+        double decay = Math.exp((-0.78d) * 14.0d * time);
+        return (float) (1.0d - ((Math.cos(damped * time) + (((0.78d * 14.0d) / damped) * Math.sin(damped * time))) * decay));
     }
 
     private void animatePill(boolean animate) {
@@ -328,194 +358,243 @@ final class GlassTabBarView extends FrameLayout {
             positionPill();
             return;
         }
-        if (pillAnimator != null) pillAnimator.cancel();
-        final float startX = pill.getX();
-        final float startY = pill.getY();
-        final float startW = pill.getWidth();
-        final float startH = pill.getHeight();
-        final float[] target = pillFrame(expansion);
-        pillAnimating = true;
-        pillAnimator = ValueAnimator.ofFloat(0f, 1f);
-        pillAnimator.setDuration(380);
-        pillAnimator.setInterpolator(new OvershootInterpolator(0.9f));
-        pillAnimator.addUpdateListener(animation -> {
-            float f = (float) animation.getAnimatedValue();
-            setPillFrame(startX + (target[0] - startX) * f,
-                startY + (target[1] - startY) * f,
-                startW + (target[2] - startW) * f,
-                startH + (target[3] - startH) * f,
-                barRadius * (1 - expansion));
-        });
-        pillAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator animation) {
-                pillAnimating = false;
-                positionPill();
+        if (this.pillAnimator != null) {
+            this.pillAnimator.cancel();
+        }
+        final float startX = this.pill.getX();
+        final float startY = this.pill.getY();
+        final float startW = this.pill.getWidth();
+        final float startH = this.pill.getHeight();
+        final float[] target = pillFrame(this.expansion);
+        this.pillAnimating = true;
+        this.pillAnimator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        this.pillAnimator.setDuration(380L);
+        this.pillAnimator.setInterpolator(new OvershootInterpolator(0.9f));
+        this.pillAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final GlassTabBarView f$0 = GlassTabBarView.this; // from class: com.o11a1.videotest.GlassTabBarView$$ExternalSyntheticLambda1
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                this.f$0.lambda$animatePill$2(startX, target, startY, startW, startH, valueAnimator);
             }
         });
-        pillAnimator.start();
+        this.pillAnimator.addListener(new AnimatorListenerAdapter() {
+        final GlassTabBarView f$0 = GlassTabBarView.this; // from class: com.o11a1.videotest.GlassTabBarView.1
+            @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+            public void onAnimationEnd(Animator animation) {
+                GlassTabBarView.this.pillAnimating = false;
+                GlassTabBarView.this.positionPill();
+            }
+        });
+        this.pillAnimator.start();
     }
 
-    private void positionPill() {
-        if (getWidth() <= 0) return;
-        float[] frame = pillFrame(expansion);
-        setPillFrame(frame[0], frame[1], frame[2], frame[3],
-            barRadius * (1 - expansion));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$animatePill$2(float startX, float[] target, float startY, float startW, float startH, ValueAnimator animation) {
+        float f = ((Float) animation.getAnimatedValue()).floatValue();
+        setPillFrame(startX + ((target[0] - startX) * f), startY + ((target[1] - startY) * f), startW + ((target[2] - startW) * f), startH + ((target[3] - startH) * f), this.barRadius * (1.0f - this.expansion));
     }
 
-    private void setPillFrame(float x, float y, float width, float height,
-                              float radius) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void positionPill() {
+        if (getWidth() <= 0) {
+            return;
+        }
+        float[] frame = pillFrame(this.expansion);
+        setPillFrame(frame[0], frame[1], frame[2], frame[3], this.barRadius * (1.0f - this.expansion));
+    }
+
+    private void setPillFrame(float x, float y, float width, float height, float radius) {
         int left = Math.round(x);
         int top = Math.round(y);
-        int right = left + Math.max(0, Math.round(width));
-        int bottom = top + Math.max(0, Math.round(height));
-        if (pill.getLeft() != left || pill.getTop() != top
-            || pill.getRight() != right || pill.getBottom() != bottom) {
-            pill.layout(left, top, right, bottom);
+        int right = Math.max(0, Math.round(width)) + left;
+        int bottom = Math.max(0, Math.round(height)) + top;
+        if (this.pill.getLeft() != left || this.pill.getTop() != top || this.pill.getRight() != right || this.pill.getBottom() != bottom) {
+            this.pill.layout(left, top, right, bottom);
         }
-        GradientDrawable bg = (GradientDrawable) pill.getBackground();
-        bg.setCornerRadius(Math.max(0, radius));
+        GradientDrawable bg = (GradientDrawable) this.pill.getBackground();
+        bg.setCornerRadius(Math.max(0.0f, radius));
     }
 
     private float[] pillFrame(float morph) {
-        float p = Math.max(0f, Math.min(1f, morph));
+        float p = Math.max(0.0f, Math.min(1.0f, morph));
         int width = Math.max(1, getWidth());
-        float quarter = width / 4f;
-        int selectedRow = Math.max(0, indexOf(selectedId));
-        int slot = compactSlots[selectedRow];
-        if (slot < 0) slot = 3;
-        float compactX = slot * quarter + NativeTheme.dp(getContext(), 5);
-        float compactY = NativeTheme.dp(getContext(), 7);
-        float compactW = Math.max(0, quarter - NativeTheme.dp(getContext(), 10));
-        float compactH = compactHeight - NativeTheme.dp(getContext(), 14);
-        float rowX = 0;
-        float rowY = selectedRow * rowHeight;
+        float quarter = width / 4.0f;
+        int selectedRow = Math.max(0, indexOf(this.selectedId));
+        int slot = this.compactSlots[selectedRow];
+        if (slot < 0) {
+            slot = 3;
+        }
+        float compactX = (slot * quarter) + NativeTheme.dp(getContext(), 5.0f);
+        float compactY = NativeTheme.dp(getContext(), 7.0f);
+        float compactW = Math.max(0.0f, quarter - NativeTheme.dp(getContext(), 10.0f));
+        float compactH = this.compactHeight - NativeTheme.dp(getContext(), 14.0f);
+        float rowY = this.rowHeight * selectedRow;
         float rowW = width;
-        float rowH = rowHeight;
-        return new float[]{
-            compactX + (rowX - compactX) * p,
-            compactY + (rowY - compactY) * p,
-            compactW + (rowW - compactW) * p,
-            compactH + (rowH - compactH) * p
-        };
+        float rowH = this.rowHeight;
+        return new float[]{compactX + ((0.0f - compactX) * p), compactY + ((rowY - compactY) * p), compactW + ((rowW - compactW) * p), compactH + ((rowH - compactH) * p)};
     }
 
-    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+    @Override // android.view.ViewGroup, android.view.View
+    protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        for (TabItem item : this.items) {
+            if (item != null && item.getVisibility() == 0) {
+                float alpha = item.getAlpha();
+                if (alpha > 0.01f) {
+                    int save = canvas.save();
+                    canvas.translate(item.getLeft(), item.getTop());
+                    float scaleX = item.getScaleX();
+                    float scaleY = item.getScaleY();
+                    if (scaleX != 1.0f || scaleY != 1.0f) {
+                        float pivotX = item.getPivotX();
+                        float pivotY = item.getPivotY();
+                        canvas.translate(pivotX, pivotY);
+                        canvas.scale(scaleX, scaleY);
+                        canvas.translate(-pivotX, -pivotY);
+                    }
+                    item.drawLabel(canvas, alpha);
+                    canvas.restoreToCount(save);
+                }
+            }
+        }
+    }
+
+    @Override // android.widget.FrameLayout, android.view.ViewGroup, android.view.View
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        float compactX;
+        float compactY;
+        float compactW;
+        float compactH;
         super.onLayout(changed, l, t, r, b);
         int width = getWidth();
-        if (width <= 1) return;
-        float quarter = width / 4f;
-        float p = expansion;
-        for (int i = 0; i < items.length; i++) {
-            TabItem item = items[i];
-            int slot = compactSlots[i];
-            float compactX;
-            float compactY;
-            float compactW;
-            float compactH;
+        if (width <= 1) {
+            return;
+        }
+        float quarter = width / 4.0f;
+        float p = this.expansion;
+        int i = 0;
+        while (i < this.items.length) {
+            TabItem item = this.items[i];
+            int slot = this.compactSlots[i];
             if (slot >= 0) {
                 compactX = slot * quarter;
-                compactY = 0;
+                compactY = 0.0f;
                 compactW = quarter;
-                compactH = compactHeight;
+                compactH = this.compactHeight;
             } else {
-                compactX = 0;
-                compactY = compactHeight;
+                compactX = 0.0f;
+                compactY = this.compactHeight;
                 compactW = width;
-                compactH = compactHeight;
+                compactH = this.compactHeight;
             }
-            float rowY = i * rowHeight;
-            int itemX = Math.round(compactX + (0 - compactX) * p);
-            int itemY = Math.round(compactY + (rowY - compactY) * p);
-            int itemW = Math.round(compactW + (width - compactW) * p);
-            int itemH = Math.round(compactH + (rowHeight - compactH) * p);
-            item.measure(MeasureSpec.makeMeasureSpec(itemW, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(itemH, MeasureSpec.EXACTLY));
+            float rowY = this.rowHeight * i;
+            int itemX = Math.round(((0.0f - compactX) * p) + compactX);
+            int itemY = Math.round(((rowY - compactY) * p) + compactY);
+            int itemW = Math.round(((width - compactW) * p) + compactW);
+            int itemH = Math.round(((this.rowHeight - compactH) * p) + compactH);
+            float quarter2 = quarter;
+            item.measure(View.MeasureSpec.makeMeasureSpec(itemW, 1073741824), View.MeasureSpec.makeMeasureSpec(itemH, 1073741824));
             item.layout(itemX, itemY, itemX + itemW, itemY + itemH);
             item.setMorph(p);
             if (slot < 0) {
-                float reveal = Math.min(1f, Math.max(0f, (p - 0.02f) / 0.55f));
-                item.setAlpha(reveal * reveal * (3 - 2 * reveal));
+                float reveal = Math.min(1.0f, Math.max(0.0f, (p - 0.02f) / 0.55f));
+                item.setAlpha(reveal * reveal * (3.0f - (2.0f * reveal)));
                 item.setEnabled(p > 0.16f);
             } else {
-                item.setAlpha(1f);
+                item.setAlpha(1.0f);
                 item.setEnabled(true);
             }
+            i++;
+            quarter = quarter2;
         }
-        for (int i = 0; i < separators.length; i++) {
-            View line = separators[i];
-            int left = NativeTheme.dp(getContext(), 18);
-            int top = (i + 1) * rowHeight;
-            line.layout(left, top,
-                Math.max(left, width - NativeTheme.dp(getContext(), 18)),
-                top + Math.max(1, NativeTheme.dp(getContext(), 0.5f)));
+        for (int i2 = 0; i2 < this.separators.length; i2++) {
+            View line = this.separators[i2];
+            int left = NativeTheme.dp(getContext(), 18.0f);
+            int top = (i2 + 1) * this.rowHeight;
+            line.layout(left, top, Math.max(left, width - NativeTheme.dp(getContext(), 18.0f)), Math.max(1, NativeTheme.dp(getContext(), 0.5f)) + top);
             line.setAlpha(p);
         }
-        if (!pillAnimating) positionPill();
+        if (!this.pillAnimating) {
+            positionPill();
+        }
     }
 
     private void bounce(View view) {
         view.animate().cancel();
         view.setScaleX(0.82f);
         view.setScaleY(0.82f);
-        view.animate().scaleX(1f).scaleY(1f)
-            .setStartDelay(45).setDuration(260)
-            .setInterpolator(new OvershootInterpolator(1.6f)).start();
+        view.animate().scaleX(1.0f).scaleY(1.0f).setStartDelay(45L).setDuration(260L).setInterpolator(new OvershootInterpolator(1.6f)).start();
     }
 
-    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+    /* JADX WARN: Can't fix incorrect switch cases order, some code will duplicate */
+    @Override // android.view.ViewGroup
+    public boolean onInterceptTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                downX = event.getX();
-                downY = event.getY();
-                dragging = false;
-                if (velocity != null) velocity.recycle();
-                velocity = VelocityTracker.obtain();
-                velocity.addMovement(event);
-                break;
-            case MotionEvent.ACTION_MOVE:
-                if (velocity != null) velocity.addMovement(event);
-                float dx = event.getX() - downX;
-                float dy = event.getY() - downY;
-                if (!dragging && Math.abs(dy) > touchSlop
-                    && Math.abs(dy) > Math.abs(dx) * 1.1f) {
-                    dragging = true;
-                    dragStartExpansion = expansion;
-                    if (expansionAnimator != null) expansionAnimator.cancel();
+            case 0:
+                float dx = event.getX();
+                this.downX = dx;
+                this.downY = event.getY();
+                this.dragging = false;
+                if (this.velocity != null) {
+                    this.velocity.recycle();
+                }
+                this.velocity = VelocityTracker.obtain();
+                this.velocity.addMovement(event);
+                return false;
+            case 1:
+            default:
+                return false;
+            case 2:
+                if (this.velocity != null) {
+                    this.velocity.addMovement(event);
+                }
+                float dx2 = event.getX() - this.downX;
+                float dy = event.getY() - this.downY;
+                if (!this.dragging && Math.abs(dy) > this.touchSlop && Math.abs(dy) > Math.abs(dx2) * 1.1f) {
+                    this.dragging = true;
+                    Haptics.tap(this);
+                    this.dragStartExpansion = this.expansion;
+                    if (this.expansionAnimator != null) {
+                        this.expansionAnimator.cancel();
+                    }
                     return true;
                 }
-                break;
-            default:
-                break;
+                return false;
         }
-        return false;
     }
 
-    @Override public boolean onTouchEvent(MotionEvent event) {
+    @Override // android.view.View
+    public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                downY = event.getY();
-                dragStartExpansion = expansion;
+            case 0:
+                float velocityY = event.getY();
+                this.downY = velocityY;
+                this.dragStartExpansion = this.expansion;
                 return true;
-            case MotionEvent.ACTION_MOVE:
-                if (velocity != null) velocity.addMovement(event);
-                float travel = Math.max(1, expandedHeight - compactHeight);
-                float value = dragStartExpansion - (event.getY() - downY) / travel;
-                applyExpansion(Math.max(0, Math.min(1, value)));
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                float velocityY = 0;
-                if (velocity != null) {
-                    velocity.addMovement(event);
-                    velocity.computeCurrentVelocity(1000);
-                    velocityY = velocity.getYVelocity();
-                    velocity.recycle();
-                    velocity = null;
+            case 1:
+            case 3:
+                float velocityY2 = 0.0f;
+                if (this.velocity != null) {
+                    this.velocity.addMovement(event);
+                    this.velocity.computeCurrentVelocity(1000);
+                    velocityY2 = this.velocity.getYVelocity();
+                    this.velocity.recycle();
+                    this.velocity = null;
                 }
-                boolean open = expansion > 0.34f || velocityY < -260;
-                if (velocityY > 320) open = false;
+                boolean open = this.expansion > 0.34f || velocityY2 < -260.0f;
+                if (velocityY2 > 320.0f) {
+                    open = false;
+                }
                 setExpanded(open, true);
-                dragging = false;
+                this.dragging = false;
+                return true;
+            case 2:
+                if (this.velocity != null) {
+                    this.velocity.addMovement(event);
+                }
+                float travel = Math.max(1, this.expandedHeight - this.compactHeight);
+                float value = this.dragStartExpansion - ((event.getY() - this.downY) / travel);
+                applyExpansion(Math.max(0.0f, Math.min(1.0f, value)));
                 return true;
             default:
                 return super.onTouchEvent(event);
@@ -524,132 +603,174 @@ final class GlassTabBarView extends FrameLayout {
 
     void setHidden(boolean shouldHide, boolean animate) {
         if (!shouldHide) {
-            setVisibility(VISIBLE);
-            if (!hidden) {
+            setVisibility(0);
+            if (!this.hidden) {
                 animate().cancel();
-                setTranslationY(0);
-                setAlpha(1f);
+                setTranslationY(0.0f);
+                setAlpha(1.0f);
                 return;
             }
-        } else if (hidden) {
+        } else if (this.hidden) {
             return;
         }
-        hidden = shouldHide;
-        float distance = getHeight() + NativeTheme.dp(getContext(), 28);
+        this.hidden = shouldHide;
+        float distance = getHeight() + NativeTheme.dp(getContext(), 28.0f);
         if (animate) {
             animate().cancel();
-            animate().translationY(shouldHide ? distance : 0)
-                .alpha(shouldHide ? 0 : 1)
-                .setDuration(750)
-                .setInterpolator(new DecelerateInterpolator())
-                .start();
+            animate().translationY(shouldHide ? distance : 0.0f).alpha(shouldHide ? 0.0f : 1.0f).setDuration(450L).setInterpolator(new DecelerateInterpolator()).start();
         } else {
             animate().cancel();
-            setTranslationY(shouldHide ? distance : 0);
-            setAlpha(shouldHide ? 0 : 1);
+            setTranslationY(shouldHide ? distance : 0.0f);
+            setAlpha(shouldHide ? 0.0f : 1.0f);
         }
-        if (shouldHide) setExpanded(false, false);
+        if (shouldHide) {
+            setExpanded(false, false);
+        }
     }
 
-    private final class TabItem extends FrameLayout {
-        private final ImageView icon = new ImageView(getContext());
-        private final TextView label = new TextView(getContext());
-        private float morph = 0f;
-        private boolean active = false;
-        private boolean forcedDark = false;
-        private int soft;
+    private final class TabItem extends View {
+        private boolean active;
         private int deep;
+        private boolean forcedDark;
+        private Drawable iconDrawable;
+        private float morph;
+        private int soft;
+        private final Paint textPaint;
+        private String title;
 
         TabItem(Context context) {
             super(context);
-            setClipChildren(false);
+            this.textPaint = new Paint(1);
+            this.title = "";
+            this.morph = 0.0f;
+            this.active = false;
+            this.forcedDark = false;
             setClickable(true);
             setFocusable(true);
-            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            addView(icon);
-            label.setGravity(Gravity.CENTER);
-            label.setSingleLine(true);
-            label.setIncludeFontPadding(false);
-            addView(label);
+            this.textPaint.setTypeface(NativeTheme.titleTypeface());
+            this.textPaint.setTextAlign(Paint.Align.CENTER);
+            setWillNotDraw(false);
         }
 
         void configure(String title, int iconRes, int softColor, int deepColor) {
-            soft = softColor;
-            deep = deepColor;
-            icon.setImageResource(iconRes);
-            label.setText(title);
-            setContentDescription(title);
+            this.title = title == null ? "" : title;
+            this.soft = softColor;
+            this.deep = deepColor;
+            this.iconDrawable = getContext().getDrawable(iconRes);
+            if (this.iconDrawable != null) {
+                this.iconDrawable = this.iconDrawable.mutate();
+            }
+            setContentDescription(this.title);
             updateStyle();
+            invalidate();
         }
 
         void setMorph(float value) {
-            if (Math.abs(morph - value) > 0.0001f) {
-                morph = value;
+            if (Math.abs(this.morph - value) > 1.0E-4f) {
+                this.morph = value;
                 updateStyle();
-                requestLayout();
+                invalidate();
             }
         }
 
         void setActive(boolean value) {
-            if (active != value) {
-                active = value;
+            if (this.active != value) {
+                this.active = value;
                 updateStyle();
-                requestLayout();
+                invalidate();
             }
         }
 
         void setForcedDark(boolean value) {
-            if (forcedDark != value) {
-                forcedDark = value;
+            if (this.forcedDark != value) {
+                this.forcedDark = value;
                 updateStyle();
+                invalidate();
             }
         }
 
         private void updateStyle() {
-            boolean dark = forcedDark || NativeTheme.isDark(getContext());
-            int inactive = dark ? soft : deep;
-            int color = active ? deep : inactive;
-            icon.setColorFilter(color);
-            label.setTextColor(color);
-            label.setTypeface(Typeface.create(Typeface.SANS_SERIF,
-                active ? Typeface.BOLD : Typeface.NORMAL));
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP,
-                10.5f + (16f - 10.5f) * Math.max(0f, Math.min(1f, morph)));
+            boolean dark = this.forcedDark || NativeTheme.isDark(getContext());
+            int inactive = dark ? this.soft : this.deep;
+            int color = this.active ? this.deep : inactive;
+            this.textPaint.setColor(color);
+            this.textPaint.setTypeface(this.active ? NativeTheme.boldTypeface() : NativeTheme.titleTypeface());
+            if (this.iconDrawable != null) {
+                this.iconDrawable.setTint(color);
+            }
         }
 
-        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            float m = Math.max(0f, Math.min(1f, morph));
-            int iconSize = NativeTheme.dp(getContext(), 25);
-            int gap = NativeTheme.dp(getContext(), 9);
-            float textWidth = label.getPaint().measureText(label.getText().toString());
-            float groupWidth = iconSize + gap + textWidth;
-            float groupX = Math.max(0, (getWidth() - groupWidth) / 2f);
-            float compactIconX = getWidth() / 2f - iconSize / 2f;
-            float compactIconY = getHeight() / 2f - NativeTheme.dp(getContext(), 8)
-                - iconSize / 2f;
-            float rowIconX = groupX;
-            float rowIconY = getHeight() / 2f - iconSize / 2f;
-            icon.layout(Math.round(compactIconX + (rowIconX - compactIconX) * m),
-                Math.round(compactIconY + (rowIconY - compactIconY) * m),
-                Math.round(compactIconX + (rowIconX - compactIconX) * m) + iconSize,
-                Math.round(compactIconY + (rowIconY - compactIconY) * m) + iconSize);
+        @Override // android.view.View
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int width = getWidth();
+            int height = getHeight();
+            if (width <= 1 || height <= 1) {
+                return;
+            }
+            if (this.title.isEmpty()) {
+                return;
+            }
+            float m = Math.max(0.0f, Math.min(1.0f, this.morph));
+            float density = getResources().getDisplayMetrics().density;
+            float iconSize = 25.0f * density;
+            float gap = 9.0f * density;
+            float textSize = ((5.5f * m) + 10.5f) * getResources().getDisplayMetrics().scaledDensity;
+            this.textPaint.setTextSize(textSize);
+            float textWidth = this.textPaint.measureText(this.title);
+            float iconCenterX = width / 2.0f;
+            float iconCenterY = (height / 2.0f) - (8.0f * density);
+            if (m > 0.0f) {
+                float groupWidth = iconSize + gap + textWidth;
+                float groupX = Math.max(0.0f, (width - groupWidth) / 2.0f);
+                float rowIconX = (iconSize / 2.0f) + groupX;
+                float rowIconY = height / 2.0f;
+                iconCenterX += (rowIconX - iconCenterX) * m;
+                iconCenterY += (rowIconY - iconCenterY) * m;
+            }
+            if (this.iconDrawable != null) {
+                int half = Math.round(iconSize / 2.0f);
+                int cx = Math.round(iconCenterX);
+                int cy = Math.round(iconCenterY);
+                this.iconDrawable.setBounds(cx - half, cy - half, cx + half, cy + half);
+                this.iconDrawable.draw(canvas);
+            }
+        }
 
-            int compactLabelTop = Math.round(getHeight() / 2f
-                + NativeTheme.dp(getContext(), 4));
-            int rowLabelTop = Math.round(getHeight() / 2f - NativeTheme.dp(getContext(), 11));
-            int labelTop = Math.round(compactLabelTop
-                + (rowLabelTop - compactLabelTop) * m);
-            int compactLeft = 1;
-            int compactWidth = Math.max(1, getWidth() - 2);
-            int rowLeft = Math.round(groupX + iconSize + gap);
-            int rowWidth = Math.max(1, Math.round(textWidth));
-            int left = Math.round(compactLeft + (rowLeft - compactLeft) * m);
-            int width = Math.max(1, Math.round(compactWidth
-                + (rowWidth - compactWidth) * m));
-            label.layout(left, labelTop, left + width,
-                labelTop + Math.round(NativeTheme.dp(getContext(), 14)
-                    + (22 - 14) * m));
-            label.setGravity(m < 0.5f ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+        void drawLabel(Canvas canvas, float parentAlpha) {
+            int width = getWidth();
+            int height = getHeight();
+            if (width <= 1 || height <= 1) {
+                return;
+            }
+            if (this.title.isEmpty()) {
+                return;
+            }
+            float m = Math.max(0.0f, Math.min(1.0f, this.morph));
+            float density = getResources().getDisplayMetrics().density;
+            float iconSize = 25.0f * density;
+            float gap = 9.0f * density;
+            float textSize = ((5.5f * m) + 10.5f) * getResources().getDisplayMetrics().scaledDensity;
+            this.textPaint.setTextSize(textSize);
+            float textWidth = this.textPaint.measureText(this.title);
+            float compactTextX = width / 2.0f;
+            float compactTextY = (height / 2.0f) + (11.0f * density);
+            float rowTextX = compactTextX;
+            if (m > 0.0f) {
+                float groupWidth = iconSize + gap + textWidth;
+                float groupX = Math.max(0.0f, (width - groupWidth) / 2.0f);
+                rowTextX = groupX + iconSize + gap + (textWidth / 2.0f);
+            }
+            float groupX2 = rowTextX - compactTextX;
+            float textX = (groupX2 * m) + compactTextX;
+            float textY = (((height / 2.0f) - compactTextY) * m) + compactTextY;
+            Paint.FontMetrics metrics = this.textPaint.getFontMetrics();
+            float baseline = textY - ((metrics.ascent + metrics.descent) / 2.0f);
+            int color = this.textPaint.getColor();
+            int baseAlpha = Color.alpha(color);
+            this.textPaint.setAlpha(Math.round(baseAlpha * parentAlpha));
+            canvas.drawText(this.title, textX, baseline, this.textPaint);
+            this.textPaint.setAlpha(baseAlpha);
         }
     }
 }

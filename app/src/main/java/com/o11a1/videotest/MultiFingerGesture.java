@@ -4,186 +4,243 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
-import android.view.ViewConfiguration;
 
-/** Recognizes a two-finger double tap or a still two-finger long press. */
+/* JADX INFO: loaded from: classes3.dex */
 final class MultiFingerGesture {
+    private static final long DOUBLE_TAP_WINDOW_MS = 500;
+    private static final long LONG_PRESS_MS = 550;
+    private static final long MAX_TAP_MS = 360;
+    private static final long SUPPRESS_MS = 350;
+    private boolean active;
+    private boolean cancelChildPending;
+    private final int holdSlop;
+    private boolean invalid;
+    private long lastTapAt;
+    private final Listener listener;
+    private final Runnable longPressRunnable;
+    private int maxPointers;
+    private boolean moved;
+    private Runnable onTwoFingerSwipeUp;
+    private final Runnable suppressResetRunnable;
+    private boolean suppressSingleTap;
+    private int suppressToken;
+    private boolean swallowing;
+    private boolean swipeFired;
+    private final int swipeThreshold;
+    private boolean tracking;
+    private boolean triggered;
+    private long twoFingerDownAt;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final float[] startX = new float[10];
+    private final float[] startY = new float[10];
+
     interface Listener {
         void onTwoFingerGesture();
     }
 
-    private static final long LONG_PRESS_MS = 550;
-    private static final long MAX_TAP_MS = 350;
-    private static final long DOUBLE_TAP_WINDOW_MS = 520;
-
-    private final int slop;
-    private final int swipeThreshold;
-    private final Listener listener;
-    private Runnable onTwoFingerSwipeUp;
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final float[] startX = new float[10];
-    private final float[] startY = new float[10];
-    private final Runnable longPressRunnable;
-
-    private boolean tracking;
-    private boolean active;
-    private boolean triggered;
-    private boolean swallowing;
-    private boolean cancelChildPending;
-    private boolean invalid;
-    private boolean moved;
-    private int maxPointers;
-    private long twoFingerDownAt;
-    private long lastTapAt;
-
-    MultiFingerGesture(Context context, Listener listener) {
+    MultiFingerGesture(Context context, final Listener listener) {
         this.listener = listener;
-        slop = ViewConfiguration.get(context).getScaledTouchSlop() * 2;
-        swipeThreshold = Math.round(
-            48f * context.getResources().getDisplayMetrics().density);
-        longPressRunnable = () -> {
-            if (!active || triggered) return;
-            triggered = true;
-            lastTapAt = 0;
-            if (listener != null) listener.onTwoFingerGesture();
+        float density = context.getResources().getDisplayMetrics().density;
+        this.holdSlop = Math.round(20.0f * density);
+        this.swipeThreshold = Math.round(48.0f * density);
+        this.longPressRunnable = new Runnable() {
+        final MultiFingerGesture f$0 = MultiFingerGesture.this; // from class: com.o11a1.videotest.MultiFingerGesture$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$new$0(listener);
+            }
+        };
+        this.suppressResetRunnable = new Runnable() {
+        final MultiFingerGesture f$0 = MultiFingerGesture.this; // from class: com.o11a1.videotest.MultiFingerGesture$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$new$1();
+            }
         };
     }
 
-    /**
-     * Feeds one event to the detector. Returns true while a two-finger gesture
-     * is active; the caller should cancel the child touch so the gesture cannot
-     * open a card underneath. A quick double tap or a still hold both trigger.
-     */
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0(Listener listener) {
+        final MultiFingerGesture f$0 = MultiFingerGesture.this;
+        if (!this.active || this.triggered) {
+            return;
+        }
+        this.triggered = true;
+        this.lastTapAt = 0L;
+        if (listener != null) {
+            listener.onTwoFingerGesture();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$1() {
+        final MultiFingerGesture f$0 = MultiFingerGesture.this;
+        this.suppressSingleTap = false;
+    }
+
     boolean onTouch(MotionEvent event) {
+        boolean z = false;
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                reset();
-                tracking = true;
-                maxPointers = 1;
+            case 0:
+                resetGesture();
+                this.tracking = true;
+                this.maxPointers = 1;
                 recordStarts(event);
                 return false;
-            case MotionEvent.ACTION_POINTER_DOWN:
-                if (!tracking) return false;
-                maxPointers = Math.max(maxPointers, event.getPointerCount());
+            case 1:
+                if (!this.tracking) {
+                    return false;
+                }
+                this.handler.removeCallbacks(this.longPressRunnable);
+                boolean consumed = this.swallowing;
+                long now = event.getEventTime();
+                if (!this.triggered && !this.invalid && !this.moved && this.maxPointers == 2 && this.twoFingerDownAt > 0 && now - this.twoFingerDownAt <= MAX_TAP_MS) {
+                    z = true;
+                }
+                boolean tap = z;
+                if (tap) {
+                    if (this.lastTapAt > 0 && now - this.lastTapAt <= 500) {
+                        this.lastTapAt = 0L;
+                        if (this.listener != null) {
+                            this.listener.onTwoFingerGesture();
+                        }
+                    } else {
+                        this.lastTapAt = now;
+                    }
+                } else if (!this.triggered) {
+                    this.lastTapAt = 0L;
+                }
+                scheduleSuppressReset();
+                resetGesture();
+                return consumed;
+            case 2:
+                if (!this.tracking) {
+                    return false;
+                }
                 if (event.getPointerCount() > 2) {
-                    invalid = true;
+                    this.invalid = true;
                     cancelHold();
-                    return swallowing;
+                } else if (this.swallowing) {
+                    int pointers = Math.min(event.getPointerCount(), 10);
+                    if (!this.triggered && !this.invalid && pointers == 2) {
+                        float up = ((this.startY[0] - event.getY(0)) + (this.startY[1] - event.getY(1))) / 2.0f;
+                        float sideways = (Math.abs(event.getX(0) - this.startX[0]) + Math.abs(event.getX(1) - this.startX[1])) / 2.0f;
+                        if (!this.swipeFired && up > this.swipeThreshold && up > 1.2f * sideways) {
+                            this.swipeFired = true;
+                            cancelHold();
+                            this.lastTapAt = 0L;
+                            if (this.onTwoFingerSwipeUp != null) {
+                                this.onTwoFingerSwipeUp.run();
+                            }
+                        }
+                    }
+                    for (int i = 0; i < pointers; i++) {
+                        float dx = event.getX(i) - this.startX[i];
+                        float dy = event.getY(i) - this.startY[i];
+                        if (Math.hypot(dx, dy) > this.holdSlop) {
+                            this.moved = true;
+                            cancelHold();
+                        }
+                    }
+                }
+                return this.swallowing;
+            case 3:
+                this.lastTapAt = 0L;
+                scheduleSuppressReset();
+                resetGesture();
+            case 4:
+            default:
+                return false;
+            case 5:
+                if (!this.tracking) {
+                    return false;
+                }
+                this.maxPointers = Math.max(this.maxPointers, event.getPointerCount());
+                if (event.getPointerCount() > 2) {
+                    this.invalid = true;
+                    cancelHold();
+                    return this.swallowing;
                 }
                 recordStarts(event);
                 if (event.getPointerCount() == 2) {
-                    swallowing = true;
-                    cancelChildPending = true;
-                    if (!triggered) {
-                        active = true;
-                        twoFingerDownAt = event.getEventTime();
-                        handler.removeCallbacks(longPressRunnable);
-                        handler.postDelayed(longPressRunnable, LONG_PRESS_MS);
+                    this.swallowing = true;
+                    this.cancelChildPending = true;
+                    this.suppressToken++;
+                    this.suppressSingleTap = true;
+                    this.handler.removeCallbacks(this.suppressResetRunnable);
+                    if (!this.triggered) {
+                        this.active = true;
+                        this.twoFingerDownAt = event.getEventTime();
+                        this.handler.removeCallbacks(this.longPressRunnable);
+                        this.handler.postDelayed(this.longPressRunnable, LONG_PRESS_MS);
                     }
                     return true;
                 }
-                return swallowing;
-            case MotionEvent.ACTION_MOVE:
-                if (!tracking) return false;
-                if (event.getPointerCount() > 2) {
-                    invalid = true;
-                    cancelHold();
-                } else if (swallowing) {
-                    int pointers = Math.min(event.getPointerCount(), 10);
-                    if (!triggered && !invalid && pointers == 2) {
-                        float up = ((startY[0] - event.getY(0))
-                            + (startY[1] - event.getY(1))) / 2f;
-                        float sideways = (Math.abs(event.getX(0) - startX[0])
-                            + Math.abs(event.getX(1) - startX[1])) / 2f;
-                        if (up > swipeThreshold && up > sideways * 1.2f) {
-                            triggered = true;
-                            cancelHold();
-                            lastTapAt = 0;
-                            if (onTwoFingerSwipeUp != null) onTwoFingerSwipeUp.run();
-                        }
-                    }
-                    for (int i = 0; i < pointers; i += 1) {
-                        if (Math.abs(event.getX(i) - startX[i]) > slop
-                            || Math.abs(event.getY(i) - startY[i]) > slop) {
-                            moved = true;
-                            cancelHold();
-                            break;
-                        }
-                    }
-                }
-                return swallowing;
-            case MotionEvent.ACTION_POINTER_UP:
+                return this.swallowing;
+            case 6:
                 cancelHold();
-                return swallowing;
-            case MotionEvent.ACTION_UP:
-                if (!tracking) return false;
-                handler.removeCallbacks(longPressRunnable);
-                boolean consumed = swallowing;
-                long now = event.getEventTime();
-                boolean tap = !triggered && !invalid && !moved
-                    && maxPointers == 2 && twoFingerDownAt > 0
-                    && now - twoFingerDownAt <= MAX_TAP_MS;
-                if (tap) {
-                    if (lastTapAt > 0 && now - lastTapAt <= DOUBLE_TAP_WINDOW_MS) {
-                        lastTapAt = 0;
-                        if (listener != null) listener.onTwoFingerGesture();
-                    } else {
-                        lastTapAt = now;
-                    }
-                } else if (!triggered) {
-                    lastTapAt = 0;
-                }
-                reset();
-                return consumed;
-            case MotionEvent.ACTION_CANCEL:
-                lastTapAt = 0;
-                reset();
-                break;
-            default:
-                break;
+                return this.swallowing;
         }
-        return false;
     }
 
     void setOnTwoFingerSwipeUp(Runnable value) {
-        onTwoFingerSwipeUp = value;
+        this.onTwoFingerSwipeUp = value;
     }
 
-    /** True while a two-finger gesture should suppress the single-tap action. */
     boolean isSuppressingTap() {
-        return swallowing;
+        return this.suppressSingleTap || this.swallowing;
     }
 
-    /** True once, on the event that first establishes the two-finger gesture. */
     boolean takeCancelRequest() {
-        boolean value = cancelChildPending;
-        cancelChildPending = false;
+        boolean value = this.cancelChildPending;
+        this.cancelChildPending = false;
         return value;
     }
 
-    private void cancelHold() {
-        handler.removeCallbacks(longPressRunnable);
-        active = false;
+    private void scheduleSuppressReset() {
+        this.suppressToken++;
+        final int token = this.suppressToken;
+        this.handler.removeCallbacks(this.suppressResetRunnable);
+        this.handler.postDelayed(new Runnable() {
+        final MultiFingerGesture f$0 = MultiFingerGesture.this; // from class: com.o11a1.videotest.MultiFingerGesture$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.lambda$scheduleSuppressReset$2(token);
+            }
+        }, SUPPRESS_MS);
     }
 
-    private void reset() {
-        handler.removeCallbacks(longPressRunnable);
-        tracking = false;
-        active = false;
-        triggered = false;
-        swallowing = false;
-        cancelChildPending = false;
-        invalid = false;
-        moved = false;
-        maxPointers = 0;
-        twoFingerDownAt = 0;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$scheduleSuppressReset$2(int token) {
+        if (token == this.suppressToken) {
+            this.suppressSingleTap = false;
+        }
+    }
+
+    private void cancelHold() {
+        this.handler.removeCallbacks(this.longPressRunnable);
+        this.active = false;
+    }
+
+    private void resetGesture() {
+        this.handler.removeCallbacks(this.longPressRunnable);
+        this.tracking = false;
+        this.active = false;
+        this.triggered = false;
+        this.swallowing = false;
+        this.cancelChildPending = false;
+        this.invalid = false;
+        this.moved = false;
+        this.swipeFired = false;
+        this.maxPointers = 0;
+        this.twoFingerDownAt = 0L;
     }
 
     private void recordStarts(MotionEvent event) {
         int pointers = Math.min(event.getPointerCount(), 10);
-        for (int i = 0; i < pointers; i += 1) {
-            startX[i] = event.getX(i);
-            startY[i] = event.getY(i);
+        for (int i = 0; i < pointers; i++) {
+            this.startX[i] = event.getX(i);
+            this.startY[i] = event.getY(i);
         }
     }
 }

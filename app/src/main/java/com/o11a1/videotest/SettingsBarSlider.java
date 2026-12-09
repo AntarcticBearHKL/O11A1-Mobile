@@ -4,136 +4,154 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** Settings progress row: title and value sit inside a soft-blue fill. */
+/* JADX INFO: loaded from: classes3.dex */
 final class SettingsBarSlider extends View {
-    interface OnValueChanged {
-        void onChanged(float value);
-    }
-
-    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint valuePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF rect = new RectF();
-    private final float radius;
     private int accentColor;
-    private float value = 0f;
-    private String title = "";
-    private String valueText = "";
+    private float downValue;
+    private boolean dragging;
+    private final Paint fillPaint;
     private OnValueChanged listener;
-    private boolean dragging = false;
+    private final float radius;
+    private final RectF rect;
+    private String title;
+    private final Paint titlePaint;
+    private float value;
+    private final Paint valuePaint;
+    private String valueText;
+
+    interface OnValueChanged {
+        void onChanged(float f);
+    }
 
     SettingsBarSlider(Context context) {
         super(context);
-        radius = NativeTheme.dp(context, 6);
-        accentColor = NativeTheme.navBlue(context);
-        fillPaint.setColor(NativeTheme.navSoft(context));
-        titlePaint.setTextSize(NativeTheme.dp(context, 13.5f));
-        titlePaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        titlePaint.setColor(accentColor);
-        valuePaint.setTextSize(NativeTheme.dp(context, 12));
-        valuePaint.setTypeface(NativeTheme.numberTypeface());
-        valuePaint.setColor(NativeTheme.secondary(context));
-        valuePaint.setTextAlign(Paint.Align.LEFT);
+        this.fillPaint = new Paint(1);
+        this.titlePaint = new Paint(1);
+        this.valuePaint = new Paint(1);
+        this.rect = new RectF();
+        this.value = 0.0f;
+        this.title = "";
+        this.valueText = "";
+        this.dragging = false;
+        this.downValue = 0.0f;
+        this.radius = NativeTheme.dp(context, 6.0f);
+        this.accentColor = NativeTheme.navBlue(context);
+        this.fillPaint.setColor(NativeTheme.navSoft(context));
+        this.titlePaint.setTextSize(NativeTheme.dp(context, 13.0f));
+        this.titlePaint.setTypeface(NativeTheme.bodyTypeface());
+        this.titlePaint.setColor(NativeTheme.foreground(context));
+        this.valuePaint.setTextSize(NativeTheme.dp(context, 11.0f));
+        this.valuePaint.setTypeface(NativeTheme.bodyTypeface());
+        this.valuePaint.setFontFeatureSettings("'tnum' 1");
+        this.valuePaint.setColor(NativeTheme.secondary(context));
+        this.valuePaint.setTextAlign(Paint.Align.LEFT);
         setClickable(true);
         setFocusable(true);
     }
 
     void configure(String title, String valueText, float value) {
         this.title = title == null ? "" : title;
-        this.valueText = valueText == null ? "" : valueText;
+        this.valueText = valueText != null ? valueText : "";
         setValue(value);
     }
 
     void setValue(float newValue) {
-        value = Math.max(0f, Math.min(1f, newValue));
+        this.value = Math.max(0.0f, Math.min(1.0f, newValue));
         invalidate();
     }
 
     void setValueText(String text) {
-        valueText = text == null ? "" : text;
+        this.valueText = text == null ? "" : text;
         invalidate();
     }
 
     float getValue() {
-        return value;
+        return this.value;
     }
 
     void setOnValueChangedListener(OnValueChanged newListener) {
-        listener = newListener;
+        this.listener = newListener;
     }
 
-    @Override protected void onDraw(Canvas canvas) {
+    @Override // android.view.View
+    protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (getWidth() <= 0 || getHeight() <= 0) return;
-        float filled = getWidth() * value;
-        if (filled > 0.5f) {
-            rect.set(0f, 0f, filled, getHeight());
-            canvas.drawRoundRect(rect, radius, radius, fillPaint);
+        if (getWidth() <= 0 || getHeight() <= 0) {
+            return;
         }
-        float centerY = getHeight() / 2f;
-        float titleBaseline = centerY -
-            (titlePaint.ascent() + titlePaint.descent()) / 2f;
-        float valueBaseline = centerY -
-            (valuePaint.ascent() + valuePaint.descent()) / 2f;
-        float valueX = Math.max(1f,
-            getWidth() - NativeTheme.dp(getContext(), 72)
-                + NativeTheme.dp(getContext(), 1));
-
-        titlePaint.setColor(accentColor);
-        valuePaint.setColor(NativeTheme.secondary(getContext()));
-        canvas.drawText(title, NativeTheme.dp(getContext(), 1), titleBaseline, titlePaint);
-        canvas.drawText(valueText, valueX, valueBaseline, valuePaint);
+        float filled = getWidth() * this.value;
+        if (filled > 0.5f) {
+            this.rect.set(0.0f, 0.0f, filled, getHeight());
+            canvas.drawRoundRect(this.rect, this.radius, this.radius, this.fillPaint);
+        }
+        float centerY = getHeight() / 2.0f;
+        float titleBaseline = centerY - ((this.titlePaint.ascent() + this.titlePaint.descent()) / 2.0f);
+        float valueBaseline = centerY - ((this.valuePaint.ascent() + this.valuePaint.descent()) / 2.0f);
+        float valueX = Math.max(1.0f, (getWidth() - NativeTheme.dp(getContext(), 72.0f)) + NativeTheme.dp(getContext(), 1.0f));
+        this.titlePaint.setColor(this.accentColor);
+        this.valuePaint.setColor(NativeTheme.secondary(getContext()));
+        canvas.drawText(this.title, NativeTheme.dp(getContext(), 1.0f), titleBaseline, this.titlePaint);
+        canvas.drawText(this.valueText, valueX, valueBaseline, this.valuePaint);
     }
 
-    @Override public boolean onTouchEvent(MotionEvent event) {
-        if (!isEnabled()) return false;
+    @Override // android.view.View
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!isEnabled()) {
+            return false;
+        }
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                dragging = true;
+            case 0:
+                this.dragging = true;
+                this.downValue = this.value;
                 if (getParent() != null) {
                     getParent().requestDisallowInterceptTouchEvent(true);
                 }
                 update(event.getX());
                 return true;
-            case MotionEvent.ACTION_MOVE:
-                if (dragging) {
+            case 1:
+                if (this.dragging) {
                     update(event.getX());
-                    return true;
-                }
-                break;
-            case MotionEvent.ACTION_UP:
-                if (dragging) {
-                    update(event.getX());
-                    dragging = false;
+                    this.dragging = false;
                     performClick();
+                    if (Math.abs(this.value - this.downValue) > 0.001f) {
+                        Haptics.tap(this);
+                    }
                     return true;
                 }
                 break;
-            case MotionEvent.ACTION_CANCEL:
-                dragging = false;
+            case 2:
+                if (this.dragging) {
+                    update(event.getX());
+                    return true;
+                }
                 break;
-            default:
+            case 3:
+                this.dragging = false;
                 break;
         }
         return super.onTouchEvent(event);
     }
 
-    @Override public boolean performClick() {
+    @Override // android.view.View
+    public boolean performClick() {
         super.performClick();
         return true;
     }
 
     private void update(float x) {
-        if (getWidth() <= 0) return;
-        float next = Math.max(0f, Math.min(1f, x / getWidth()));
-        if (Math.abs(next - value) > 0.0001f) {
-            value = next;
+        if (getWidth() <= 0) {
+            return;
+        }
+        float next = Math.max(0.0f, Math.min(1.0f, x / getWidth()));
+        if (Math.abs(next - this.value) > 1.0E-4f) {
+            this.value = next;
             invalidate();
-            if (listener != null) listener.onChanged(value);
+            if (this.listener != null) {
+                this.listener.onChanged(this.value);
+            }
         }
     }
 }
