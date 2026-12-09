@@ -9,7 +9,7 @@ final class CommentMessageLabel: UILabel {
   private var emoteImages: [String: UIImage] = [:]
   private var failedEmotes = Set<String>()
   private var renderToken = 0
-  private var textFont = UIFont.systemFont(ofSize: 16.5)
+  private var textFont = NativeTheme.font(16.5)
   private var textColorValue = UIColor.label
   private var lineHeight: CGFloat = 26
   private var tracking: CGFloat = 0.1

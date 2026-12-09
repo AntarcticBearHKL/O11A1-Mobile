@@ -22,7 +22,7 @@ final class FishViewController: UIViewController {
     view.addSubview(tank)
 
     fish.text = "🐟"
-    fish.font = UIFont.systemFont(ofSize: 58)
+    fish.font = NativeTheme.font(58)
     tank.addSubview(fish)
 
     subtitle.text = "鱼缸还在搭建中\n这里是原生占位页，不再使用网页"

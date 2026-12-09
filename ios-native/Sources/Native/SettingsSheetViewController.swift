@@ -206,7 +206,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
     case .section(let text):
       let label = UILabel()
       label.text = text
-      label.font = UIFont.systemFont(ofSize: 9, weight: .bold)
+      label.font = NativeTheme.font(9, weight: .bold)
       label.textColor = NativeTheme.tertiary
       label.heightAnchor.constraint(equalToConstant: 28).isActive = true
       body.addArrangedSubview(label)
@@ -342,7 +342,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
       for option in options[index..<end] {
         let button = UIButton(type: .custom)
         button.setTitle(option, for: .normal)
-        button.titleLabel?.font = UIFont.systemFont(ofSize: 10, weight: .medium)
+        button.titleLabel?.font = NativeTheme.font(10, weight: .medium)
         button.layer.cornerRadius = 6
         button.layer.cornerCurve = .continuous
         button.layer.borderWidth = 1
@@ -402,7 +402,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
     holder.alignment = .fill
     let title = UILabel()
     title.text = label
-    title.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
+    title.font = NativeTheme.font(12, weight: .semibold)
     title.textColor = NativeTheme.tertiary
     title.heightAnchor.constraint(equalToConstant: 22).isActive = true
     holder.addArrangedSubview(title)
@@ -429,7 +429,7 @@ final class SettingsSheetViewController: UIViewController, UIGestureRecognizerDe
     for option in options {
       let button = UIButton(type: .custom)
       button.setTitle(option, for: .normal)
-      button.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+      button.titleLabel?.font = NativeTheme.font(14, weight: .semibold)
       button.layer.cornerRadius = 6
       button.layer.cornerCurve = .continuous
       button.layer.borderWidth = 1

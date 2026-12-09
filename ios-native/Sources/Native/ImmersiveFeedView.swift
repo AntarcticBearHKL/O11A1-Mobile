@@ -1202,7 +1202,7 @@ private final class ImmersivePageView: UIView {
     addSubview(loading)
     loading.translatesAutoresizingMaskIntoConstraints = false
 
-    title.font = UIFont.systemFont(ofSize: 18, weight: .bold)
+    title.font = NativeTheme.font(18, weight: .bold)
     title.textColor = .white
     title.numberOfLines = 2
     title.lineBreakMode = .byTruncatingTail
@@ -1242,7 +1242,7 @@ private final class ImmersivePageView: UIView {
       UITapGestureRecognizer(target: self, action: #selector(avatarTapped)))
     rail.addSubview(avatar)
 
-    owner.font = UIFont.systemFont(ofSize: 11.5, weight: .semibold)
+    owner.font = NativeTheme.font(11.5, weight: .semibold)
     owner.textColor = .white
     owner.textAlignment = .left
     owner.numberOfLines = 1

@@ -26,7 +26,7 @@ final class MessagesViewController: UIViewController, UITableViewDataSource, UIT
     view.backgroundColor = NativeTheme.background
 
     filterButton.setTitle("回复 ⌄", for: .normal)
-    filterButton.titleLabel?.font = UIFont.systemFont(ofSize: 10.5, weight: .medium)
+    filterButton.titleLabel?.font = NativeTheme.font(10.5, weight: .medium)
     filterButton.setTitleColor(NativeTheme.secondary, for: .normal)
     filterButton.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
     filterButton.layer.cornerRadius = NativeTheme.cornerRadius
@@ -53,7 +53,7 @@ final class MessagesViewController: UIViewController, UITableViewDataSource, UIT
     emptyStack.alignment = .center
     emptyStack.spacing = 4
     emptyStack.isHidden = true
-    emptyTitle.font = UIFont.systemFont(ofSize: 15, weight: .bold)
+    emptyTitle.font = NativeTheme.font(15, weight: .bold)
     emptyTitle.textColor = NativeTheme.foreground
     emptyDetail.font = NativeTheme.bodyFont(13)
     emptyDetail.textColor = NativeTheme.secondary
@@ -62,7 +62,7 @@ final class MessagesViewController: UIViewController, UITableViewDataSource, UIT
     emptyStack.addArrangedSubview(emptyTitle)
     emptyStack.addArrangedSubview(emptyDetail)
     emptyButton.setTitle("去登录", for: .normal)
-    emptyButton.titleLabel?.font = UIFont.systemFont(ofSize: 12, weight: .bold)
+    emptyButton.titleLabel?.font = NativeTheme.font(12, weight: .bold)
     emptyButton.setTitleColor(NativeTheme.navBlue, for: .normal)
     emptyButton.backgroundColor = NativeTheme.navSoft
     emptyButton.layer.cornerRadius = NativeTheme.cornerRadius
@@ -239,7 +239,7 @@ final class MessageRowCell: UITableViewCell {
     avatar.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.2)
     contentView.addSubview(avatar)
 
-    user.font = UIFont.systemFont(ofSize: 12, weight: .bold)
+    user.font = NativeTheme.font(12, weight: .bold)
     user.textColor = NativeTheme.foreground
     user.numberOfLines = 1
     contentView.addSubview(user)

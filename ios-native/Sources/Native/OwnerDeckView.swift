@@ -465,12 +465,12 @@ private final class OwnerCardView: UIView {
     avatar.translatesAutoresizingMaskIntoConstraints = false
     addSubview(avatar)
 
-    nameLabel.font = UIFont.systemFont(ofSize: 18, weight: .bold)
+    nameLabel.font = NativeTheme.font(18, weight: .bold)
     nameLabel.textColor = NativeTheme.foreground
     nameLabel.numberOfLines = 1
     nameLabel.lineBreakMode = .byTruncatingTail
 
-    metaLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
+    metaLabel.font = NativeTheme.numberFont(9.5, weight: .regular)
     metaLabel.textColor = NativeTheme.secondary
     metaLabel.numberOfLines = 1
     metaLabel.lineBreakMode = .byTruncatingTail
@@ -482,7 +482,7 @@ private final class OwnerCardView: UIView {
     info.translatesAutoresizingMaskIntoConstraints = false
     addSubview(info)
 
-    followButton.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+    followButton.titleLabel?.font = NativeTheme.font(11.5, weight: .bold)
     followButton.layer.cornerRadius = NativeTheme.cornerRadius
     followButton.layer.cornerCurve = .continuous
     followButton.layer.borderWidth = 0.5

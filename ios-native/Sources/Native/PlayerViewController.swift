@@ -1023,7 +1023,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     qualityToolbarStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
     let title = UILabel()
     title.text = "清晰度"
-    title.font = UIFont.systemFont(ofSize: 11, weight: .semibold)
+    title.font = NativeTheme.font(11, weight: .semibold)
     title.textColor = UIColor.white.withAlphaComponent(0.82)
     qualityToolbarStack.addArrangedSubview(title)
 
@@ -1031,7 +1031,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     for qn in normalizedQualityOptions() {
       let button = UIButton(type: .system)
       button.setTitle(o11a1QualityLabel(qn), for: .normal)
-      button.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .semibold)
+      button.titleLabel?.font = NativeTheme.font(11.5, weight: .semibold)
       button.tag = qn
       button.contentEdgeInsets = UIEdgeInsets(
         top: 6, left: 9, bottom: 6, right: 9)
@@ -1052,7 +1052,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     let close = UIButton(type: .system)
     close.setTitle("×", for: .normal)
     close.setTitleColor(UIColor.white.withAlphaComponent(0.62), for: .normal)
-    close.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .regular)
+    close.titleLabel?.font = NativeTheme.font(16, weight: .regular)
     close.contentEdgeInsets = UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
     close.addTarget(self, action: #selector(hideQualityToolbar),
                     for: .touchUpInside)
@@ -1138,20 +1138,20 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     let title = UILabel()
     title.text = "弹幕加载进度"
-    title.font = UIFont.systemFont(ofSize: 11, weight: .semibold)
+    title.font = NativeTheme.font(11, weight: .semibold)
     title.textColor = UIColor.white.withAlphaComponent(0.92)
     title.translatesAutoresizingMaskIntoConstraints = false
     danmakuLogPanel.addSubview(title)
 
     danmakuLogClose.setTitle("×", for: .normal)
     danmakuLogClose.setTitleColor(UIColor.white.withAlphaComponent(0.7), for: .normal)
-    danmakuLogClose.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .regular)
+    danmakuLogClose.titleLabel?.font = NativeTheme.font(16, weight: .regular)
     danmakuLogClose.addTarget(
       self, action: #selector(dismissDanmakuLogPanel), for: .touchUpInside)
     danmakuLogClose.translatesAutoresizingMaskIntoConstraints = false
     danmakuLogPanel.addSubview(danmakuLogClose)
 
-    danmakuLogText.font = UIFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+    danmakuLogText.font = NativeTheme.numberFont(10, weight: .regular)
     danmakuLogText.textColor = UIColor.white.withAlphaComponent(0.86)
     danmakuLogText.numberOfLines = 0
     danmakuLogText.lineBreakMode = .byWordWrapping

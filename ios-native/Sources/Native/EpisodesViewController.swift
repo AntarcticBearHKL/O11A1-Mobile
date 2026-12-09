@@ -35,7 +35,7 @@ final class EpisodesViewController: UIViewController, UITableViewDataSource,
     view.backgroundColor = NativeTheme.surface
 
     headerTitle.text = "分集"
-    headerTitle.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+    headerTitle.font = NativeTheme.font(16, weight: .bold)
     headerTitle.textColor = NativeTheme.foreground
     view.addSubview(headerTitle)
     headerTitle.translatesAutoresizingMaskIntoConstraints = false
@@ -243,13 +243,13 @@ private final class EpisodeRowCell: UITableViewCell {
     contentView.backgroundColor = .clear
     selectionStyle = .none
 
-    titleLabel.font = UIFont.systemFont(ofSize: 14.5, weight: .medium)
+    titleLabel.font = NativeTheme.font(14.5, weight: .medium)
     titleLabel.textColor = NativeTheme.foreground
     titleLabel.numberOfLines = 1
     titleLabel.lineBreakMode = .byTruncatingTail
     contentView.addSubview(titleLabel)
 
-    durationLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+    durationLabel.font = NativeTheme.numberFont(11, weight: .medium)
     durationLabel.textColor = NativeTheme.tertiary
     durationLabel.textAlignment = .right
     durationLabel.setContentHuggingPriority(.required, for: .horizontal)

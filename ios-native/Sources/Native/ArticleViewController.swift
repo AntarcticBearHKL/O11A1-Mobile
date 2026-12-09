@@ -49,7 +49,7 @@ final class ArticleViewController: UIViewController {
     backButton.translatesAutoresizingMaskIntoConstraints = false
 
     titleLabel.text = articleTitle.isEmpty ? "专栏" : articleTitle
-    titleLabel.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+    titleLabel.font = NativeTheme.font(16, weight: .bold)
     titleLabel.textColor = NativeTheme.foreground
     titleLabel.numberOfLines = 1
     titleLabel.lineBreakMode = .byTruncatingTail

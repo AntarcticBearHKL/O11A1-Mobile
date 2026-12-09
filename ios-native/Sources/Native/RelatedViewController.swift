@@ -44,7 +44,7 @@ final class RelatedViewController: UIViewController, UITableViewDataSource,
 
     if embedded {
       headerTitle.text = "推荐"
-      headerTitle.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+      headerTitle.font = NativeTheme.font(16, weight: .bold)
       headerTitle.textColor = NativeTheme.foreground
       view.addSubview(headerTitle)
       headerTitle.translatesAutoresizingMaskIntoConstraints = false

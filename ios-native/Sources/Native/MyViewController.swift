@@ -65,7 +65,7 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
     accountCard.addSubview(avatar)
     avatar.translatesAutoresizingMaskIntoConstraints = false
 
-    nameLabel.font = UIFont.systemFont(ofSize: 17, weight: .bold)
+    nameLabel.font = NativeTheme.font(17, weight: .bold)
     nameLabel.textColor = NativeTheme.foreground
     nameLabel.numberOfLines = 1
     nameLabel.lineBreakMode = .byTruncatingTail
@@ -83,7 +83,7 @@ final class MyViewController: UIViewController, UIGestureRecognizerDelegate {
     accountCard.addSubview(identity)
     identity.translatesAutoresizingMaskIntoConstraints = false
 
-    accountButton.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+    accountButton.titleLabel?.font = NativeTheme.font(11.5, weight: .bold)
     accountButton.setTitleColor(NativeTheme.navBlue, for: .normal)
     accountButton.layer.cornerRadius = NativeTheme.cornerRadius
     accountButton.layer.cornerCurve = .continuous

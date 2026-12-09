@@ -82,13 +82,13 @@ final class MiniVideoCardView: UIView {
     addSubview(info)
     info.translatesAutoresizingMaskIntoConstraints = false
 
-    title.font = UIFont.systemFont(ofSize: 14, weight: .light)
+    title.font = NativeTheme.font(14, weight: .light)
     title.textColor = NativeTheme.foreground.withAlphaComponent(0.72)
     title.numberOfLines = 2
     title.lineBreakMode = .byTruncatingTail
     title.heightAnchor.constraint(equalToConstant: 36).isActive = true
 
-    owner.font = UIFont.systemFont(ofSize: 12.5, weight: .regular)
+    owner.font = NativeTheme.font(12.5, weight: .regular)
     owner.textColor = .white
     owner.numberOfLines = 1
     owner.lineBreakMode = .byTruncatingTail
@@ -98,12 +98,12 @@ final class MiniVideoCardView: UIView {
     mediaHost.addSubview(owner)
     owner.translatesAutoresizingMaskIntoConstraints = false
 
-    play.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .light)
+    play.font = NativeTheme.numberFont(11.5, weight: .light)
     play.textAlignment = .left
     play.numberOfLines = 1
     play.setContentHuggingPriority(.required, for: .horizontal)
     play.setContentCompressionResistancePriority(.required, for: .horizontal)
-    time.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .light)
+    time.font = NativeTheme.numberFont(11.5, weight: .light)
     time.textColor = NativeTheme.tertiary
     time.textAlignment = .right
     time.numberOfLines = 1
@@ -210,7 +210,7 @@ final class MiniVideoCardView: UIView {
     title.attributedText = NSAttributedString(
       string: item.title + "\n",
       attributes: [
-        .font: UIFont.systemFont(ofSize: 14, weight: .light),
+        .font: NativeTheme.font(14, weight: .light),
         .foregroundColor: NativeTheme.foreground.withAlphaComponent(0.72),
         .paragraphStyle: paragraph,
       ])

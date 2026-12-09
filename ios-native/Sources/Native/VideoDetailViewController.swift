@@ -155,7 +155,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
         headerLine.heightAnchor.constraint(equalToConstant: 0.5),
       ])
       headerTitle.text = "详情"
-      headerTitle.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+      headerTitle.font = NativeTheme.font(16, weight: .bold)
       headerTitle.textColor = NativeTheme.foreground
       view.addSubview(headerTitle)
       headerTitle.translatesAutoresizingMaskIntoConstraints = false
@@ -230,7 +230,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     hero.isHidden = embedded
 
     titleLabel.text = item.title
-    titleLabel.font = UIFont.systemFont(ofSize: 19, weight: .bold)
+    titleLabel.font = NativeTheme.font(19, weight: .bold)
     titleLabel.textColor = NativeTheme.foreground
     titleLabel.numberOfLines = 0
     stack.addArrangedSubview(titleLabel)
@@ -302,10 +302,10 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     actions.heightAnchor.constraint(equalToConstant: detailCardHeight).isActive = true
 
     shareTitle.text = "分享"
-    shareTitle.font = UIFont.systemFont(ofSize: 11, weight: .semibold)
+    shareTitle.font = NativeTheme.font(11, weight: .semibold)
     shareTitle.textColor = NativeTheme.secondary
     for value in [likeValue, favoriteValue, coinValue] {
-      value.font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+      value.font = NativeTheme.numberFont(10, weight: .semibold)
       value.textColor = NativeTheme.secondary
       value.textAlignment = .center
       value.text = "0"
@@ -587,7 +587,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
 
     let label = UILabel()
     label.text = title
-    label.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
+    label.font = NativeTheme.font(13.5, weight: .semibold)
     label.textColor = NativeTheme.foreground
     label.isUserInteractionEnabled = false
     row.addSubview(label)
@@ -654,7 +654,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     row.heightAnchor.constraint(equalToConstant: 48).isActive = true
     let label = UILabel()
     label.text = title
-    label.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
+    label.font = NativeTheme.font(12.5, weight: .medium)
     label.textColor = NativeTheme.foreground
     row.addSubview(label)
     label.translatesAutoresizingMaskIntoConstraints = false
@@ -679,12 +679,12 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     row.heightAnchor.constraint(equalToConstant: 64).isActive = true
     let label = UILabel()
     label.text = title
-    label.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
+    label.font = NativeTheme.font(12.5, weight: .medium)
     label.textColor = NativeTheme.foreground
     row.addSubview(label)
     label.translatesAutoresizingMaskIntoConstraints = false
     let valueLabel = UILabel()
-    valueLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
+    valueLabel.font = NativeTheme.numberFont(10.5, weight: .medium)
     valueLabel.textColor = NativeTheme.secondary
     valueLabel.textAlignment = .right
     row.addSubview(valueLabel)
@@ -720,13 +720,13 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     row.heightAnchor.constraint(equalToConstant: 64).isActive = true
     let label = UILabel()
     label.text = "显示区域"
-    label.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
+    label.font = NativeTheme.font(12.5, weight: .medium)
     label.textColor = NativeTheme.foreground
     row.addSubview(label)
     label.translatesAutoresizingMaskIntoConstraints = false
     let valueLabel = UILabel()
     valueLabel.text = "\(Int(danmakuAreaPercent))%"
-    valueLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
+    valueLabel.font = NativeTheme.numberFont(10.5, weight: .medium)
     valueLabel.textColor = NativeTheme.secondary
     valueLabel.textAlignment = .right
     row.addSubview(valueLabel)
@@ -822,7 +822,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
     for entry in options {
       let button = UIButton(type: .custom)
       button.setTitle(entry.0, for: .normal)
-      button.titleLabel?.font = UIFont.systemFont(ofSize: 10, weight: .bold)
+      button.titleLabel?.font = NativeTheme.font(10, weight: .bold)
       button.layer.cornerRadius = NativeTheme.cornerRadius
       button.layer.cornerCurve = .continuous
       button.layer.borderWidth = 1
@@ -1242,7 +1242,7 @@ final class VideoDetailViewController: UIViewController, UIGestureRecognizerDele
 
     let title = UILabel()
     title.text = text
-    title.font = UIFont.systemFont(ofSize: 13, weight: .bold)
+    title.font = NativeTheme.font(13, weight: .bold)
     title.textColor = NativeTheme.foreground
     container.addArrangedSubview(title)
 

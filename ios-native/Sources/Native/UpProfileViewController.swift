@@ -117,7 +117,7 @@ final class UpProfileViewController: UIViewController, UITableViewDataSource,
     bottomCard.addSubview(avatar)
     avatar.translatesAutoresizingMaskIntoConstraints = false
 
-    nameLabel.font = UIFont.systemFont(ofSize: 18, weight: .bold)
+    nameLabel.font = NativeTheme.font(18, weight: .bold)
     nameLabel.textColor = NativeTheme.foreground
     nameLabel.numberOfLines = 1
     nameLabel.lineBreakMode = .byTruncatingTail
@@ -133,19 +133,19 @@ final class UpProfileViewController: UIViewController, UITableViewDataSource,
     bottomCard.addSubview(signLabel)
     signLabel.translatesAutoresizingMaskIntoConstraints = false
 
-    uidLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
+    uidLabel.font = NativeTheme.numberFont(9.5, weight: .regular)
     uidLabel.textColor = NativeTheme.secondary
     uidLabel.text = "UID \(mid)"
     bottomCard.addSubview(uidLabel)
     uidLabel.translatesAutoresizingMaskIntoConstraints = false
 
-    fansLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+    fansLabel.font = NativeTheme.numberFont(10, weight: .medium)
     fansLabel.textColor = NativeTheme.secondary
     fansLabel.isHidden = true
     bottomCard.addSubview(fansLabel)
     fansLabel.translatesAutoresizingMaskIntoConstraints = false
 
-    followButton.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+    followButton.titleLabel?.font = NativeTheme.font(11.5, weight: .bold)
     followButton.layer.cornerRadius = NativeTheme.cornerRadius
     followButton.layer.cornerCurve = .continuous
     followButton.layer.borderWidth = 0.5
@@ -184,7 +184,7 @@ final class UpProfileViewController: UIViewController, UITableViewDataSource,
 
     for (index, button) in [latestButton, playButton].enumerated() {
       button.tag = index
-      button.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+      button.titleLabel?.font = NativeTheme.font(16, weight: .bold)
       button.layer.cornerRadius = NativeTheme.cornerRadius
       button.layer.cornerCurve = .continuous
       button.addTarget(self, action: #selector(sortTapped(_:)), for: .touchUpInside)

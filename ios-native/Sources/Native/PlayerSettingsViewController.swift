@@ -73,7 +73,7 @@ final class PlayerSettingsViewController: UIViewController, UIGestureRecognizerD
 
     let title = UILabel()
     title.text = "设置"
-    title.font = UIFont.systemFont(ofSize: 19, weight: .bold)
+    title.font = NativeTheme.font(19, weight: .bold)
     title.textColor = UIColor { trait in
       trait.userInterfaceStyle == .light
         ? UIColor(red: 24.0 / 255.0, green: 28.0 / 255.0, blue: 36.0 / 255.0, alpha: 0.94)
@@ -126,7 +126,7 @@ final class PlayerSettingsViewController: UIViewController, UIGestureRecognizerD
       let chip = UIButton(type: .custom)
       chip.tag = index
       chip.setTitle(entry.0, for: .normal)
-      chip.titleLabel?.font = UIFont.systemFont(ofSize: 11, weight: .bold)
+      chip.titleLabel?.font = NativeTheme.font(11, weight: .bold)
       chip.layer.cornerRadius = NativeTheme.cornerRadius
       chip.layer.cornerCurve = .continuous
       chip.heightAnchor.constraint(equalToConstant: 26).isActive = true
@@ -202,7 +202,7 @@ final class PlayerSettingsViewController: UIViewController, UIGestureRecognizerD
     row.heightAnchor.constraint(equalToConstant: 48).isActive = true
     let label = UILabel()
     label.text = title
-    label.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+    label.font = NativeTheme.font(14, weight: .semibold)
     label.textColor = UIColor { trait in
       trait.userInterfaceStyle == .light
         ? UIColor(red: 24.0 / 255.0, green: 28.0 / 255.0, blue: 36.0 / 255.0, alpha: 0.94)
@@ -218,7 +218,7 @@ final class PlayerSettingsViewController: UIViewController, UIGestureRecognizerD
   }
 
   private func configureValue(_ value: UILabel) {
-    value.font = UIFont.systemFont(ofSize: 11, weight: .semibold)
+    value.font = NativeTheme.font(11, weight: .semibold)
     value.textColor = UIColor { trait in
       trait.userInterfaceStyle == .light
         ? UIColor(red: 114.0 / 255.0, green: 122.0 / 255.0, blue: 136.0 / 255.0, alpha: 1)

@@ -214,7 +214,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
         sortDock.heightAnchor.constraint(equalToConstant: sortHeight),
       ])
       headerTitle.text = "评论"
-      headerTitle.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+      headerTitle.font = NativeTheme.font(16, weight: .bold)
       headerTitle.textColor = NativeTheme.foreground
       card.addSubview(headerTitle)
       headerTitle.translatesAutoresizingMaskIntoConstraints = false
@@ -247,7 +247,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
     let sortInset: CGFloat = embedded ? 6 : 22
     for (index, button) in [latestButton, hotButton].enumerated() {
       button.tag = index
-      button.titleLabel?.font = UIFont.systemFont(ofSize: sortFontSize, weight: .bold)
+      button.titleLabel?.font = NativeTheme.font(sortFontSize, weight: .bold)
       button.layer.cornerRadius = NativeTheme.cornerRadius
       button.layer.cornerCurve = .continuous
       button.contentEdgeInsets = UIEdgeInsets(top: 0, left: sortInset, bottom: 0, right: sortInset)
@@ -370,8 +370,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
         button.backgroundColor = .clear
         button.setTitleColor(on ? NativeTheme.foreground : NativeTheme.secondary,
                              for: .normal)
-        button.titleLabel?.font = UIFont.systemFont(ofSize: 13,
-                                                    weight: on ? .bold : .medium)
+        button.titleLabel?.font = NativeTheme.font(13, weight: on ? .bold : .medium)
       }
       return
     }
@@ -382,7 +381,7 @@ final class CommentsPanelViewController: UIViewController, UITableViewDataSource
         ? (light ? NativeTheme.foreground : NativeTheme.foreground)
         : .clear
       button.setTitleColor(on ? NativeTheme.background : NativeTheme.secondary, for: .normal)
-      button.titleLabel?.font = UIFont.systemFont(ofSize: 13.5, weight: .bold)
+      button.titleLabel?.font = NativeTheme.font(13.5, weight: .bold)
     }
   }
 
@@ -1030,21 +1029,21 @@ private final class PanelCommentCell: UITableViewCell {
     avatar.widthAnchor.constraint(equalToConstant: 38).isActive = true
     avatar.heightAnchor.constraint(equalToConstant: 38).isActive = true
 
-    name.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+    name.font = NativeTheme.font(14, weight: .semibold)
     name.textColor = NativeTheme.foreground
     name.numberOfLines = 1
     name.lineBreakMode = .byTruncatingTail
     name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     name.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-    locationLabel.font = UIFont.systemFont(ofSize: 10, weight: .medium)
+    locationLabel.font = NativeTheme.font(10, weight: .medium)
     locationLabel.textColor = NativeTheme.tertiary
     locationLabel.numberOfLines = 1
     locationLabel.lineBreakMode = .byTruncatingTail
     locationLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
     for metric in [likes, repliesCount] {
-      metric.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
+      metric.font = NativeTheme.numberFont(10.5, weight: .medium)
       metric.textAlignment = .left
       metric.numberOfLines = 1
       metric.lineBreakMode = .byTruncatingTail
@@ -1053,7 +1052,7 @@ private final class PanelCommentCell: UITableViewCell {
     }
     repliesCount.isHidden = true
 
-    time.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
+    time.font = NativeTheme.numberFont(10.5, weight: .medium)
     time.textAlignment = .left
     time.numberOfLines = 1
     time.lineBreakMode = .byTruncatingTail
@@ -1101,7 +1100,7 @@ private final class PanelCommentCell: UITableViewCell {
       replySpinner.centerYAnchor.constraint(equalTo: repliesCount.centerYAnchor),
     ])
 
-    message.font = UIFont.systemFont(ofSize: 16.5, weight: .regular)
+    message.font = NativeTheme.font(16.5, weight: .regular)
     message.textColor = NativeTheme.foreground.withAlphaComponent(0.9)
     message.textAlignment = .left
     message.numberOfLines = 0
@@ -1200,7 +1199,7 @@ private final class PanelCommentCell: UITableViewCell {
     name.attributedText = NSAttributedString(
       string: displayName,
       attributes: [
-        .font: UIFont.systemFont(ofSize: 14, weight: .semibold),
+        .font: NativeTheme.font(14, weight: .semibold),
         .foregroundColor: NativeTheme.foreground,
         .kern: 0.3,
       ])
@@ -1247,7 +1246,7 @@ private final class PanelCommentCell: UITableViewCell {
     if loading && items.isEmpty {
       let loadingLabel = UILabel()
       loadingLabel.text = "正在加载回复…"
-      loadingLabel.font = UIFont.systemFont(ofSize: 13, weight: .regular)
+      loadingLabel.font = NativeTheme.font(13, weight: .regular)
       loadingLabel.textColor = NativeTheme.tertiary
       repliesStack.addArrangedSubview(loadingLabel)
       return
@@ -1262,7 +1261,7 @@ private final class PanelCommentCell: UITableViewCell {
       button.setTitleColor(titleColor, for: .normal)
       button.setTitleColor(titleColor, for: .disabled)
       button.borderColor = NativeTheme.navBlue.withAlphaComponent(0.34)
-      button.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+      button.titleLabel?.font = NativeTheme.font(13, weight: .medium)
       button.backgroundColor = .clear
       button.layer.cornerRadius = 3.5
       button.layer.cornerCurve = .continuous
@@ -1293,7 +1292,7 @@ private final class PanelCommentCell: UITableViewCell {
     message.configure(
       text: text,
       emotes: emotes,
-      font: UIFont.systemFont(ofSize: 16.5, weight: .regular),
+      font: NativeTheme.font(16.5, weight: .regular),
       color: NativeTheme.foreground.withAlphaComponent(0.9),
       lineHeight: 26,
       tracking: 0.1,
@@ -1326,7 +1325,7 @@ private final class PanelCommentCell: UITableViewCell {
     result.append(NSAttributedString(
       string: " \(location)",
       attributes: [
-        .font: UIFont.systemFont(ofSize: size, weight: .medium),
+        .font: NativeTheme.font(size, weight: .medium),
         .foregroundColor: NativeTheme.tertiary,
         .kern: 0.1,
       ]))
@@ -1349,7 +1348,7 @@ private final class PanelCommentCell: UITableViewCell {
     result.append(NSAttributedString(
       string: " \(text)",
       attributes: [
-        .font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: .medium),
+        .font: NativeTheme.numberFont(size, weight: .medium),
         .foregroundColor: tint,
         .kern: 0.2,
       ]))
@@ -1372,7 +1371,7 @@ private final class PanelCommentCell: UITableViewCell {
     result.append(NSAttributedString(
       string: " \(o11a1Count(Int64(value)))",
       attributes: [
-        .font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: .medium),
+        .font: NativeTheme.numberFont(size, weight: .medium),
         .foregroundColor: NativeTheme.tertiary,
         .kern: 0.1,
       ]))
@@ -1396,7 +1395,7 @@ private final class PanelCommentCell: UITableViewCell {
     replyName.attributedText = NSAttributedString(
       string: item.name.isEmpty ? "用户" : item.name,
       attributes: [
-        .font: UIFont.systemFont(ofSize: 12.5, weight: .medium),
+        .font: NativeTheme.font(12.5, weight: .medium),
         .foregroundColor: NativeTheme.secondary,
         .kern: 0.2,
       ])
@@ -1450,7 +1449,7 @@ private final class PanelCommentCell: UITableViewCell {
     replyMessage.configure(
       text: item.message,
       emotes: item.emotes,
-      font: UIFont.systemFont(ofSize: 15.5, weight: .regular),
+      font: NativeTheme.font(15.5, weight: .regular),
       color: NativeTheme.foreground.withAlphaComponent(0.86),
       lineHeight: 26,
       tracking: 0.08,
@@ -1501,23 +1500,23 @@ private final class PanelReplyCell: UITableViewCell {
     avatar.widthAnchor.constraint(equalToConstant: 28).isActive = true
     avatar.heightAnchor.constraint(equalToConstant: 28).isActive = true
 
-    name.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
+    name.font = NativeTheme.font(12.5, weight: .medium)
     name.textColor = NativeTheme.secondary
     name.numberOfLines = 1
     name.lineBreakMode = .byTruncatingTail
     name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-    location.font = UIFont.systemFont(ofSize: 9.5, weight: .regular)
+    location.font = NativeTheme.font(9.5, weight: .regular)
     location.textColor = NativeTheme.tertiary
     location.numberOfLines = 1
     location.lineBreakMode = .byTruncatingTail
 
-    likes.font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+    likes.font = NativeTheme.numberFont(10, weight: .medium)
     likes.textAlignment = .left
     likes.numberOfLines = 1
     likes.lineBreakMode = .byTruncatingTail
 
-    time.font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+    time.font = NativeTheme.numberFont(10, weight: .medium)
     time.textAlignment = .left
     time.numberOfLines = 1
     time.lineBreakMode = .byTruncatingTail
@@ -1603,7 +1602,7 @@ private final class PanelReplyCell: UITableViewCell {
     message.configure(
       text: item.message,
       emotes: item.emotes,
-      font: UIFont.systemFont(ofSize: 15.5, weight: .regular),
+      font: NativeTheme.font(15.5, weight: .regular),
       color: NativeTheme.foreground.withAlphaComponent(0.86),
       lineHeight: 26,
       tracking: 0.08,
@@ -1649,7 +1648,7 @@ private final class PanelReplyCell: UITableViewCell {
     result.append(NSAttributedString(
       string: " \(location)",
       attributes: [
-        .font: UIFont.systemFont(ofSize: size, weight: .regular),
+        .font: NativeTheme.font(size, weight: .regular),
         .foregroundColor: NativeTheme.tertiary,
         .kern: 0.1,
       ]))
@@ -1672,7 +1671,7 @@ private final class PanelReplyCell: UITableViewCell {
     result.append(NSAttributedString(
       string: " \(text)",
       attributes: [
-        .font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: .medium),
+        .font: NativeTheme.numberFont(size, weight: .medium),
         .foregroundColor: tint,
         .kern: 0.2,
       ]))
@@ -1695,7 +1694,7 @@ private final class PanelReplyCell: UITableViewCell {
     result.append(NSAttributedString(
       string: " \(o11a1Count(Int64(value)))",
       attributes: [
-        .font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: .medium),
+        .font: NativeTheme.numberFont(size, weight: .medium),
         .foregroundColor: NativeTheme.tertiary,
         .kern: 0.1,
       ]))
@@ -1714,7 +1713,7 @@ private final class PanelMoreCell: UITableViewCell {
     backgroundColor = .clear
     contentView.backgroundColor = .clear
     selectionStyle = .none
-    button.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+    button.titleLabel?.font = NativeTheme.font(13, weight: .medium)
     button.layer.cornerRadius = 3.5
     button.layer.cornerCurve = .continuous
     button.addTarget(self, action: #selector(tapped), for: .touchUpInside)

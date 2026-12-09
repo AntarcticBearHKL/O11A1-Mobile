@@ -39,14 +39,14 @@ final class LiveChatView: UIView {
       let text = NSMutableAttributedString(
         string: message.user + "：",
         attributes: [
-          .font: UIFont.systemFont(ofSize: 11, weight: .semibold),
+          .font: NativeTheme.font(11, weight: .semibold),
           .foregroundColor: UIColor(red: 0.56, green: 0.78, blue: 1, alpha: 1),
         ]
       )
       text.append(NSAttributedString(
         string: message.text,
         attributes: [
-          .font: UIFont.systemFont(ofSize: 11, weight: .regular),
+          .font: NativeTheme.font(11, weight: .regular),
           .foregroundColor: UIColor.white,
         ]
       ))

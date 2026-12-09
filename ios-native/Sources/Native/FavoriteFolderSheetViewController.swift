@@ -82,7 +82,7 @@ final class FavoriteFolderSheetViewController: UIViewController,
     scroll.addSubview(body)
     body.translatesAutoresizingMaskIntoConstraints = false
 
-    status.font = UIFont.systemFont(ofSize: 12, weight: .regular)
+    status.font = NativeTheme.font(12, weight: .regular)
     status.textColor = NativeTheme.tertiary
     status.textAlignment = .center
     status.numberOfLines = 0
@@ -224,7 +224,7 @@ final class FavoriteFolderSheetViewController: UIViewController,
     row.heightAnchor.constraint(equalToConstant: 56).isActive = true
     row.setTitle("新建收藏夹", for: .normal)
     row.setTitleColor(NativeTheme.navBlue, for: .normal)
-    row.titleLabel?.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+    row.titleLabel?.font = NativeTheme.font(14.5, weight: .semibold)
     row.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.05)
     row.layer.cornerRadius = 6
     row.layer.cornerCurve = .continuous
@@ -281,13 +281,13 @@ final class FavoriteFolderSheetViewController: UIViewController,
     ])
 
     alertTitle.text = "新建收藏夹"
-    alertTitle.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+    alertTitle.font = NativeTheme.font(16, weight: .bold)
     alertTitle.textColor = NativeTheme.foreground
     alertTitle.textAlignment = .center
     content.addArrangedSubview(alertTitle)
 
     nameField.placeholder = "收藏夹名称"
-    nameField.font = UIFont.systemFont(ofSize: 14, weight: .regular)
+    nameField.font = NativeTheme.font(14, weight: .regular)
     nameField.textColor = NativeTheme.foreground
     nameField.backgroundColor = NativeTheme.surface
     nameField.layer.cornerRadius = 8
@@ -301,7 +301,7 @@ final class FavoriteFolderSheetViewController: UIViewController,
     nameField.heightAnchor.constraint(equalToConstant: 42).isActive = true
     content.addArrangedSubview(nameField)
 
-    alertError.font = UIFont.systemFont(ofSize: 11, weight: .regular)
+    alertError.font = NativeTheme.font(11, weight: .regular)
     alertError.textColor = .systemRed
     alertError.numberOfLines = 0
     alertError.isHidden = true
@@ -315,7 +315,7 @@ final class FavoriteFolderSheetViewController: UIViewController,
 
     cancelButton.setTitle("取消", for: .normal)
     cancelButton.setTitleColor(NativeTheme.foreground, for: .normal)
-    cancelButton.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+    cancelButton.titleLabel?.font = NativeTheme.font(14, weight: .semibold)
     cancelButton.backgroundColor = NativeTheme.foreground.withAlphaComponent(0.05)
     cancelButton.layer.cornerRadius = 6
     cancelButton.layer.cornerCurve = .continuous
@@ -325,7 +325,7 @@ final class FavoriteFolderSheetViewController: UIViewController,
 
     createButton.setTitle("创建", for: .normal)
     createButton.setTitleColor(NativeTheme.navBlue, for: .normal)
-    createButton.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+    createButton.titleLabel?.font = NativeTheme.font(14, weight: .semibold)
     createButton.backgroundColor = NativeTheme.navSoft
     createButton.layer.cornerRadius = 6
     createButton.layer.cornerCurve = .continuous
@@ -538,13 +538,13 @@ private final class FavoriteFolderRowButton: UIButton {
     layer.cornerCurve = .continuous
     heightAnchor.constraint(equalToConstant: 64).isActive = true
 
-    nameLabel.font = UIFont.systemFont(ofSize: 15, weight: .medium)
+    nameLabel.font = NativeTheme.font(15, weight: .medium)
     nameLabel.numberOfLines = 1
     nameLabel.isUserInteractionEnabled = false
     addSubview(nameLabel)
     nameLabel.translatesAutoresizingMaskIntoConstraints = false
 
-    countLabel.font = UIFont.systemFont(ofSize: 11, weight: .regular)
+    countLabel.font = NativeTheme.font(11, weight: .regular)
     countLabel.textColor = NativeTheme.tertiary
     countLabel.numberOfLines = 1
     countLabel.isUserInteractionEnabled = false

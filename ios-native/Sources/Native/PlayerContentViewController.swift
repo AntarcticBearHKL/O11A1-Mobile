@@ -557,7 +557,7 @@ final class PlayerContentViewController: UIViewController, UIGestureRecognizerDe
       config.titleTextAttributesTransformer =
         UIConfigurationTextAttributesTransformer { incoming in
           var outgoing = incoming
-          outgoing.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+          outgoing.font = NativeTheme.font(14.5, weight: .semibold)
           return outgoing
         }
       button.configuration = config

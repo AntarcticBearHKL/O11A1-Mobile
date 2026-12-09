@@ -150,7 +150,7 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
       stateIcon.heightAnchor.constraint(equalToConstant: 24),
     ])
 
-    stateTitle.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+    stateTitle.font = NativeTheme.font(16, weight: .bold)
     stateTitle.textColor = NativeTheme.foreground
     stateTitle.textAlignment = .center
     stateDetail.font = NativeTheme.bodyFont(13)
@@ -158,7 +158,7 @@ final class DynamicViewController: UIViewController, UIScrollViewDelegate {
     stateDetail.numberOfLines = 0
     stateDetail.textAlignment = .center
 
-    stateButton.titleLabel?.font = UIFont.systemFont(ofSize: 12, weight: .bold)
+    stateButton.titleLabel?.font = NativeTheme.font(12, weight: .bold)
     stateButton.setTitleColor(NativeTheme.navBlue, for: .normal)
     stateButton.backgroundColor = NativeTheme.navSoft
     stateButton.layer.cornerRadius = 10
@@ -440,12 +440,12 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     avatar.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(avatarTapped)))
 
-    author.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+    author.font = NativeTheme.font(14, weight: .semibold)
     author.textColor = NativeTheme.foreground
     author.numberOfLines = 1
     author.lineBreakMode = .byTruncatingTail
     author.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    time.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+    time.font = NativeTheme.numberFont(11, weight: .medium)
     time.textColor = NativeTheme.tertiary
     time.textAlignment = .right
     time.setContentHuggingPriority(.required, for: .horizontal)
@@ -568,7 +568,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     videoCover.isUserInteractionEnabled = false
     videoCard.addSubview(videoCover)
 
-    videoDuration.font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+    videoDuration.font = NativeTheme.numberFont(10, weight: .semibold)
     videoDuration.textColor = .white
     videoDuration.textAlignment = .center
     videoDuration.backgroundColor = UIColor.black.withAlphaComponent(0.58)
@@ -578,7 +578,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     videoDuration.isUserInteractionEnabled = false
     videoCard.addSubview(videoDuration)
 
-    videoTitle.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+    videoTitle.font = NativeTheme.font(14.5, weight: .semibold)
     videoTitle.textColor = NativeTheme.foreground
     videoTitle.numberOfLines = 2
     videoTitle.lineBreakMode = .byTruncatingTail
@@ -625,9 +625,9 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
     articleCard.addSubview(articleCover)
 
     articleTag.text = "专栏"
-    articleTag.font = UIFont.systemFont(ofSize: 10.5, weight: .semibold)
+    articleTag.font = NativeTheme.font(10.5, weight: .semibold)
     articleTag.textColor = NativeTheme.navBlue
-    articleTitle.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+    articleTitle.font = NativeTheme.font(14.5, weight: .semibold)
     articleTitle.textColor = NativeTheme.foreground
     articleTitle.numberOfLines = 2
     articleTitle.lineBreakMode = .byTruncatingTail
@@ -719,7 +719,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
         ImageLoader.shared.load(video.pic, into: videoCover, placeholder: nil)
       }
       videoTitle.attributedText = tightTitle(
-        video.title, font: UIFont.systemFont(ofSize: 14.5, weight: .semibold),
+        video.title, font: NativeTheme.font(14.5, weight: .semibold),
         lineHeight: 16.5)
       videoTitle.isHidden = video.title.isEmpty
       let hasDuration = video.duration != "00:00"
@@ -739,7 +739,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
       articleTag.text = "专栏"
       articleTitle.attributedText = tightTitle(
         item.articleTitle,
-        font: UIFont.systemFont(ofSize: 14.5, weight: .semibold),
+        font: NativeTheme.font(14.5, weight: .semibold),
         lineHeight: 16.5)
       articleCover.image = nil
       if !measureOnly {
@@ -750,7 +750,7 @@ final class DynamicPostView: UIView, UIGestureRecognizerDelegate {
       articleTag.text = item.linkLabel.isEmpty ? "相关动态" : item.linkLabel
       articleTitle.attributedText = tightTitle(
         item.linkTitle,
-        font: UIFont.systemFont(ofSize: 14.5, weight: .semibold),
+        font: NativeTheme.font(14.5, weight: .semibold),
         lineHeight: 16.5)
       articleCover.image = nil
       if !measureOnly {

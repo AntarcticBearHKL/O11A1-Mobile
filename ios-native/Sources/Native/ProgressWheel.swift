@@ -112,7 +112,7 @@ final class ProgressWheel: UIControl {
     let first = Int(ceil(start / tickStep))
     let last = Int(floor(end / tickStep))
 
-    let labelFont = UIFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .medium)
+    let labelFont = NativeTheme.numberFont(8.5, weight: .medium)
     let labelAttributes: [NSAttributedString.Key: Any] = [
       .font: labelFont,
       .foregroundColor: dimColor,

@@ -43,7 +43,7 @@ final class DynamicSharedView: UIView {
     avatar.widthAnchor.constraint(equalToConstant: 22).isActive = true
     avatar.heightAnchor.constraint(equalToConstant: 22).isActive = true
 
-    author.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+    author.font = NativeTheme.font(13, weight: .semibold)
     author.textColor = NativeTheme.foreground.withAlphaComponent(0.82)
     author.numberOfLines = 1
     author.lineBreakMode = .byTruncatingTail
@@ -54,7 +54,7 @@ final class DynamicSharedView: UIView {
     spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
     forwardTag.text = "原动态"
-    forwardTag.font = UIFont.systemFont(ofSize: 10.5, weight: .semibold)
+    forwardTag.font = NativeTheme.font(10.5, weight: .semibold)
     forwardTag.textColor = NativeTheme.tertiary
     forwardTag.setContentHuggingPriority(.required, for: .horizontal)
 
@@ -97,7 +97,7 @@ final class DynamicSharedView: UIView {
     articleBox.isHidden = true
 
     emptyLabel.text = "原动态已失效"
-    emptyLabel.font = UIFont.systemFont(ofSize: 13, weight: .regular)
+    emptyLabel.font = NativeTheme.font(13, weight: .regular)
     emptyLabel.textColor = NativeTheme.secondary
     emptyLabel.numberOfLines = 0
     emptyLabel.isHidden = true
@@ -150,7 +150,7 @@ final class DynamicSharedView: UIView {
       videoCover.image = nil
       ImageLoader.shared.load(video.pic, into: videoCover, placeholder: nil)
       videoTitle.attributedText = tightTitle(
-        video.title, font: UIFont.systemFont(ofSize: 14, weight: .semibold),
+        video.title, font: NativeTheme.font(14, weight: .semibold),
         lineHeight: 16)
       videoTitle.isHidden = video.title.isEmpty
       let hasDuration = video.duration != "00:00"
@@ -170,7 +170,7 @@ final class DynamicSharedView: UIView {
       articleTag.text = "专栏"
       articleTitle.attributedText = tightTitle(
         shared.articleTitle,
-        font: UIFont.systemFont(ofSize: 13.5, weight: .semibold),
+        font: NativeTheme.font(13.5, weight: .semibold),
         lineHeight: 15.8)
       articleCover.image = nil
       ImageLoader.shared.load(shared.articleCover, into: articleCover, placeholder: nil)
@@ -179,7 +179,7 @@ final class DynamicSharedView: UIView {
       articleTag.text = shared.linkLabel.isEmpty ? "相关动态" : shared.linkLabel
       articleTitle.attributedText = tightTitle(
         shared.linkTitle,
-        font: UIFont.systemFont(ofSize: 13.5, weight: .semibold),
+        font: NativeTheme.font(13.5, weight: .semibold),
         lineHeight: 15.8)
       articleCover.image = nil
       ImageLoader.shared.load(shared.linkCover, into: articleCover, placeholder: nil)
@@ -249,7 +249,7 @@ final class DynamicSharedView: UIView {
     videoCover.isUserInteractionEnabled = false
     videoBox.addSubview(videoCover)
 
-    videoDuration.font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+    videoDuration.font = NativeTheme.numberFont(10, weight: .semibold)
     videoDuration.textColor = .white
     videoDuration.textAlignment = .center
     videoDuration.backgroundColor = UIColor.black.withAlphaComponent(0.58)
@@ -259,7 +259,7 @@ final class DynamicSharedView: UIView {
     videoDuration.isUserInteractionEnabled = false
     videoBox.addSubview(videoDuration)
 
-    videoTitle.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+    videoTitle.font = NativeTheme.font(14, weight: .semibold)
     videoTitle.textColor = NativeTheme.foreground
     videoTitle.numberOfLines = 2
     videoTitle.lineBreakMode = .byTruncatingTail
@@ -306,9 +306,9 @@ final class DynamicSharedView: UIView {
     articleBox.addSubview(articleCover)
 
     articleTag.text = "专栏"
-    articleTag.font = UIFont.systemFont(ofSize: 10.5, weight: .semibold)
+    articleTag.font = NativeTheme.font(10.5, weight: .semibold)
     articleTag.textColor = NativeTheme.navBlue
-    articleTitle.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
+    articleTitle.font = NativeTheme.font(13.5, weight: .semibold)
     articleTitle.textColor = NativeTheme.foreground
     articleTitle.numberOfLines = 2
     articleTitle.lineBreakMode = .byTruncatingTail

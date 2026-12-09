@@ -239,7 +239,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     guard let title = title else { return holder }
     let label = UILabel()
     label.text = title
-    label.font = UIFont.systemFont(ofSize: 17, weight: .bold)
+    label.font = NativeTheme.font(17, weight: .bold)
     label.textColor = NativeTheme.foreground
     holder.addSubview(label)
     label.translatesAutoresizingMaskIntoConstraints = false
@@ -459,12 +459,12 @@ private final class SettingsRowCell: UITableViewCell {
     body.translatesAutoresizingMaskIntoConstraints = false
     pill.addSubview(body)
 
-    titleLabel.font = UIFont.systemFont(ofSize: 14, weight: .regular)
+    titleLabel.font = NativeTheme.font(14, weight: .regular)
     titleLabel.textColor = NativeTheme.foreground.withAlphaComponent(0.78)
     titleLabel.numberOfLines = 1
     titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-    valueLabel.font = UIFont.systemFont(ofSize: 12, weight: .regular)
+    valueLabel.font = NativeTheme.font(12, weight: .regular)
     valueLabel.textColor = NativeTheme.secondary
     valueLabel.textAlignment = .left
     valueLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -520,7 +520,7 @@ private final class SettingsRowCell: UITableViewCell {
     logoutButton.layer.borderWidth = 0
     logoutButton.setTitleColor(
       UIColor(red: 0.82, green: 0.30, blue: 0.44, alpha: 1), for: .normal)
-    logoutButton.titleLabel?.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+    logoutButton.titleLabel?.font = NativeTheme.font(14.5, weight: .semibold)
     logoutButton.translatesAutoresizingMaskIntoConstraints = false
     logoutButton.addTarget(self, action: #selector(logoutTapped), for: .touchUpInside)
     contentView.addSubview(logoutButton)
@@ -671,12 +671,12 @@ private final class SettingsBarSlider: UIControl {
     addSubview(track)
     addSubview(fill)
 
-    titleLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .regular)
+    titleLabel.font = NativeTheme.font(13.5, weight: .regular)
     titleLabel.textColor = NativeTheme.foreground
     titleLabel.numberOfLines = 1
     titleLabel.lineBreakMode = .byTruncatingTail
     titleLabel.isUserInteractionEnabled = false
-    valueLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    valueLabel.font = NativeTheme.numberFont(12, weight: .regular)
     valueLabel.textColor = NativeTheme.secondary
     valueLabel.textAlignment = .left
     valueLabel.isUserInteractionEnabled = false
@@ -756,7 +756,7 @@ private final class SettingsToggleControl: UIControl {
     isAccessibilityElement = true
     accessibilityLabel = "开关"
 
-    label.font = UIFont.systemFont(ofSize: 12.5, weight: .semibold)
+    label.font = NativeTheme.font(12.5, weight: .semibold)
     label.textAlignment = .left
     label.isUserInteractionEnabled = false
     addSubview(label)

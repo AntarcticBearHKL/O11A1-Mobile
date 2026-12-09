@@ -360,7 +360,7 @@ private final class LiveGridCell: UICollectionViewCell {
     contentView.addSubview(cover)
 
     liveChip.text = "直播"
-    liveChip.font = UIFont.systemFont(ofSize: 9, weight: .bold)
+    liveChip.font = NativeTheme.font(9, weight: .bold)
     liveChip.textColor = .white
     liveChip.backgroundColor = NativeTheme.accent
     liveChip.textAlignment = .center
@@ -376,7 +376,7 @@ private final class LiveGridCell: UICollectionViewCell {
     viewers.textAlignment = .center
     contentView.addSubview(viewers)
 
-    title.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
+    title.font = NativeTheme.font(13.5, weight: .semibold)
     title.textColor = NativeTheme.foreground
     title.numberOfLines = 2
     title.lineBreakMode = .byTruncatingTail
@@ -451,7 +451,7 @@ private final class BangumiPosterCell: UICollectionViewCell {
     cover.backgroundColor = NativeTheme.tertiary.withAlphaComponent(0.15)
     contentView.addSubview(cover)
 
-    badge.font = UIFont.systemFont(ofSize: 8.5, weight: .semibold)
+    badge.font = NativeTheme.font(8.5, weight: .semibold)
     badge.textColor = .white
     badge.backgroundColor = UIColor.black.withAlphaComponent(0.64)
     badge.textAlignment = .center
@@ -459,7 +459,7 @@ private final class BangumiPosterCell: UICollectionViewCell {
     badge.clipsToBounds = true
     contentView.addSubview(badge)
 
-    title.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+    title.font = NativeTheme.font(13, weight: .semibold)
     title.textColor = NativeTheme.foreground
     title.numberOfLines = 2
     title.lineBreakMode = .byTruncatingTail
@@ -516,7 +516,7 @@ private final class MediaSectionHeader: UICollectionReusableView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     backgroundColor = .clear
-    title.font = UIFont.systemFont(ofSize: 13, weight: .bold)
+    title.font = NativeTheme.font(13, weight: .bold)
     title.textColor = NativeTheme.foreground
     title.numberOfLines = 1
     addSubview(title)

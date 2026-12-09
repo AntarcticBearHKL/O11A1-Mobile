@@ -232,7 +232,7 @@ private final class SideLyingHUDCard: UIView {
     addSubview(tint)
 
     titleLabel.text = enabledState ? "侧躺模式" : "正常模式"
-    titleLabel.font = UIFont.systemFont(ofSize: 18, weight: .semibold)
+    titleLabel.font = NativeTheme.font(18, weight: .semibold)
     titleLabel.textAlignment = .center
     titleLabel.numberOfLines = 1
     addSubview(titleLabel)

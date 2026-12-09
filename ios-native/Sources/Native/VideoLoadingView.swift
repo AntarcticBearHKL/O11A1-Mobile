@@ -26,11 +26,11 @@ final class VideoLoadingView: UIView {
     blur.isUserInteractionEnabled = false
     addSubview(blur)
 
-    label.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
+    label.font = NativeTheme.font(12.5, weight: .medium)
     label.numberOfLines = 1
     label.preferredMaxLayoutWidth = 240
 
-    detailLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+    detailLabel.font = NativeTheme.numberFont(10.5, weight: .regular)
     detailLabel.numberOfLines = 0
     detailLabel.preferredMaxLayoutWidth = 300
     detailLabel.isHidden = true

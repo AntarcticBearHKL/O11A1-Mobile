@@ -207,7 +207,7 @@ final class SearchViewController: UIViewController, UITextFieldDelegate,
       let button = UIButton(type: .custom)
       button.tag = index
       button.setTitle(type.title, for: .normal)
-      button.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+      button.titleLabel?.font = NativeTheme.font(16, weight: .bold)
       button.layer.cornerRadius = NativeTheme.cornerRadius
       button.layer.cornerCurve = .continuous
       button.addTarget(self, action: #selector(typeTapped(_:)), for: .touchUpInside)
@@ -764,12 +764,12 @@ private final class HotWordCell: UITableViewCell {
     selectionStyle = .none
     contentView.backgroundColor = .clear
 
-    rank.font = UIFont.monospacedDigitSystemFont(ofSize: 14, weight: .heavy)
+    rank.font = NativeTheme.numberFont(14, weight: .heavy)
     rank.textColor = NativeTheme.tertiary
     rank.textAlignment = .center
     contentView.addSubview(rank)
 
-    word.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+    word.font = NativeTheme.font(15, weight: .semibold)
     word.textColor = NativeTheme.foreground
     word.numberOfLines = 1
     contentView.addSubview(word)
@@ -823,7 +823,7 @@ private final class SuggestionCell: UITableViewCell {
     icon.contentMode = .scaleAspectFit
     contentView.addSubview(icon)
 
-    word.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+    word.font = NativeTheme.font(15, weight: .semibold)
     word.textColor = NativeTheme.foreground
     word.numberOfLines = 1
     contentView.addSubview(word)
@@ -957,13 +957,13 @@ final class SearchEntityCell: UITableViewCell {
     contentView.addSubview(cover)
     cover.translatesAutoresizingMaskIntoConstraints = false
 
-    title.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+    title.font = NativeTheme.font(15, weight: .semibold)
     title.textColor = NativeTheme.foreground
     title.numberOfLines = 2
     contentView.addSubview(title)
     title.translatesAutoresizingMaskIntoConstraints = false
 
-    subtitle.font = UIFont.systemFont(ofSize: 12, weight: .regular)
+    subtitle.font = NativeTheme.font(12, weight: .regular)
     subtitle.textColor = NativeTheme.secondary
     subtitle.numberOfLines = 1
     contentView.addSubview(subtitle)

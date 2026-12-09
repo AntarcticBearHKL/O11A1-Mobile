@@ -340,7 +340,7 @@ final class TutorialOverlayView: UIView {
     layer.addSublayer(hotBorder)
 
     hotLabel.text = "手势判定范围"
-    hotLabel.font = UIFont.systemFont(ofSize: 10, weight: .semibold)
+    hotLabel.font = NativeTheme.font(10, weight: .semibold)
     hotLabel.textColor = .white
     hotLabel.backgroundColor = NativeTheme.accent.withAlphaComponent(0.88)
     hotLabel.textAlignment = .center
@@ -364,21 +364,21 @@ final class TutorialOverlayView: UIView {
     card.layer.shadowOffset = CGSize(width: 0, height: 8)
     addSubview(card)
 
-    pageLabel.font = UIFont.systemFont(ofSize: 11, weight: .semibold)
+    pageLabel.font = NativeTheme.font(11, weight: .semibold)
     pageLabel.textColor = NativeTheme.accent
     card.addSubview(pageLabel)
 
-    titleLabel.font = UIFont.systemFont(ofSize: 19, weight: .bold)
+    titleLabel.font = NativeTheme.font(19, weight: .bold)
     titleLabel.textColor = .white
     titleLabel.numberOfLines = 2
     card.addSubview(titleLabel)
 
-    bodyLabel.font = UIFont.systemFont(ofSize: 13, weight: .regular)
+    bodyLabel.font = NativeTheme.font(13, weight: .regular)
     bodyLabel.textColor = UIColor.white.withAlphaComponent(0.78)
     bodyLabel.numberOfLines = 0
     card.addSubview(bodyLabel)
 
-    badgeLabel.font = UIFont.systemFont(ofSize: 11, weight: .bold)
+    badgeLabel.font = NativeTheme.font(11, weight: .bold)
     badgeLabel.textColor = NativeTheme.accent
     badgeLabel.backgroundColor = NativeTheme.accent.withAlphaComponent(0.16)
     badgeLabel.textAlignment = .center
@@ -389,13 +389,13 @@ final class TutorialOverlayView: UIView {
 
     prevButton.setTitle("上一步", for: .normal)
     prevButton.setTitleColor(UIColor.white.withAlphaComponent(0.68), for: .normal)
-    prevButton.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+    prevButton.titleLabel?.font = NativeTheme.font(13, weight: .semibold)
     prevButton.addTarget(self, action: #selector(previousTapped), for: .touchUpInside)
     card.addSubview(prevButton)
 
     nextButton.setTitle("下一步", for: .normal)
     nextButton.setTitleColor(.white, for: .normal)
-    nextButton.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .bold)
+    nextButton.titleLabel?.font = NativeTheme.font(13, weight: .bold)
     nextButton.backgroundColor = NativeTheme.accent
     nextButton.layer.cornerRadius = 11
     nextButton.layer.cornerCurve = .continuous
@@ -404,7 +404,7 @@ final class TutorialOverlayView: UIView {
 
     skipButton.setTitle("跳过", for: .normal)
     skipButton.setTitleColor(UIColor.white.withAlphaComponent(0.58), for: .normal)
-    skipButton.titleLabel?.font = UIFont.systemFont(ofSize: 12, weight: .medium)
+    skipButton.titleLabel?.font = NativeTheme.font(12, weight: .medium)
     skipButton.addTarget(self, action: #selector(skipTapped), for: .touchUpInside)
     card.addSubview(skipButton)
 
@@ -650,7 +650,7 @@ private final class TutorialGestureView: UIView {
     arrow.lineDashPattern = [7, 5]
     layer.addSublayer(arrow)
     speedLabel.text = "2×"
-    speedLabel.font = UIFont.systemFont(ofSize: 15, weight: .heavy)
+    speedLabel.font = NativeTheme.font(15, weight: .heavy)
     speedLabel.textColor = NativeTheme.accent
     speedLabel.textAlignment = .center
     speedLabel.isHidden = true

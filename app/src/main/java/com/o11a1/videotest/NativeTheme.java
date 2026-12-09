@@ -19,7 +19,31 @@ final class NativeTheme {
     static final int ORANGE = 0xFFFF9F43;
     static final int PINK = 0xFFFF5C8A;
 
+    private static Context appContext;
+    private static Typeface alibabaRegular;
+    private static Typeface alibabaBold;
+
     private NativeTheme() {}
+
+    static void init(Context context) {
+        if (context != null) {
+            appContext = context.getApplicationContext();
+        }
+        loadFonts();
+    }
+
+    private static void loadFonts() {
+        if (alibabaRegular != null || appContext == null) {
+            return;
+        }
+        try {
+            alibabaRegular = appContext.getResources().getFont(R.font.alibaba_health_2_regular);
+            alibabaBold = appContext.getResources().getFont(R.font.alibaba_health_2_bold);
+        } catch (Throwable ignored) {
+            alibabaRegular = null;
+            alibabaBold = null;
+        }
+    }
 
     static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("o11a1_native_ui", Context.MODE_PRIVATE);
@@ -265,14 +289,17 @@ final class NativeTheme {
     }
 
     static Typeface titleTypeface() {
-        return Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
+        loadFonts();
+        return alibabaBold != null ? alibabaBold : Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
     }
 
     static Typeface numberTypeface() {
-        return Typeface.create("monospace", Typeface.NORMAL);
+        loadFonts();
+        return alibabaRegular != null ? alibabaRegular : Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL);
     }
 
     static void applySystemBars(Activity activity) {
+        init(activity);
         Window window = activity.getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);

@@ -318,16 +318,28 @@ enum NativeTheme {
     return UIColor(red: 0.54, green: 0.56, blue: 0.61, alpha: 1)
   }
 
+  private static let alibabaHealthRegular = "AlibabaHealthFont20CN-45R"
+  private static let alibabaHealthBold = "AlibabaHealthFont20CN-85B"
+
+  /// The app uses Alibaba Health Font 2.0 everywhere. It ships with a regular
+  /// (45R) and a bold (85B) cut, so heavier interface weights resolve to 85B.
+  static func font(_ size: CGFloat, weight: UIFont.Weight = .regular) -> UIFont {
+    let name = weight.rawValue >= UIFont.Weight.semibold.rawValue
+      ? alibabaHealthBold : alibabaHealthRegular
+    return UIFont(name: name, size: size)
+      ?? UIFont.systemFont(ofSize: size, weight: weight)
+  }
+
   static func titleFont(_ size: CGFloat = 16) -> UIFont {
-    UIFont.systemFont(ofSize: size, weight: .semibold)
+    font(size, weight: .semibold)
   }
 
   static func bodyFont(_ size: CGFloat = 14) -> UIFont {
-    UIFont.systemFont(ofSize: size, weight: .regular)
+    font(size, weight: .regular)
   }
 
-  static func numberFont(_ size: CGFloat = 12) -> UIFont {
-    UIFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
+  static func numberFont(_ size: CGFloat = 12, weight: UIFont.Weight = .regular) -> UIFont {
+    font(size, weight: weight)
   }
 
   static func glassView(cornerRadius: CGFloat) -> UIVisualEffectView {

@@ -662,8 +662,7 @@ private final class TabItemView: UIControl {
     let m = max(0, min(1, morph))
     let iconSize: CGFloat = 25
     let gap: CGFloat = 9
-    label.font = UIFont.systemFont(ofSize: 16,
-                                   weight: active ? .bold : .medium)
+    label.font = NativeTheme.font(16, weight: active ? .bold : .medium)
     let textWidth = max(1, label.intrinsicContentSize.width)
     let groupWidth = iconSize + gap + textWidth
     let groupX = max(0, (bounds.width - groupWidth) / 2)
@@ -694,8 +693,7 @@ private final class TabItemView: UIControl {
       height: compactLabel.height + (rowLabel.height - compactLabel.height) * m
     )
     let fontSize = 10.5 + (16 - 10.5) * m
-    label.font = UIFont.systemFont(ofSize: fontSize,
-                                   weight: active ? .bold : .medium)
+    label.font = NativeTheme.font(fontSize, weight: active ? .bold : .medium)
     label.alpha = 1
     label.transform = .identity
 
