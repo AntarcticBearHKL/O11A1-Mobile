@@ -44,10 +44,10 @@ final class FrostedGlyphView extends View {
 
     private void buildGlyphPath(float width, float height) {
         this.glyphPath.reset();
-        float barWidth = dp(12.0f);
-        float barHeight = dp(44.0f);
-        float gap = dp(11.0f);
-        float radius = dp(3.5f);
+        float barWidth = dp(15.0f);
+        float barHeight = dp(52.0f);
+        float gap = dp(12.0f);
+        float radius = dp(4.5f);
         float left = ((width - (barWidth * 2.0f)) - gap) / 2.0f;
         float top = (height - barHeight) / 2.0f;
         this.glyphPath.addRoundRect(left, top, left + barWidth, top + barHeight, radius, radius, Path.Direction.CW);

@@ -1531,7 +1531,7 @@ final class ImmersiveFeedView extends FrameLayout {
             this.pauseGlyph = new FrostedGlyphView(context);
             this.pauseGlyph.setFrameSource(this.liveBackdrop);
             this.pauseGlyph.setVisibility(8);
-            FrameLayout.LayoutParams glyphParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 68.0f), NativeTheme.dp(context, 68.0f));
+            FrameLayout.LayoutParams glyphParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 78.0f), NativeTheme.dp(context, 78.0f));
             glyphParams.gravity = 17;
             addView(this.pauseGlyph, glyphParams);
             this.speedHint = new TextView(context);

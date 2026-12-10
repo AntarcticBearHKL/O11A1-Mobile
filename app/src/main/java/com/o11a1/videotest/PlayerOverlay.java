@@ -203,6 +203,7 @@ final class PlayerOverlay extends FrameLayout {
     private float scrubStartRatio;
     private boolean scrubbing;
     private final TextView seekBubble;
+    private final TextView speedHint;
     private int selectedTab;
     private boolean sidePullLandscape;
     private float sidePullProgress;
@@ -486,7 +487,7 @@ final class PlayerOverlay extends FrameLayout {
                 this.f$0.lambda$new$1(view);
             }
         });
-        FrameLayout.LayoutParams playParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 68.0f), NativeTheme.dp(context, 68.0f));
+        FrameLayout.LayoutParams playParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 78.0f), NativeTheme.dp(context, 78.0f));
         playParams.gravity = 17;
         this.videoStage.addView(this.playButton, playParams);
         this.loadingPill = new LinearLayout(context);
@@ -769,6 +770,21 @@ final class PlayerOverlay extends FrameLayout {
         FrameLayout.LayoutParams bubbleParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 80.0f), NativeTheme.dp(context, 21.0f));
         bubbleParams.gravity = 49;
         addView(this.seekBubble, bubbleParams);
+        this.speedHint = new TextView(context);
+        this.speedHint.setText("2x");
+        this.speedHint.setTextColor(-1);
+        this.speedHint.setTextSize(2, 26.0f);
+        this.speedHint.setTypeface(NativeTheme.numberTypeface());
+        this.speedHint.setGravity(17);
+        this.speedHint.setPadding(NativeTheme.dp(context, 20.0f), NativeTheme.dp(context, 8.0f), NativeTheme.dp(context, 20.0f), NativeTheme.dp(context, 8.0f));
+        this.speedHint.setBackground(NativeTheme.rounded(-1157627904, NativeTheme.dp(context, 14.0f)));
+        this.speedHint.setElevation(NativeTheme.dp(context, 8.0f));
+        this.speedHint.setAlpha(0.0f);
+        this.speedHint.setVisibility(8);
+        FrameLayout.LayoutParams speedParams = new FrameLayout.LayoutParams(-2, -2);
+        speedParams.gravity = 49;
+        speedParams.topMargin = this.statusInset + NativeTheme.dp(context, 56.0f);
+        addView(this.speedHint, speedParams);
         this.qualityToolbar = new LinearLayout(context);
         this.qualityToolbar.setOrientation(0);
         this.qualityToolbar.setGravity(16);
@@ -1111,6 +1127,7 @@ final class PlayerOverlay extends FrameLayout {
         this.longPressed = true;
         this.engine.setSpeed(2.0f);
         Haptics.medium(this);
+        showSpeedHint(true);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -2675,11 +2692,31 @@ final class PlayerOverlay extends FrameLayout {
 
     private void cancelLongPressSpeed() {
         this.main.removeCallbacks(this.longPressRunnable);
+        showSpeedHint(false);
         if (!this.longPressed) {
             return;
         }
         this.longPressed = false;
         this.engine.setSpeed(this.playbackSpeed);
+    }
+
+    private void showSpeedHint(boolean visible) {
+        this.speedHint.animate().cancel();
+        if (visible) {
+            this.speedHint.setVisibility(0);
+            this.speedHint.setAlpha(0.0f);
+            this.speedHint.bringToFront();
+            this.speedHint.animate().alpha(1.0f).setDuration(100L).start();
+            return;
+        }
+        this.speedHint.animate().alpha(0.0f).setDuration(140L).withEndAction(new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                if (PlayerOverlay.this.speedHint.getAlpha() < 0.05f) {
+                    PlayerOverlay.this.speedHint.setVisibility(8);
+                }
+            }
+        }).start();
     }
 
     private boolean onVideoTouch(View view, MotionEvent event) {
