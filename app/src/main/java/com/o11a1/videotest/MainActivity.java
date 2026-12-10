@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.PictureInPictureParams;
+import android.content.ComponentCallbacks2;
 import android.content.DialogInterface;
 import android.content.res.Configuration;
 import android.graphics.drawable.ColorDrawable;
@@ -106,6 +107,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.extras = new BiliExtras(this.cookies, this.api);
         WatchStore.init(this);
         ImageGlideModule.clearLegacyDiskCacheOnce(this);
+        CacheManager.oneTimeResetIfNeeded(this);
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
         final MainActivity f$0 = MainActivity.this; // from class: com.o11a1.videotest.MainActivity$$ExternalSyntheticLambda14
             @Override // java.lang.Runnable
@@ -1427,6 +1429,20 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             return;
         }
         this.overlay.close();
+    }
+
+    @Override // android.app.Activity
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            CacheManager.trimInBackground(this, level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE);
+        }
+    }
+
+    @Override // android.app.Activity
+    public void onLowMemory() {
+        super.onLowMemory();
+        CacheManager.trimInBackground(this, true);
     }
 
     @Override // android.app.Activity

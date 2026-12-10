@@ -36,7 +36,7 @@ public final class ImageGlideModule extends AppGlideModule {
     @Override // com.bumptech.glide.module.AppGlideModule, com.bumptech.glide.module.AppliesOptions
     public void applyOptions(Context context, GlideBuilder builder) {
         builder.setMemoryCache(new LruResourceCache(83886080L));
-        builder.setDiskCache(new InternalCacheDiskCacheFactory(context, "glide-image-cache", 536870912L));
+        builder.setDiskCache(new InternalCacheDiskCacheFactory(context, "glide-image-cache", 268435456L));
         builder.setDefaultRequestOptions(new RequestOptions().diskCacheStrategy(DiskCacheStrategy.ALL).format(DecodeFormat.PREFER_ARGB_8888));
     }
 

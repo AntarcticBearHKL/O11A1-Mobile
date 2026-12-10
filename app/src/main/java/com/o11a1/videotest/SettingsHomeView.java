@@ -28,6 +28,7 @@ import java.util.function.Function;
 final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listener {
     private final Context context;
     private TextView audioFxValue;
+    private TextView cacheValue;
     private Dialog drawer;
     private final Host host;
     private final String[] layoutLabels;
@@ -149,6 +150,14 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             @Override // java.lang.Runnable
             public final void run() {
                 this.f$0.showAudioFx();
+            }
+        });
+        addSection("存储");
+        this.cacheValue = addNavigation("缓存管理", CacheManager.format(CacheManager.totalSize(this.context)), new Runnable() {
+        final SettingsHomeView f$0 = SettingsHomeView.this;
+            @Override // java.lang.Runnable
+            public final void run() {
+                this.f$0.showCachePanel();
             }
         });
         addSection("播放列表");
@@ -316,6 +325,15 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
 
     private void showAudioFx() {
         AudioFxPanel.show(this.context, new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                SettingsHomeView.this.rebuild();
+            }
+        });
+    }
+
+    private void showCachePanel() {
+        CachePanel.show(this.context, new Runnable() {
             @Override // java.lang.Runnable
             public final void run() {
                 SettingsHomeView.this.rebuild();

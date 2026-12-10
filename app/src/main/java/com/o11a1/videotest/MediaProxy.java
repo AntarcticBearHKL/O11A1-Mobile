@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -500,6 +501,21 @@ final class MediaProxy {
     public static String fileName(String key) {
         int hash = key == null ? 0 : key.hashCode();
         return "track-" + Integer.toHexString(hash) + "-" + Math.abs((key == null ? "" : key).length()) + ".bin";
+    }
+
+    static Set<String> activeLocalMediaFiles() {
+        MediaProxy proxy = instance;
+        if (proxy == null) {
+            return Collections.emptySet();
+        }
+        Set<String> out = new HashSet<>();
+        if (proxy.activeVideoKey != null && !proxy.activeVideoKey.isEmpty()) {
+            out.add(fileName(proxy.activeVideoKey));
+        }
+        if (proxy.activeAudioKey != null && !proxy.activeAudioKey.isEmpty()) {
+            out.add(fileName(proxy.activeAudioKey));
+        }
+        return out;
     }
 
     private static void appendRepresentation(StringBuilder xml, String id, String url, String init, String index, String codecs, long bandwidth, int width, int height, double frameRate) {
