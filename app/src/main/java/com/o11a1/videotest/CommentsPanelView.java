@@ -561,6 +561,7 @@ final class CommentsPanelView extends FrameLayout {
             return;
         }
         JSONArray array = value.optJSONArray("items");
+        int added = 0;
         if (array != null) {
             HashSet<Long> ids = new HashSet<>();
             for (CommentItem existing : current.items) {
@@ -572,6 +573,7 @@ final class CommentsPanelView extends FrameLayout {
                     CommentItem item = CommentItem.from(row);
                     if (item.rpid > 0 && ids.add(Long.valueOf(item.rpid))) {
                         current.items.add(item);
+                        added++;
                     }
                 }
             }
@@ -583,14 +585,15 @@ final class CommentsPanelView extends FrameLayout {
         int previous = current.visible;
         current.visible = (wantsExpand || prefetch) ? Math.min(5, current.items.size()) : Math.min(current.items.size(), previous + 5);
         current.serverMore = value.optBoolean("hasMore", false);
+        if (!wantsExpand && !prefetch && added == 0 && current.visible >= current.items.size()) {
+            current.serverMore = false;
+        }
         if (current.visible < current.items.size() || current.serverMore) {
             z = true;
         }
         current.hasMore = z;
         current.expanded = wantsExpand;
-        if (!prefetch) {
-            current.exhausted = !current.hasMore;
-        }
+        current.exhausted = !current.hasMore;
         if (current.visible == 0 && !current.items.isEmpty()) {
             current.visible = Math.min(5, current.items.size());
         }
@@ -788,7 +791,7 @@ final class CommentsPanelView extends FrameLayout {
             for (int i = 0; i < shown; i++) {
                 target.add(Row.reply(state.items.get(i), root.rpid));
             }
-            if (state.hasMore || state.loading) {
+            if (state.hasMore || state.loading || state.exhausted) {
                 target.add(Row.more(root));
             }
         }
@@ -814,16 +817,16 @@ final class CommentsPanelView extends FrameLayout {
         }
 
         void rebuildRoot(long rpid) {
-            int var10_12 = 0;
             int commentIndex = indexOfCommentRow(rpid);
             if (commentIndex < 0) {
                 return;
             }
-            int end = commentIndex + 1;
+            int start = commentIndex + 1;
+            int end = start;
             while (end < this.rows.size() && this.rows.get(end).type != 0) {
                 end++;
             }
-            ArrayList<Row> current = new ArrayList<>(this.rows.subList(end, end));
+            ArrayList<Row> current = new ArrayList<>(this.rows.subList(start, end));
             ArrayList<Row> desired = new ArrayList<>();
             appendReplyRows(desired, this.rows.get(commentIndex).item);
             HashMap<Long, Row> existing = new HashMap<>();
@@ -835,24 +838,25 @@ final class CommentsPanelView extends FrameLayout {
                 Row old = existing.remove(Long.valueOf(rowKey(row2)));
                 merged.add(old == null ? row2 : old);
             }
+            int prefix = 0;
             int maxPrefix = Math.min(current.size(), merged.size());
-            while (var10_12 < maxPrefix && current.get(var10_12) == merged.get(var10_12)) {
-                var10_12++;
+            while (prefix < maxPrefix && current.get(prefix) == merged.get(prefix)) {
+                prefix++;
             }
-            int maxSuffix = Math.min(current.size() - var10_12, merged.size() - var10_12);
             int suffix = 0;
+            int maxSuffix = Math.min(current.size() - prefix, merged.size() - prefix);
             while (suffix < maxSuffix && current.get((current.size() - 1) - suffix) == merged.get((merged.size() - 1) - suffix)) {
                 suffix++;
             }
-            int removed = (current.size() - var10_12) - suffix;
-            int inserted = (merged.size() - var10_12) - suffix;
+            int removed = (current.size() - prefix) - suffix;
+            int inserted = (merged.size() - prefix) - suffix;
             if (removed > 0) {
-                this.rows.subList(end + var10_12, end + var10_12 + removed).clear();
-                notifyItemRangeRemoved(end + var10_12, removed);
+                this.rows.subList(start + prefix, start + prefix + removed).clear();
+                notifyItemRangeRemoved(start + prefix, removed);
             }
             if (inserted > 0) {
-                this.rows.addAll(end + var10_12, merged.subList(var10_12, var10_12 + inserted));
-                notifyItemRangeInserted(end + var10_12, inserted);
+                this.rows.addAll(start + prefix, merged.subList(prefix, prefix + inserted));
+                notifyItemRangeInserted(start + prefix, inserted);
             }
         }
 
@@ -1655,7 +1659,8 @@ final class CommentsPanelView extends FrameLayout {
             }
             final boolean showMore = state != null && state.hasMore;
             final boolean loading = state != null && state.loading;
-            this.button.setText(loading ? "加载中…" : "加载更多回复");
+            boolean noMore = !loading && !showMore;
+            this.button.setText(loading ? "加载中…" : noMore ? "没有更多回复" : "加载更多回复");
             int accent = NativeTheme.navBlue(getContext());
             int base = Color.argb(158, Color.red(accent), Color.green(accent), Color.blue(accent));
             this.button.setTextColor(base);
