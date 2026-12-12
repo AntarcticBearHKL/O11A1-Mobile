@@ -55,6 +55,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private MyView myView;
     private ConnectivityManager.NetworkCallback networkCallback;
     private PlayerOverlay overlay;
+    private boolean playerOpening;
     private OrientationEventListener playerOrientationListener;
     private Dialog profileDialog;
     private FrameLayout root;
@@ -679,6 +680,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             return;
         }
         if (this.sideLyingGesture == null || !this.sideLyingGesture.isSuppressingTap()) {
+            this.playerOpening = true;
             this.root.performHapticFeedback(1);
             if (this.profileDialog != null && this.profileDialog.isShowing()) {
                 this.profileDialog.dismiss();
@@ -712,6 +714,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                 }
             });
             this.overlay = view;
+            this.playerOpening = false;
             refreshSystemEdgeGestures();
             if (this.sideLyingGesture != null) {
                 this.sideLyingGesture.setOnTwoFingerSwipeUp(new Runnable() {
@@ -756,6 +759,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         Log.i("O11A1Back", "closeOverlay start");
         final PlayerOverlay view = this.overlay;
         this.overlay = null;
+        this.playerOpening = false;
         if (this.sideLyingGesture != null) {
             this.sideLyingGesture.setOnTwoFingerSwipeUp(null);
         }
@@ -1468,7 +1472,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         super.onResume();
         requestHighRefreshRate();
         updateTabBarStyle();
-        if (this.feed != null && !isInPictureInPictureMode() && this.currentView == this.feed) {
+        if (this.feed != null && this.overlay == null && !this.playerOpening && !isInPictureInPictureMode() && this.currentView == this.feed) {
             this.feed.onResumeFeed();
         }
     }

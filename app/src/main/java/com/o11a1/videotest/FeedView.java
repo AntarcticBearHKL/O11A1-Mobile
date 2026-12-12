@@ -1402,10 +1402,10 @@ final class FeedView extends FrameLayout {
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$ensureSearch$11(VideoItem item) {
+        this.host.onOpenPlayer(item, null, null);
         if (this.searchOpen) {
             closeSearch(false);
         }
-        this.host.onOpenPlayer(item, null, null);
     }
 
     void openSearchFromHost() {
