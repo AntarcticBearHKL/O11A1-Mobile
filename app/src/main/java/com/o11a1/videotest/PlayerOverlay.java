@@ -1271,8 +1271,7 @@ final class PlayerOverlay extends FrameLayout {
         if (this.coverBackdrop == null) {
             return;
         }
-        boolean halfScreen = !landscape && !this.portraitFullscreen;
-        this.coverBackdrop.setVisibility(halfScreen ? 8 : 0);
+        this.coverBackdrop.setVisibility(landscape ? 0 : 8);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -2373,7 +2372,7 @@ final class PlayerOverlay extends FrameLayout {
     public void showLoading(String text, String detail) {
         this.errorMode = false;
         if (this.videoBackdrop != null) {
-            this.videoBackdrop.setCaptureEnabled(false);
+            this.videoBackdrop.setCaptureEnabled(true);
         }
         this.playButton.setAlpha(0.0f);
         this.playButton.setClickable(false);
