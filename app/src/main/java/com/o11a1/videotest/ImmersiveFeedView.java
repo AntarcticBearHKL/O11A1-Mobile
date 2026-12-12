@@ -665,7 +665,7 @@ final class ImmersiveFeedView extends FrameLayout {
         }
         page.mediaHost().addView(this.playerView, feedVideoParams(page));
         this.playerView.setAlpha(0.0f);
-        this.playerView.setVisibility(4);
+        this.playerView.setVisibility(0);
         page.setLiveVideoSource(this.playerView);
         page.attachPlayer(this.playerView);
         page.bindLoading(this.engine);
@@ -1733,7 +1733,7 @@ final class ImmersiveFeedView extends FrameLayout {
 
         void attachPlayer(View view) {
             view.setAlpha(0.0f);
-            view.setVisibility(4);
+            view.setVisibility(0);
         }
 
         void setLiveVideoSource(View view) {

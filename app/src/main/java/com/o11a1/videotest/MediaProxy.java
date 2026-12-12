@@ -2159,7 +2159,7 @@ final class MediaProxy {
             } else {
                 kickRolling(start);
             }
-            if (!head && !awaitRollingData(start, 10000L)) {
+            if (!head && !awaitRollingData(start, 300L)) {
                 serveUpstream(client, start, end, false);
                 return;
             }
