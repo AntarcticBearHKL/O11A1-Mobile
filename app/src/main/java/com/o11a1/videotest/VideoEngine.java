@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.LayoutInflater;
 import android.view.View;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.MediaItem;
@@ -175,7 +176,7 @@ final class VideoEngine {
                 }
             }
         });
-        this.playerView = new PlayerView(context);
+        this.playerView = (PlayerView) LayoutInflater.from(context).inflate(R.layout.player_view, null, false);
         this.playerView.setUseController(false);
         this.playerView.setPlayer(this.player);
         this.playerView.setBackgroundColor(0);

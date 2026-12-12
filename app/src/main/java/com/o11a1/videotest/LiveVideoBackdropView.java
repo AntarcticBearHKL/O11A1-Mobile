@@ -13,13 +13,14 @@ import android.os.Looper;
 import android.view.Choreographer;
 import android.view.PixelCopy;
 import android.view.SurfaceView;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import androidx.core.view.ViewCompat;
 
 /* JADX INFO: loaded from: classes3.dex */
 final class LiveVideoBackdropView extends View implements FrostedGlyphView.FrameSource {
-    private static final float BLUR_RADIUS_DP = 64.0f;
+    private static final float BLUR_RADIUS_DP = 32.0f;
     private static final int DIM = 1795162112;
     private static final long FRAME_INTERVAL_MS = 33;
     private boolean captureEnabled;
@@ -34,6 +35,7 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
     private final Paint paint;
     private View sourceView;
     private SurfaceView surfaceView;
+    private TextureView textureView;
 
     LiveVideoBackdropView(Context context) {
         super(context);
@@ -88,6 +90,7 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
     void setSourceView(View view) {
         this.sourceView = view;
         this.surfaceView = null;
+        this.textureView = view instanceof TextureView ? (TextureView) view : null;
         if (this.frame != null && !this.frame.isRecycled()) {
         }
         this.frame = null;
@@ -97,9 +100,11 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
 
     void restartCapture() {
         this.surfaceView = null;
+        this.textureView = null;
         this.copyPending = false;
         this.copyStartedAt = 0L;
         this.lastCaptureAt = 0L;
+        this.frame = null;
         Choreographer.getInstance().removeFrameCallback(this.frameCallback);
         if (this.captureEnabled && isAttachedToWindow()) {
             Choreographer.getInstance().postFrameCallback(this.frameCallback);
@@ -134,6 +139,7 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
         Choreographer.getInstance().removeFrameCallback(this.frameCallback);
         this.copyPending = false;
         this.surfaceView = null;
+        this.textureView = null;
         if (this.frame != null && !this.frame.isRecycled()) {
         }
         this.frame = null;
@@ -146,6 +152,37 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
         }
         if (this.copyPending && System.currentTimeMillis() - this.copyStartedAt > 500L) {
             this.copyPending = false;
+        }
+        TextureView tv = this.textureView;
+        if (tv == null && this.sourceView instanceof TextureView) {
+            tv = (TextureView) this.sourceView;
+            this.textureView = tv;
+        }
+        if (tv != null) {
+            if (!tv.isAvailable() || !tv.isShown()) {
+                return;
+            }
+            int tw = tv.getWidth();
+            int th = tv.getHeight();
+            if (tw <= 1 || th <= 1) {
+                return;
+            }
+            float textureScale = 180.0f / th;
+            if (tw * textureScale > 480.0f) {
+                textureScale = 480.0f / tw;
+            }
+            int targetWidth = Math.max(32, Math.round(tw * textureScale));
+            int targetHeight = Math.max(32, Math.round(th * textureScale));
+            if (this.frame == null || this.frame.getWidth() != targetWidth || this.frame.getHeight() != targetHeight) {
+                this.frame = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888);
+            }
+            try {
+                if (tv.getBitmap(this.frame) != null) {
+                    invalidate();
+                }
+            } catch (Throwable ignored) {
+            }
+            return;
         }
         if (this.surfaceView == null || !this.surfaceView.isShown() || this.surfaceView.getHolder().getSurface() == null || !this.surfaceView.getHolder().getSurface().isValid()) {
             this.surfaceView = findSurface(this.sourceView);
@@ -233,7 +270,20 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
             }
             return;
         }
-        canvas.drawBitmap(bitmap, (Rect) null, new Rect(0, 0, width, height), this.paint);
+
+        float viewAspect = width / height;
+        float frameAspect = bitmap.getWidth() / bitmap.getHeight();
+        Rect src = new Rect(0, 0, bitmap.getWidth(), bitmap.getHeight());
+        if (frameAspect > viewAspect) {
+            int crop = Math.round(bitmap.getHeight() * viewAspect);
+            int left = (bitmap.getWidth() - crop) / 2;
+            src.set(left, 0, left + crop, bitmap.getHeight());
+        } else {
+            int crop2 = Math.round(bitmap.getWidth() / viewAspect);
+            int top = (bitmap.getHeight() - crop2) / 2;
+            src.set(0, top, bitmap.getWidth(), top + crop2);
+        }
+        canvas.drawBitmap(bitmap, src, new Rect(0, 0, width, height), this.paint);
         canvas.drawRect(0.0f, 0.0f, width, height, this.dimPaint);
     }
 }
