@@ -1,8 +1,10 @@
 package com.o11a1.videotest;
 
 import android.content.Context;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -11,10 +13,19 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.core.view.ViewCompat;
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DataSource;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.load.engine.GlideException;
+import com.bumptech.glide.request.RequestListener;
+import com.bumptech.glide.request.target.Target;
+import com.bumptech.glide.signature.ObjectKey;
 
 /* JADX INFO: loaded from: classes3.dex */
 final class HomeGridCardView extends LinearLayout {
     private final ImageView cover;
+    private String coverOriginalUrl = "";
+    private boolean coverReady;
+    private boolean coverLoading;
     private final TextView duration;
     private VideoItem item;
     private final TextView live;
@@ -139,6 +150,19 @@ final class HomeGridCardView extends LinearLayout {
                 this.f$0.lambda$new$0(view);
             }
         });
+        addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
+            @Override // android.view.View.OnAttachStateChangeListener
+            public final void onViewAttachedToWindow(View view) {
+                if (!coverReady && !coverLoading && !coverOriginalUrl.isEmpty()) {
+                    loadCover(thumbUrl(coverOriginalUrl), 0);
+                }
+            }
+
+            @Override // android.view.View.OnAttachStateChangeListener
+            public final void onViewDetachedFromWindow(View view) {
+                coverLoading = false;
+            }
+        });
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -176,7 +200,81 @@ final class HomeGridCardView extends LinearLayout {
         } else {
             this.progress.setVisibility(8);
         }
-        Glide.with(this).load(value.pic).centerCrop().into(this.cover);
+        this.coverReady = false;
+        this.coverLoading = false;
+        this.coverOriginalUrl = value.pic == null ? "" : value.pic;
+        loadCover(thumbUrl(this.coverOriginalUrl), 0);
+    }
+
+    static String thumbUrl(String url) {
+        if (url == null || url.isEmpty() || url.contains("@")) {
+            return url;
+        }
+        int query = url.indexOf('?');
+        String base = query >= 0 ? url.substring(0, query) : url;
+        String tail = query >= 0 ? url.substring(query) : "";
+        return base + "@540w_720h_1c.webp" + tail;
+    }
+
+    private void loadCover(final String url, final int attempt) {
+        if (url == null || url.isEmpty()) {
+            this.coverLoading = false;
+            return;
+        }
+        this.coverLoading = true;
+        final String token = this.coverOriginalUrl;
+        com.bumptech.glide.RequestBuilder<Drawable> request = Glide.with(this)
+                .load(url)
+                .centerCrop()
+                .diskCacheStrategy(DiskCacheStrategy.ALL)
+                .priority(com.bumptech.glide.Priority.HIGH);
+        if (attempt > 0) {
+            request = request.signature(new ObjectKey(url + "#cover" + attempt + System.nanoTime()));
+        }
+        request.listener(new RequestListener<Drawable>() {
+            @Override // com.bumptech.glide.request.RequestListener
+            public final boolean onLoadFailed(GlideException e, Object model, Target<Drawable> target, boolean first) {
+                HomeGridCardView.this.coverLoading = false;
+                Log.w("O11A1Cover", "cover failed url=" + model + " attempt=" + attempt, e);
+                if (attempt < 2) {
+                    final String next = url.contains("@") ? HomeGridCardView.this.coverOriginalUrl : alternateCoverHost(url);
+                    if (next != null && !next.isEmpty() && !next.equals(url)) {
+                        HomeGridCardView.this.cover.postDelayed(new Runnable() {
+                            @Override // java.lang.Runnable
+                            public final void run() {
+                                if (token.equals(HomeGridCardView.this.coverOriginalUrl)) {
+                                    HomeGridCardView.this.loadCover(next, attempt + 1);
+                                }
+                            }
+                        }, 300L);
+                    }
+                }
+                return false;
+            }
+
+            @Override // com.bumptech.glide.request.RequestListener
+            public final boolean onResourceReady(Drawable resource, Object model, Target<Drawable> target, DataSource dataSource, boolean first) {
+                HomeGridCardView.this.coverLoading = false;
+                HomeGridCardView.this.coverReady = true;
+                return false;
+            }
+        }).into(this.cover);
+    }
+
+    private static String alternateCoverHost(String url) {
+        if (url == null) {
+            return null;
+        }
+        if (url.contains("://i0.hdslb.com/")) {
+            return url.replace("://i0.hdslb.com/", "://i1.hdslb.com/");
+        }
+        if (url.contains("://i1.hdslb.com/")) {
+            return url.replace("://i1.hdslb.com/", "://i2.hdslb.com/");
+        }
+        if (url.contains("://i2.hdslb.com/")) {
+            return url.replace("://i2.hdslb.com/", "://i0.hdslb.com/");
+        }
+        return null;
     }
 
     /* JADX INFO: Access modifiers changed from: private */

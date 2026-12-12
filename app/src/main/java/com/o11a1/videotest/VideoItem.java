@@ -41,7 +41,7 @@ final class VideoItem {
         item.cid = json.optLong(CmcdConfiguration.KEY_CONTENT_ID, 0L);
         item.mid = json.optLong("mid", 0L);
         item.title = json.optString("title", "视频");
-        item.pic = https(json.optString("pic", ""));
+        item.pic = https(json.optString("pic", json.optString("cover", json.optString("cover_url", json.optString("pic_url", "")))));
         item.owner = json.optString("owner", "UP 主");
         item.ownerFace = https(json.optString("ownerFace", ""));
         item.duration = json.optString("duration", "00:00");

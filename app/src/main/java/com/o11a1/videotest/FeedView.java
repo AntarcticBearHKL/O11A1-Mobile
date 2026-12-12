@@ -469,7 +469,7 @@ final class FeedView extends FrameLayout {
         for (int i = first; i < end; i++) {
             VideoItem item = this.items.get(i);
             if (item != null && item.pic != null && !item.pic.isEmpty()) {
-                Glide.with(this.context).downloadOnly().load(item.pic).diskCacheStrategy(DiskCacheStrategy.DATA).preload();
+                Glide.with(this.context).downloadOnly().load(HomeGridCardView.thumbUrl(item.pic)).diskCacheStrategy(DiskCacheStrategy.DATA).priority(com.bumptech.glide.Priority.LOW).preload();
             }
         }
     }

@@ -17,12 +17,14 @@ import com.bumptech.glide.request.RequestOptions;
 import com.google.common.net.HttpHeaders;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collections;
 import java.util.concurrent.TimeUnit;
 import okhttp3.Call;
 import okhttp3.ConnectionPool;
 import okhttp3.Dispatcher;
 import okhttp3.Interceptor;
 import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
 import okhttp3.Request;
 import okhttp3.Response;
 
@@ -61,8 +63,8 @@ public final class ImageGlideModule extends AppGlideModule {
             if (value == null) {
                 Dispatcher dispatcher = new Dispatcher();
                 dispatcher.setMaxRequests(48);
-                dispatcher.setMaxRequestsPerHost(6);
-                value = new OkHttpClient.Builder().dispatcher(dispatcher).dns(RobustDns.get()).connectTimeout(10L, TimeUnit.SECONDS).readTimeout(15L, TimeUnit.SECONDS).writeTimeout(15L, TimeUnit.SECONDS).retryOnConnectionFailure(true).connectionPool(new ConnectionPool(16, 5L, TimeUnit.MINUTES)).eventListener(RouteHealthListener.get()).addInterceptor(new HeadersInterceptor()).addInterceptor(new RetryInterceptor()).build();
+                dispatcher.setMaxRequestsPerHost(8);
+                value = new OkHttpClient.Builder().dispatcher(dispatcher).dns(RobustDns.get()).connectTimeout(10L, TimeUnit.SECONDS).readTimeout(15L, TimeUnit.SECONDS).writeTimeout(15L, TimeUnit.SECONDS).retryOnConnectionFailure(true).connectionPool(new ConnectionPool(16, 5L, TimeUnit.MINUTES)).protocols(Collections.singletonList(Protocol.HTTP_1_1)).eventListener(RouteHealthListener.get()).addInterceptor(new HeadersInterceptor()).addInterceptor(new RetryInterceptor()).build();
                 imageClient = value;
             }
         }

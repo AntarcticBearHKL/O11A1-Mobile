@@ -1856,7 +1856,7 @@ final class BiliApi {
         JSONObject out = new JSONObject();
         String title = item.optString("title", "瑙嗛\ue576");
         String title2 = strip(title);
-        String pic = https(item.optString("pic", item.optString("pic_url", "")));
+        String pic = https(item.optString("pic", item.optString("cover", item.optString("cover_url", item.optString("pic_url", "")))));
         JSONObject ownerObj = item.optJSONObject("owner");
         if (ownerObj == null) {
             owner = item.optString("author", "UP 主");
