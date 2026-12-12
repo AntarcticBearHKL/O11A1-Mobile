@@ -665,7 +665,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         if (!visible) {
             this.toolbarHidden = false;
         }
-        this.tabBar.setHidden(visible || this.toolbarHidden, true);
+        this.tabBar.setHidden(visible || this.toolbarHidden || this.overlay != null || this.playerOpening, true);
         refreshSystemEdgeGestures();
     }
 
