@@ -233,19 +233,7 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
             }
             return;
         }
-        float viewAspect = width / height;
-        float frameAspect = bitmap.getWidth() / bitmap.getHeight();
-        Rect src = new Rect(0, 0, bitmap.getWidth(), bitmap.getHeight());
-        if (frameAspect > viewAspect) {
-            int crop = Math.round(bitmap.getHeight() * viewAspect);
-            int left = (bitmap.getWidth() - crop) / 2;
-            src.set(left, 0, left + crop, bitmap.getHeight());
-        } else {
-            int crop2 = Math.round(bitmap.getWidth() / viewAspect);
-            int top = (bitmap.getHeight() - crop2) / 2;
-            src.set(0, top, bitmap.getWidth(), top + crop2);
-        }
-        canvas.drawBitmap(bitmap, src, new Rect(0, 0, width, height), this.paint);
+        canvas.drawBitmap(bitmap, (Rect) null, new Rect(0, 0, width, height), this.paint);
         canvas.drawRect(0.0f, 0.0f, width, height, this.dimPaint);
     }
 }
