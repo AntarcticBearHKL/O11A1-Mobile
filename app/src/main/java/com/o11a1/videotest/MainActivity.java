@@ -94,6 +94,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     @Override // android.app.Activity
     protected void onCreate(Bundle savedInstanceState) {
+        setTheme(R.style.Theme_O11A1);
         super.onCreate(savedInstanceState);
         NativeTheme.init(this);
         RobustDns.init(this);
