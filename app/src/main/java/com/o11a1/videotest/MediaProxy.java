@@ -1646,8 +1646,22 @@ final class MediaProxy {
             long anchor = Math.max(0L, position);
             this.rollingPosition = anchor;
             long anchorIndex = anchor / rollingChunkSize();
+            long minIndex = Long.MAX_VALUE;
+            long maxIndex = Long.MIN_VALUE;
+            for (Long key : this.rollingCalls.keySet()) {
+                long index = key.longValue();
+                if (index < minIndex) {
+                    minIndex = index;
+                }
+                if (index > maxIndex) {
+                    maxIndex = index;
+                }
+            }
+            boolean jumped = minIndex != Long.MAX_VALUE && (anchorIndex < minIndex - 4L || anchorIndex > maxIndex + 4L);
             for (Map.Entry<Long, Call> entry : this.rollingCalls.entrySet()) {
-                if (entry.getKey().longValue() + 8L < anchorIndex) {
+                long index = entry.getKey().longValue();
+                boolean cancel = jumped ? (index < anchorIndex - 1L || index > anchorIndex + 2L) : index + 8L < anchorIndex;
+                if (cancel) {
                     try {
                         entry.getValue().cancel();
                     } catch (Throwable ignored) {
