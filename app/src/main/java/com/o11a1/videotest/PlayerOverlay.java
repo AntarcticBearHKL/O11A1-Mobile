@@ -8,7 +8,9 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.DialogInterface;
+import android.content.pm.ActivityInfo;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -24,6 +26,7 @@ import android.text.style.ForegroundColorSpan;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
@@ -147,6 +150,7 @@ final class PlayerOverlay extends FrameLayout {
     private long lastRenderedProgress;
     private long lastSaveAt;
     private long lastTapAt;
+    private long layoutChangedAt;
     private boolean live;
     private final LinearLayout liveChat;
     private LiveChatClient liveChatClient;
@@ -1427,6 +1431,7 @@ final class PlayerOverlay extends FrameLayout {
                     return;
                 }
                 layoutStage();
+                PlayerOverlay.this.layoutChangedAt = System.currentTimeMillis();
                 updateGestureExclusion();
             }
         });
@@ -1435,6 +1440,7 @@ final class PlayerOverlay extends FrameLayout {
     @Override // android.view.View
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        this.layoutChangedAt = System.currentTimeMillis();
         if (w > h && this.openingTransition) {
             if (this.openingAnimator != null) {
                 this.openingAnimator.cancel();
@@ -2662,7 +2668,7 @@ final class PlayerOverlay extends FrameLayout {
     }
 
     private void beginVideoTouch(float x, float y, long at) {
-        this.landscapeStage = isLandscapeNow();
+        this.landscapeStage = isLandscapeGestureStage();
         Log.d(TAG, "begin x=" + x + " y=" + y + " fs=" + this.portraitFullscreen + " land=" + this.landscapeStage + " bottom=" + this.videoBottomPx + " panel=" + this.panelTopPx);
         this.touchStartX = x;
         this.touchStartY = y;
@@ -2681,17 +2687,7 @@ final class PlayerOverlay extends FrameLayout {
         this.landscapeControlType = 0;
         this.landscapeControlLocked = false;
         if (this.landscapeStage) {
-            int width = Math.max(1, getWidth());
-            if (this.touchStartX < width / 3.0f) {
-                this.landscapeControlType = 1;
-                this.landscapeControlStart = currentBrightness();
-            } else if (this.touchStartX > (width * 2.0f) / 3.0f) {
-                this.landscapeControlType = 2;
-                AudioManager audio = audioManager();
-                this.landscapeVolumeStart = audio == null ? 0 : audio.getStreamVolume(3);
-                this.landscapeVolumeStartFraction = audio == null ? 0.0f : (this.landscapeVolumeStart / (float) Math.max(1, audio.getStreamMaxVolume(3))) * this.engine.volume();
-                this.landscapeVolumeChanged = false;
-            }
+            initLandscapeControl(this.touchStartX);
         }
         animate().cancel();
         setTranslationX(0.0f);
@@ -2761,6 +2757,10 @@ final class PlayerOverlay extends FrameLayout {
                     return true;
                 }
                 if (this.portraitFullscreenReturnDrag) {
+                    if (isLandscapeGestureStage()) {
+                        this.portraitFullscreenReturnDrag = false;
+                        return true;
+                    }
                     float dy2 = event.getY() - this.touchStartY;
                     long elapsed2 = Math.max(1L, System.currentTimeMillis() - this.touchStartAt);
                     float velocity2 = dy2 / (elapsed2 / 1000.0f);
@@ -2852,6 +2852,18 @@ final class PlayerOverlay extends FrameLayout {
                 float moveDx = event.getX() - this.touchStartX;
                 float moveDy = event.getY() - this.touchStartY;
                 float slop = NativeTheme.dp(getContext(), 12.0f);
+                if (!this.landscapeStage && isLandscapeGestureStage()) {
+                    this.landscapeStage = true;
+                    if (this.pulling) {
+                        this.pulling = false;
+                        this.pullProgress = 0.0f;
+                        setTranslationY(0.0f);
+                        animate().cancel();
+                    }
+                    if (this.landscapeControlType == 0) {
+                        initLandscapeControl(this.touchStartX);
+                    }
+                }
                 if (this.sidePullLandscape) {
                     this.sidePullProgress = portraitStageProgressFor(moveDy - this.gestureOffset);
                     applyPortraitStageFraction(this.sidePullProgress);
@@ -2868,7 +2880,7 @@ final class PlayerOverlay extends FrameLayout {
                     alphaForPull(0.5f * p2);
                     return true;
                 }
-                if (this.portraitFullscreen && Math.abs(moveDy) > slop * 1.4f && Math.abs(moveDy) > Math.abs(moveDx) * 1.2f) {
+                if (this.portraitFullscreen && !isLandscapeGestureStage() && Math.abs(moveDy) > slop * 1.4f && Math.abs(moveDy) > Math.abs(moveDx) * 1.2f) {
                     this.main.removeCallbacks(this.longPressRunnable);
                     this.longPressed = false;
                     cancelPortraitStageAnimation();
@@ -2918,7 +2930,7 @@ final class PlayerOverlay extends FrameLayout {
                         alphaForPull(0.5f * p4);
                         return true;
                     }
-                } else if (!this.dragging && !this.pulling && inEdgeGestureLane(this.touchStartX) && moveDy > slop && moveDy > Math.abs(moveDx) * 0.9f) {
+                } else if (!this.dragging && !this.pulling && !isLandscapeGestureStage() && inEdgeGestureLane(this.touchStartX) && moveDy > slop && moveDy > Math.abs(moveDx) * 0.9f) {
                     this.main.removeCallbacks(this.longPressRunnable);
                     this.longPressed = false;
                     cancelPortraitStageAnimation();
@@ -2935,11 +2947,12 @@ final class PlayerOverlay extends FrameLayout {
                         this.dragging = true;
                         beginScrub();
                     }
-                } else if (!this.dragging && !this.pulling && !this.live && !inEdgeGestureLane(this.touchStartX) && moveDy > slop * 1.6f && Math.abs(moveDy) > Math.abs(moveDx) * 1.2f) {
+                } else if (!this.dragging && !this.pulling && !this.live && !isLandscapeGestureStage() && !inEdgeGestureLane(this.touchStartX) && System.currentTimeMillis() - this.layoutChangedAt > 600L && moveDy > slop * 1.6f && Math.abs(moveDy) > Math.abs(moveDx) * 1.2f) {
                     this.main.removeCallbacks(this.longPressRunnable);
                     this.longPressed = false;
                     this.pulling = true;
                     this.gestureOffset = slop * 1.6f;
+                    Log.d(TAG, "pull start x=" + this.touchStartX + " y=" + this.touchStartY + " land=" + this.landscapeStage + " displayLand=" + isDisplayLandscape() + " sinceLayout=" + (System.currentTimeMillis() - this.layoutChangedAt));
                 }
                 if (this.dragging) {
                     updateScrub(moveDx);
@@ -3697,7 +3710,7 @@ final class PlayerOverlay extends FrameLayout {
         if (action == 0) {
             float x = event.getX();
             float y = event.getY();
-            this.landscapeStage = isLandscapeNow();
+            this.landscapeStage = isLandscapeGestureStage();
             if (this.landscapeStage) {
                 this.videoBottomPx = getHeight();
             }
@@ -3818,6 +3831,59 @@ final class PlayerOverlay extends FrameLayout {
 
     private boolean isLandscapeNow() {
         return getWidth() > getHeight();
+    }
+
+    private boolean isDisplayLandscape() {
+        Activity host = activity();
+        if (host == null) {
+            return false;
+        }
+        if (host.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            return true;
+        }
+        if (host.getRequestedOrientation() == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+            return false;
+        }
+        try {
+            int rotation = host.getWindowManager().getDefaultDisplay().getRotation();
+            return rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private boolean isLandscapeRequested() {
+        Activity host = activity();
+        if (host == null) {
+            return false;
+        }
+        int orientation = host.getRequestedOrientation();
+        return orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                || orientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                || orientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                || orientation == ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE;
+    }
+
+    private boolean isLandscapeGestureStage() {
+        return isLandscapeNow() || isDisplayLandscape() || isLandscapeRequested();
+    }
+
+    private void initLandscapeControl(float startX) {
+        int width = Math.max(1, getWidth());
+        int displayWidth = getResources().getDisplayMetrics().widthPixels;
+        if (displayWidth > width) {
+            width = displayWidth;
+        }
+        if (startX < width / 3.0f) {
+            this.landscapeControlType = 1;
+            this.landscapeControlStart = currentBrightness();
+        } else if (startX > (width * 2.0f) / 3.0f) {
+            this.landscapeControlType = 2;
+            AudioManager audio = audioManager();
+            this.landscapeVolumeStart = audio == null ? 0 : audio.getStreamVolume(3);
+            this.landscapeVolumeStartFraction = audio == null ? 0.0f : (this.landscapeVolumeStart / (float) Math.max(1, audio.getStreamMaxVolume(3))) * this.engine.volume();
+            this.landscapeVolumeChanged = false;
+        }
     }
 
     boolean isFastClose() {
