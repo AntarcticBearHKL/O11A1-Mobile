@@ -316,14 +316,21 @@ final class CacheManager {
                 if (!active.contains(base)) {
                     file.delete();
                 }
+            } else if (name.endsWith(".full")) {
+                String base = name.substring(0, name.length() - 5);
+                if (!active.contains(base)) {
+                    file.delete();
+                }
             }
         }
     }
 
     private static void deletePair(File dir, File bin) {
         File done = new File(dir, bin.getName() + ".done");
+        File full = new File(dir, bin.getName() + ".full");
         bin.delete();
         done.delete();
+        full.delete();
     }
 
     private static void deleteContents(File dir) {
