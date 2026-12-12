@@ -28,6 +28,7 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
     private Bitmap frame;
     private final Choreographer.FrameCallback frameCallback;
     private long lastCaptureAt;
+    private long copyStartedAt;
     private final Handler main;
     private boolean opaqueFallback;
     private final Paint paint;
@@ -94,6 +95,18 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
         invalidate();
     }
 
+    void restartCapture() {
+        this.surfaceView = null;
+        this.copyPending = false;
+        this.copyStartedAt = 0L;
+        this.lastCaptureAt = 0L;
+        Choreographer.getInstance().removeFrameCallback(this.frameCallback);
+        if (this.captureEnabled && isAttachedToWindow()) {
+            Choreographer.getInstance().postFrameCallback(this.frameCallback);
+        }
+        invalidate();
+    }
+
     @Override // com.o11a1.videotest.FrostedGlyphView.FrameSource
     public Bitmap frame() {
         if (this.frame == null || this.frame.isRecycled()) {
@@ -131,6 +144,9 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
         if (!this.captureEnabled || !isShown() || getWidth() <= 0 || getHeight() <= 0) {
             return;
         }
+        if (this.copyPending && System.currentTimeMillis() - this.copyStartedAt > 500L) {
+            this.copyPending = false;
+        }
         if (this.surfaceView == null || !this.surfaceView.isShown() || this.surfaceView.getHolder().getSurface() == null || !this.surfaceView.getHolder().getSurface().isValid()) {
             this.surfaceView = findSurface(this.sourceView);
         }
@@ -142,14 +158,19 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
         if (width <= 1 || height <= 1) {
             return;
         }
-        int targetWidth = Math.max(18, width / 14);
-        int targetHeight = Math.max(18, height / 14);
+        float scale = 180.0f / height;
+        if (width * scale > 480.0f) {
+            scale = 480.0f / width;
+        }
+        int targetWidth = Math.max(32, Math.round(width * scale));
+        int targetHeight = Math.max(32, Math.round(height * scale));
         if (this.frame == null || this.frame.getWidth() != targetWidth || this.frame.getHeight() != targetHeight) {
             if (this.frame != null) {
             }
             this.frame = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888);
         }
         this.copyPending = true;
+        this.copyStartedAt = System.currentTimeMillis();
         try {
             Rect src = new Rect(0, 0, width, height);
             PixelCopy.request(this.surfaceView, src, this.frame, new PixelCopy.OnPixelCopyFinishedListener() {

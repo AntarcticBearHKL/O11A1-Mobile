@@ -1266,6 +1266,7 @@ final class PlayerOverlay extends FrameLayout {
             return;
         }
         this.videoBackdrop.setCaptureEnabled(true);
+        this.videoBackdrop.restartCapture();
     }
 
     private void updateCoverBackdrop(boolean landscape) {
