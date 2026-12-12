@@ -151,7 +151,8 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
         }
         this.copyPending = true;
         try {
-            PixelCopy.request(this.surfaceView, this.frame, new PixelCopy.OnPixelCopyFinishedListener() {
+            Rect src = new Rect(0, 0, width, height);
+            PixelCopy.request(this.surfaceView, src, this.frame, new PixelCopy.OnPixelCopyFinishedListener() {
         final LiveVideoBackdropView f$0 = LiveVideoBackdropView.this; // from class: com.o11a1.videotest.LiveVideoBackdropView$$ExternalSyntheticLambda0
                 @Override // android.view.PixelCopy.OnPixelCopyFinishedListener
                 public final void onPixelCopyFinished(int i) {

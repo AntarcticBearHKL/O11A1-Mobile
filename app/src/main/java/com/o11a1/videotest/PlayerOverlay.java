@@ -447,7 +447,7 @@ final class PlayerOverlay extends FrameLayout {
         addView(this.coverBackdrop, new FrameLayout.LayoutParams(-1, -1));
         this.videoBackdrop = new LiveVideoBackdropView(context);
         this.videoBackdrop.setOpaqueFallback(false);
-        this.videoBackdrop.setSourceView(this.engine.view());
+        this.videoBackdrop.setSourceView(this.engine.videoSurface());
         addView(this.videoBackdrop, new FrameLayout.LayoutParams(-1, -1));
         this.videoStage = new FrameLayout(context);
         this.videoStage.setBackgroundColor(0);
@@ -1260,12 +1260,19 @@ final class PlayerOverlay extends FrameLayout {
         return Math.max(1, Math.min(videoHeight, max));
     }
 
-    private void updateBackdropCapture(boolean landscape) {
+    private void updateBackdropCapture() {
         if (this.videoBackdrop == null) {
             return;
         }
-        boolean needsBlur = this.videoAspect > 0.0f && Math.abs(this.videoAspect - (16.0f / 9.0f)) > 0.02f;
-        this.videoBackdrop.setCaptureEnabled(landscape || needsBlur);
+        this.videoBackdrop.setCaptureEnabled(true);
+    }
+
+    private void updateCoverBackdrop(boolean landscape) {
+        if (this.coverBackdrop == null) {
+            return;
+        }
+        boolean halfScreen = !landscape && !this.portraitFullscreen;
+        this.coverBackdrop.setVisibility(halfScreen ? 8 : 0);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -1300,7 +1307,8 @@ final class PlayerOverlay extends FrameLayout {
                 cancelPortraitStageAnimation();
             }
             this.landscapeStage = landscape;
-            updateBackdropCapture(landscape);
+            updateBackdropCapture();
+            updateCoverBackdrop(landscape);
             if (this.wheel != null) {
                 this.wheel.setSpacingScale(landscape ? 1.0f : 1.5f);
             }
@@ -2627,7 +2635,7 @@ final class PlayerOverlay extends FrameLayout {
     public void hideLoading() {
         this.errorMode = false;
         if (this.videoBackdrop != null && !this.closing && !this.destroyed) {
-            this.videoBackdrop.setCaptureEnabled(isLandscapeNow() && !this.portraitFullscreen);
+            this.videoBackdrop.setCaptureEnabled(true);
         }
         this.loadingSpinner.setVisibility(0);
         this.loadingError.setVisibility(8);
@@ -3848,7 +3856,7 @@ final class PlayerOverlay extends FrameLayout {
         this.playButton.setVisibility(0);
         this.dim.setVisibility(0);
         this.videoBackdrop.setVisibility(0);
-        this.coverBackdrop.setVisibility(0);
+        updateCoverBackdrop(this.landscapeStage);
         this.danmaku.setVisibility(this.danmakuOn ? 0 : 8);
         this.liveChat.setVisibility(this.live ? 0 : 8);
         setBackgroundColor(NativeTheme.surface(getContext()));
