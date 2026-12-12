@@ -187,6 +187,14 @@ final class VideoEngine {
         return this.playerView;
     }
 
+    void setVolume(float value) {
+        this.player.setVolume(Math.max(0.0f, Math.min(1.0f, value)));
+    }
+
+    float volume() {
+        return this.player.getVolume();
+    }
+
     View videoSurface() {
         return this.playerView.getVideoSurfaceView();
     }

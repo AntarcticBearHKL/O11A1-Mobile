@@ -137,6 +137,9 @@ final class PlayerOverlay extends FrameLayout {
     private final TextView landscapeValue;
     private final Runnable landscapeValueHider;
     private int landscapeVolumeStart;
+    private float landscapeVolumeStartFraction;
+    private float landscapeVolumeTarget;
+    private boolean landscapeVolumeChanged;
     private long lastEpisodesRefreshAt;
     private long lastHistoryReportAt;
     private long lastLiveSeekAt;
@@ -365,6 +368,9 @@ final class PlayerOverlay extends FrameLayout {
         this.landscapeControlType = 0;
         this.landscapeControlStart = 0.5f;
         this.landscapeVolumeStart = 0;
+        this.landscapeVolumeStartFraction = 0.0f;
+        this.landscapeVolumeTarget = 0.0f;
+        this.landscapeVolumeChanged = false;
         this.landscapeControlLocked = false;
         this.lastTapAt = 0L;
         this.playbackSpeed = 1.0f;
@@ -2166,6 +2172,20 @@ final class PlayerOverlay extends FrameLayout {
         }
     }
 
+    private void finishLandscapeVolume() {
+        AudioManager audio = audioManager();
+        if (audio != null) {
+            int max = Math.max(1, audio.getStreamMaxVolume(3));
+            int step = Math.max(0, Math.min(max, Math.round(this.landscapeVolumeTarget * max)));
+            if (step != audio.getStreamVolume(3)) {
+                audio.setStreamVolume(3, step, 0);
+            }
+            this.engine.setVolume(1.0f);
+            showLandscapeValue(Math.round((step * 100.0f) / max));
+        }
+        this.landscapeVolumeChanged = false;
+    }
+
     private void showLandscapeValue(int value) {
         if (this.landscapeValue == null) {
             return;
@@ -2673,6 +2693,8 @@ final class PlayerOverlay extends FrameLayout {
                 this.landscapeControlType = 2;
                 AudioManager audio = audioManager();
                 this.landscapeVolumeStart = audio == null ? 0 : audio.getStreamVolume(3);
+                this.landscapeVolumeStartFraction = audio == null ? 0.0f : (this.landscapeVolumeStart / (float) Math.max(1, audio.getStreamMaxVolume(3))) * this.engine.volume();
+                this.landscapeVolumeChanged = false;
             }
         }
         animate().cancel();
@@ -2756,6 +2778,9 @@ final class PlayerOverlay extends FrameLayout {
                         performHapticFeedback(4);
                     }
                     return true;
+                }
+                if (this.landscapeControlType == 2 && this.landscapeVolumeChanged) {
+                    finishLandscapeVolume();
                 }
                 if (this.landscapeControlType != 0) {
                     this.landscapeControlType = 0;
@@ -2873,12 +2898,17 @@ final class PlayerOverlay extends FrameLayout {
                                 AudioManager audio = audioManager();
                                 if (audio != null) {
                                     int max = Math.max(1, audio.getStreamMaxVolume(3));
-                                    int steps = Math.round((-moveDy) / Math.max(1.0f, getHeight() / 14.0f));
-                                    int target = Math.max(0, Math.min(max, this.landscapeVolumeStart + steps));
-                                    if (target != audio.getStreamVolume(3)) {
-                                        audio.setStreamVolume(3, target, 0);
+                                    float target = Math.max(0.0f, Math.min(1.0f,
+                                            this.landscapeVolumeStartFraction - (moveDy / Math.max(1.0f, getHeight()))));
+                                    int step = Math.min(max, (int) Math.ceil(target * max));
+                                    if (step != audio.getStreamVolume(3)) {
+                                        audio.setStreamVolume(3, step, 0);
                                     }
-                                    showLandscapeValue(Math.round((target * 100.0f) / max));
+                                    float residual = step > 0 ? target / (step / (float) max) : 0.0f;
+                                    this.engine.setVolume(Math.max(0.0f, Math.min(1.0f, residual)));
+                                    this.landscapeVolumeTarget = target;
+                                    this.landscapeVolumeChanged = true;
+                                    showLandscapeValue(Math.round(target * 100.0f));
                                 }
                             }
                             return true;
