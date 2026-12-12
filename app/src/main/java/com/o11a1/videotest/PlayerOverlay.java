@@ -1911,11 +1911,7 @@ final class PlayerOverlay extends FrameLayout {
     }
 
     private void updateGestureExclusion() {
-        if (isLandscapeNow()) {
-            NativeTheme.blockSystemBackGesture(this);
-        } else {
-            NativeTheme.allowSystemEdgeGestures(this);
-        }
+        NativeTheme.allowSystemEdgeGestures(this);
     }
 
     private void applyPortraitStageFraction(float fraction) {
@@ -2133,7 +2129,7 @@ final class PlayerOverlay extends FrameLayout {
             WindowInsetsController controller = host.getWindow().getInsetsController();
             if (controller != null) {
                 controller.hide(WindowInsets.Type.systemBars());
-                controller.setSystemBarsBehavior(2);
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
                 return;
             }
             return;
@@ -3831,14 +3827,6 @@ final class PlayerOverlay extends FrameLayout {
     boolean handleSystemBack() {
         Log.i("O11A1Back", "player back closing=" + this.closing + " w=" + getWidth() + " h=" + getHeight() + " land=" + this.landscapeStage + " connecting=" + this.connecting + " first=" + this.firstFrameRendered);
         if (this.closing) {
-            return true;
-        }
-        if (isLandscapeNow()) {
-            returnToHalfScreen();
-            return true;
-        }
-        if (this.portraitFullscreen) {
-            exitPortraitFullscreen();
             return true;
         }
         close();
