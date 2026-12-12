@@ -383,23 +383,23 @@ final class NativeTheme {
 
     static Typeface bodyTypeface() {
         loadRoundFonts();
-        return roundRegular != null ? roundRegular : Typeface.create(Typeface.SANS_SERIF, 0);
+        if (roundMedium != null) {
+            return roundMedium;
+        }
+        return roundRegular != null ? roundRegular : Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
     }
 
     static Typeface titleTypeface() {
         loadRoundFonts();
-        return roundMedium != null ? roundMedium : Typeface.create(Typeface.SANS_SERIF, 0);
+        if (roundBold != null) {
+            return roundBold;
+        }
+        return roundMedium != null ? roundMedium : Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
     }
 
     static Typeface lightTypeface() {
         loadRoundFonts();
-        if (roundRegular != null && Build.VERSION.SDK_INT >= 28) {
-            try {
-                return Typeface.create(roundRegular, 300, false);
-            } catch (Throwable th) {
-            }
-        }
-        return bodyTypeface();
+        return roundRegular != null ? roundRegular : bodyTypeface();
     }
 
     static Typeface boldTypeface() {

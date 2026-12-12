@@ -67,7 +67,12 @@ final class ArticleView extends FrameLayout {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setUserAgentString("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
-        this.webView.setWebViewClient(new WebViewClient());
+        this.webView.setWebViewClient(new WebViewClient() {
+            @Override // android.webkit.WebViewClient
+            public void onPageFinished(WebView view, String url) {
+                view.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='body{font-weight:500}';document.head.appendChild(s);})();", null);
+            }
+        });
         FrameLayout.LayoutParams webParams = new FrameLayout.LayoutParams(-1, -1);
         webParams.topMargin = NativeTheme.dp(context, 48.0f) + status;
         addView(this.webView, webParams);

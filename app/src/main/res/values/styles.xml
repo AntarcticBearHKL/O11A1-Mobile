@@ -18,13 +18,16 @@
 
     <style name="Widget.O11A1.TextView" parent="@android:style/Widget.Material.TextView">
         <item name="android:fontFamily">@font/alibaba_puhuiti</item>
+        <item name="android:textFontWeight">500</item>
     </style>
 
     <style name="Widget.O11A1.Button" parent="@android:style/Widget.Material.Button">
         <item name="android:fontFamily">@font/alibaba_puhuiti</item>
+        <item name="android:textFontWeight">500</item>
     </style>
 
     <style name="Widget.O11A1.EditText" parent="@android:style/Widget.Material.EditText">
         <item name="android:fontFamily">@font/alibaba_puhuiti</item>
+        <item name="android:textFontWeight">500</item>
     </style>
 </resources>
