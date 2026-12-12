@@ -19,8 +19,6 @@ import androidx.media3.exoplayer.dash.DashMediaSource;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.ui.PlayerView;
-import androidx.recyclerview.widget.ItemTouchHelper;
-import androidx.vectordrawable.graphics.drawable.PathInterpolatorCompat;
 import java.util.Map;
 import okhttp3.OkHttpClient;
 import org.json.JSONObject;
@@ -41,6 +39,7 @@ final class VideoEngine {
     private String currentUrl = "";
     private String currentAudioUrl = "";
     private boolean released = false;
+    private boolean activeTrack = true;
     private long pendingStartMs = 0;
     private boolean wantPlay = false;
     private int loadGeneration = 0;
@@ -90,6 +89,7 @@ final class VideoEngine {
             value.wantPlay = false;
             value.firstFrameSeen = false;
             value.videoAspect = 0.0f;
+            value.activeTrack = true;
             value.releaseProxyTokens();
             return value;
         }
@@ -114,11 +114,17 @@ final class VideoEngine {
     }
 
     VideoEngine(Context context, CookieStore cookies, final boolean preview) {
+        this(context, cookies, preview, false);
+    }
+
+    VideoEngine(Context context, CookieStore cookies, final boolean preview, final boolean preloadOnly) {
         this.context = context.getApplicationContext();
         this.cookies = cookies;
         this.preview = preview;
         this.http = MediaProxy.get(this.context).client();
-        this.player = new ExoPlayer.Builder(context).setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(preview ? PathInterpolatorCompat.MAX_NUM_POINTS : 4000, preview ? 15000 : 30000, preview ? 120 : 200, preview ? ItemTouchHelper.Callback.DEFAULT_SWIPE_ANIMATION_DURATION : 400).setPrioritizeTimeOverSizeThresholds(true).build()).build();
+        int minBuffer = preview ? (preloadOnly ? 1500 : 3000) : 4000;
+        int maxBuffer = preview ? (preloadOnly ? 4000 : 15000) : 30000;
+        this.player = new ExoPlayer.Builder(context).setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(minBuffer, maxBuffer, preview ? 120 : 200, preview ? 200 : 400).setPrioritizeTimeOverSizeThresholds(true).build()).build();
         AudioFxController audioFx = AudioFxController.get(this.context);
         int audioFxSession = audioFx.ensureSession(this.context);
         if (audioFxSession > 0) {
@@ -263,6 +269,18 @@ final class VideoEngine {
         this.listener = value;
     }
 
+    void setActiveTrackEnabled(boolean value) {
+        this.activeTrack = value;
+    }
+
+    void activate() {
+        this.activeTrack = true;
+        if (this.currentUrl.isEmpty()) {
+            return;
+        }
+        MediaProxy.get(this.context).setActiveTrack(this.currentUrl, this.currentAudioUrl);
+    }
+
     void load(String url, String backup, boolean autoplay, boolean muted, boolean loop, long startMs) {
         load(url, backup, "", "", autoplay, muted, loop, startMs, null);
     }
@@ -318,7 +336,9 @@ final class VideoEngine {
             return null;
         }
         MediaProxy proxy = MediaProxy.get(this.context);
-        proxy.setActiveTrack(this.currentUrl, this.currentAudioUrl);
+        if (this.activeTrack) {
+            proxy.setActiveTrack(this.currentUrl, this.currentAudioUrl);
+        }
         MediaProxy.PreparedLocal local = proxy.prepareLocalDash(this.currentUrl, this.currentAudioUrl, headers, this.currentSource);
         if (local == null) {
             return null;

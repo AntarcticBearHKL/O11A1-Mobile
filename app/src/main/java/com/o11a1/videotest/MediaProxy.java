@@ -49,16 +49,16 @@ import org.json.JSONObject;
 /* JADX INFO: loaded from: classes3.dex */
 final class MediaProxy {
     private static final int CHUNK_SIZE = 1048576;
-    private static final long LOCAL_AUDIO_BYTES = 262144;
+    private static final long LOCAL_AUDIO_BYTES = 1048576;
     private static final int LOCAL_AUDIO_PARTS = 2;
-    private static final long LOCAL_VIDEO_BYTES = 2621440;
+    private static final long LOCAL_VIDEO_BYTES = 4194304;
     private static final int LOCAL_VIDEO_PARTS = 6;
     private static final long ROLLING_VIDEO_CHUNK = 4194304L;
     private static final long ROLLING_AUDIO_CHUNK = 1048576L;
     private static final long ROLLING_VIDEO_WINDOW = 2147483648L;
     private static final long ROLLING_AUDIO_WINDOW = 134217728L;
-    private static final int ROLLING_VIDEO_CONNECTIONS = 12;
-    private static final int ROLLING_AUDIO_CONNECTIONS = 4;
+    private static final int ROLLING_VIDEO_CONNECTIONS = 4;
+    private static final int ROLLING_AUDIO_CONNECTIONS = 1;
     private static final int MAX_CHUNKS = 128;
     static final String MEDIA_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
     private static final long PRELOAD_LIMIT = 50331648;
@@ -269,7 +269,7 @@ final class MediaProxy {
         String token = CmcdData.Factory.STREAM_TYPE_LIVE + this.tokenSeq.getAndIncrement();
         LocalTrack video = localTrack(pathOf(videoUrl), videoUrl, headers, MimeTypes.VIDEO_MP4, LOCAL_VIDEO_BYTES, 6);
         if (hasAudio) {
-            audio = localTrack(pathOf(audioUrl), audioUrl, headers, MimeTypes.AUDIO_MP4, 262144L, 2);
+            audio = localTrack(pathOf(audioUrl), audioUrl, headers, MimeTypes.AUDIO_MP4, LOCAL_AUDIO_BYTES, LOCAL_AUDIO_PARTS);
         } else {
             audio = null;
         }
@@ -1561,12 +1561,14 @@ final class MediaProxy {
         }
 
         void startPrefetch() {
+            boolean active = isRollingTrack();
+            boolean partsComplete = true;
             synchronized (this) {
                 if (this.doneFile.exists() && this.file.exists() && this.file.length() >= this.targetBytes) {
                     for (int i = 0; i < this.parts; i++) {
                         this.partDone[i] = true;
                     }
-                } else if (isRollingTrack() || (MediaProxy.this.activeVideoKey.isEmpty() && MediaProxy.this.activeAudioKey.isEmpty() && MediaProxy.this.isActiveTrack(this.key))) {
+                } else if (active) {
                     for (int i2 = 0; i2 < this.parts; i2++) {
                         if (!this.partDone[i2] && !this.partRunning[i2]) {
                             this.partRunning[i2] = true;
@@ -1579,9 +1581,28 @@ final class MediaProxy {
                             });
                         }
                     }
+                } else if (this.parts > 0 && !this.partDone[0] && !this.partRunning[0]) {
+                    this.partRunning[0] = true;
+                    MediaProxy.this.localDownloads.execute(new Runnable() {
+                        @Override // java.lang.Runnable
+                        public final void run() {
+                            LocalTrack.this.lambda$startPrefetch$0(0);
+                        }
+                    });
+                }
+                for (int i3 = 0; i3 < this.parts; i3++) {
+                    if (!this.partDone[i3]) {
+                        partsComplete = false;
+                        break;
+                    }
+                }
+                if (active && partsComplete && this.rollingPosition < this.targetBytes) {
+                    this.rollingPosition = this.targetBytes;
                 }
             }
-            startRollingPrefetch();
+            if (!active || partsComplete) {
+                startRollingPrefetch();
+            }
         }
 
         private long rollingChunkSize() {
@@ -1937,21 +1958,31 @@ final class MediaProxy {
             boolean complete = written == want
                 || (this.total > 0 && start + written >= this.total);
             if (complete) {
+                boolean allDone = false;
                 synchronized (this) {
                     this.partDone[index] = true;
-                    boolean all = true;
+                    allDone = true;
                     for (boolean value : this.partDone) {
                         if (!value) {
-                            all = false;
+                            allDone = false;
                             break;
                         }
                     }
-                    if (all) {
+                    if (allDone) {
                         try {
                             this.doneFile.createNewFile();
                         } catch (Throwable ignored) {
                         }
                     }
+                    notifyAll();
+                }
+                if (allDone && isRollingTrack()) {
+                    synchronized (this) {
+                        if (this.rollingPosition < this.targetBytes) {
+                            this.rollingPosition = this.targetBytes;
+                        }
+                    }
+                    startRollingPrefetch();
                 }
             }
         } catch (Throwable error) {
@@ -1971,6 +2002,7 @@ final class MediaProxy {
             }
             synchronized (this) {
                 this.partRunning[index] = false;
+                notifyAll();
             }
         }
     }
@@ -2167,6 +2199,20 @@ final class MediaProxy {
                 serveUpstream(client, start, end, head);
                 return;
             }
+            if (start < this.targetBytes) {
+                if (!head && awaitParts(start, end, 3500L)) {
+                    serveFile(client, start, end, head);
+                    return;
+                }
+                synchronized (this) {
+                    if (this.rollingPosition < this.targetBytes) {
+                        this.rollingPosition = this.targetBytes;
+                    }
+                }
+                startRollingPrefetch();
+                serveUpstream(client, start, end, head);
+                return;
+            }
             long length = (end - start) + 1L;
             if (length <= 65536L && start > this.targetBytes) {
                 pumpRolling(start);
@@ -2262,6 +2308,50 @@ final class MediaProxy {
                     }
                 }
                 return true;
+            }
+        }
+
+        private boolean awaitParts(long start, long end, long timeoutMs) {
+            if (end >= this.targetBytes) {
+                return false;
+            }
+            int first = -1;
+            int last = -1;
+            for (int i = 0; i < this.parts; i++) {
+                if (start >= this.partStart[i] && start <= this.partEnd[i]) {
+                    first = i;
+                }
+                if (end >= this.partStart[i] && end <= this.partEnd[i]) {
+                    last = i;
+                }
+            }
+            if (first < 0 || last < first) {
+                return false;
+            }
+            long deadline = SystemClock.elapsedRealtime() + Math.max(100L, timeoutMs);
+            synchronized (this) {
+                while (true) {
+                    boolean all = true;
+                    for (int i2 = first; i2 <= last; i2++) {
+                        if (!this.partDone[i2]) {
+                            all = false;
+                            break;
+                        }
+                    }
+                    if (all) {
+                        return true;
+                    }
+                    long left = deadline - SystemClock.elapsedRealtime();
+                    if (left <= 0L) {
+                        return false;
+                    }
+                    try {
+                        wait(Math.min(left, 200L));
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        return false;
+                    }
+                }
             }
         }
 

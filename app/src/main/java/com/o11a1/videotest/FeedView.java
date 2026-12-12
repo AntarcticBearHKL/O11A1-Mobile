@@ -1086,7 +1086,8 @@ final class FeedView extends FrameLayout {
                 if (url.isEmpty()) {
                     return;
                 }
-                VideoEngine engine = new VideoEngine(this.context, this.cookies, true);
+                VideoEngine engine = new VideoEngine(this.context, this.cookies, true, true);
+                engine.setActiveTrackEnabled(false);
                 bindPreviewListener(engine);
                 engine.setFitMode();
                 engine.load(url, backup, value.optString(MimeTypes.BASE_TYPE_AUDIO, ""), value.optString("audioBackup", ""), false, true, true, 0L, value);
@@ -1119,6 +1120,7 @@ final class FeedView extends FrameLayout {
             this.previewEngine = null;
         }
         this.previewEngine = adopted;
+        adopted.activate();
         this.previewKey = key;
         this.previewPosition = index;
         this.previewSource = source;

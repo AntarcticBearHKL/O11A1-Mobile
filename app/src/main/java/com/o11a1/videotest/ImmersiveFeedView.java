@@ -677,6 +677,7 @@ final class ImmersiveFeedView extends FrameLayout {
         this.danmaku.bringToFront();
         loadFeedDanmaku(item, this.currentCid);
         if (preloaded != null) {
+            this.engine.activate();
             this.engine.play();
             markActiveReady();
             final VideoEngine adopted = this.engine;
@@ -1033,7 +1034,8 @@ final class ImmersiveFeedView extends FrameLayout {
         final int token = this.preloadToken;
         this.preloadsInFlight++;
         this.preloadInFlightKeys.add(key);
-        VideoEngine preload = new VideoEngine(getContext(), this.cookies, true);
+        VideoEngine preload = new VideoEngine(getContext(), this.cookies, true, true);
+        preload.setActiveTrackEnabled(false);
         preload.setFitMode();
         preload.setListener(new VideoEngine.Listener() {
         final ImmersiveFeedView f$0 = ImmersiveFeedView.this; // from class: com.o11a1.videotest.ImmersiveFeedView.3
