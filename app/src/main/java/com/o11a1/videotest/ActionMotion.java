@@ -8,7 +8,7 @@ import android.widget.TextView;
 
 /* JADX INFO: shared desktop-style motion for the video action buttons. */
 final class ActionMotion {
-    static final int LIKE_BLUE = 0xFF00AEEC;
+    static final int LIKE_PINK = NativeTheme.ACCENT;
     static final int ACTIVE_GOLD = 0xFFFFB027;
 
     private ActionMotion() {

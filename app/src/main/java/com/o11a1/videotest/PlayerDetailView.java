@@ -1417,7 +1417,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.coinValue.setText(NativeTheme.count(this.coinCount));
         this.favValue.setText(NativeTheme.count(this.favCount));
         this.likeIcon.setImageResource(this.likeOn ? R.drawable.ic_thumb_up_filled : R.drawable.ic_thumb_up);
-        this.likeIcon.setColorFilter(this.likeOn ? ActionMotion.LIKE_BLUE : NativeTheme.secondary(this.context));
+        this.likeIcon.setColorFilter(this.likeOn ? ActionMotion.LIKE_PINK : NativeTheme.secondary(this.context));
         this.favIcon.setImageResource(this.favOn ? R.drawable.ic_star_filled : R.drawable.ic_star);
         this.favIcon.setColorFilter(this.favOn ? ActionMotion.ACTIVE_GOLD : NativeTheme.secondary(this.context));
         if (this.shareIcon != null) {

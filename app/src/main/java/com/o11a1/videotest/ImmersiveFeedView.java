@@ -1902,7 +1902,7 @@ final class ImmersiveFeedView extends FrameLayout {
 
         private void updateActionUI(boolean animatedCoin) {
             this.likeIcon.setImageResource(this.liked ? R.drawable.ic_thumb_up_filled : R.drawable.ic_thumb_up);
-            this.likeIcon.setColorFilter(this.liked ? ActionMotion.LIKE_BLUE : -1);
+            this.likeIcon.setColorFilter(this.liked ? ActionMotion.LIKE_PINK : -1);
             this.coinIcon.setCoins(this.userCoins, animatedCoin);
             this.favoriteIcon.setImageResource(this.faved ? R.drawable.ic_star_filled : R.drawable.ic_star);
             this.favoriteIcon.setColorFilter(this.faved ? ActionMotion.ACTIVE_GOLD : -1);
