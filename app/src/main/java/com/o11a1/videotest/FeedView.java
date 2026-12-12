@@ -75,10 +75,12 @@ final class FeedView extends FrameLayout {
     private final RecyclerView list;
     private int loadVersion;
     private boolean loading;
+    private int resetRetries;
     private final Handler main;
     private final Runnable monitorTick;
     private int nextPage;
     private final ExecutorService pool;
+    private final ExecutorService feedLoadPool = Executors.newFixedThreadPool(2);
     private int[] previewAvailableQn;
     private long previewCid;
     private boolean previewEnabled;
@@ -543,45 +545,84 @@ final class FeedView extends FrameLayout {
     }
 
     private void load(final boolean reset, final boolean allowCruise) {
-        if (!this.loading) {
-            if (!this.hasMore && !reset) {
-                return;
+        if (this.loading && !reset) {
+            return;
+        }
+        if (!this.hasMore && !reset) {
+            return;
+        }
+        if (reset || !isFrictionless() || allowCruise) {
+            if (reset) {
+                this.loadVersion++;
+                this.nextPage = 1;
+                this.fresh = storedFresh();
+                this.hasMore = true;
+                this.filterFillPasses = 0;
+                this.filterFilling = false;
+                this.filterFillBase = 0;
             }
-            if (reset || !isFrictionless() || allowCruise) {
-                if (reset) {
-                    this.loadVersion++;
-                    this.nextPage = 1;
-                    this.fresh = storedFresh();
-                    this.hasMore = true;
-                    this.filterFillPasses = 0;
-                    this.filterFilling = false;
-                    this.filterFillBase = 0;
-                }
-                this.loading = true;
-                final int version = this.loadVersion;
-                final int page = this.nextPage;
-                final int freshIndex = this.fresh;
-                final int fetchRow = ((Math.max(1, page) - 1) * 5) + 1;
-                this.pool.execute(new Runnable() {
+            this.loading = true;
+            final int version = this.loadVersion;
+            final int page = this.nextPage;
+            final int freshIndex = this.fresh;
+            final int fetchRow = ((Math.max(1, page) - 1) * 5) + 1;
+            this.feedLoadPool.execute(new Runnable() {
         final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda12
-                    @Override // java.lang.Runnable
-                    public final void run() {
-                        this.f$0.lambda$load$4(page, freshIndex, fetchRow, version, reset, allowCruise);
-                    }
-                });
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$load$4(page, freshIndex, fetchRow, version, reset, allowCruise);
+                }
+            });
+            if (reset) {
+                scheduleResetFallback(version);
             }
         }
+    }
+
+    private void scheduleResetFallback(final int version) {
+        this.main.postDelayed(new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                if (version != FeedView.this.loadVersion || !FeedView.this.loading || FeedView.this.adapter.getItemCount() != 0) {
+                    return;
+                }
+                new Thread(new Runnable() {
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        final JSONObject fallback = FeedView.this.api.popular(1, 20);
+                        FeedView.this.main.post(new Runnable() {
+                            @Override // java.lang.Runnable
+                            public final void run() {
+                                if (version != FeedView.this.loadVersion) {
+                                    return;
+                                }
+                                int fallbackVersion = FeedView.this.loadVersion + 1;
+                                FeedView.this.loadVersion = fallbackVersion;
+                                FeedView.this.lambda$load$3(fallbackVersion, fallback, true, false, 1);
+                            }
+                        });
+                    }
+                }, "o11a1-feed-fallback").start();
+            }
+        }, 3000L);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$load$4(final int page, int freshIndex, int fetchRow, final int version, final boolean reset, final boolean allowCruise) {
         JSONObject result = this.api.recommend(page, 20, freshIndex, fetchRow);
-        final JSONObject value = (result == null || !result.optBoolean("ok", false)) ? this.api.popular(page, 20) : result;
+        JSONObject value = (result == null || !result.optBoolean("ok", false)) ? this.api.popular(page, 20) : result;
+        if (reset && (value == null || !value.optBoolean("ok", false) || value.optJSONArray("items") == null || value.optJSONArray("items").length() == 0)) {
+            JSONObject fallback = this.api.popular(page, 20);
+            if (fallback != null && fallback.optBoolean("ok", false) && fallback.optJSONArray("items") != null && fallback.optJSONArray("items").length() > 0) {
+                value = fallback;
+            }
+        }
+        final JSONObject selected = value;
         this.main.post(new Runnable() {
         final FeedView f$0 = FeedView.this; // from class: com.o11a1.videotest.FeedView$$ExternalSyntheticLambda9
             @Override // java.lang.Runnable
             public final void run() {
-                this.f$0.lambda$load$3(version, value, reset, allowCruise, page);
+                this.f$0.lambda$load$3(version, selected, reset, allowCruise, page);
             }
         });
     }
@@ -593,6 +634,18 @@ final class FeedView extends FrameLayout {
         }
         this.loading = false;
         if (value == null || !value.optBoolean("ok", false)) {
+            if (reset && this.adapter.getItemCount() == 0 && this.resetRetries < 2) {
+                this.resetRetries++;
+                this.main.postDelayed(new Runnable() {
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        if (version == FeedView.this.loadVersion) {
+                            FeedView.this.load(true);
+                        }
+                    }
+                }, 700L);
+                return;
+            }
             if (reset || this.adapter.getItemCount() == 0) {
                 reportInitialReady();
                 return;
@@ -609,6 +662,7 @@ final class FeedView extends FrameLayout {
         int warmFresh = this.fresh;
         this.api.prefetchRecommend(warmPage, 20, warmFresh, ((Math.max(1, warmPage) - 1) * 5) + 1);
         if (reset) {
+            this.resetRetries = 0;
             this.deferredRows.clear();
             this.items.clear();
             this.items.addAll(rows);
@@ -1780,6 +1834,7 @@ final class FeedView extends FrameLayout {
         stopPreviewPreload();
         this.main.removeCallbacksAndMessages(null);
         this.pool.shutdownNow();
+        this.feedLoadPool.shutdownNow();
         if (this.previewEngine != null) {
             this.previewEngine.release();
             this.previewEngine = null;
@@ -1848,9 +1903,7 @@ final class FeedView extends FrameLayout {
             this.previewQualityLabel = "";
             this.previewAvailableQn = new int[0];
         }
-        this.items.clear();
         this.deferredRows.clear();
-        this.adapter.setItems(new ArrayList());
         if (this.immersive != null) {
             this.immersive.stop();
         }
@@ -1865,7 +1918,7 @@ final class FeedView extends FrameLayout {
             this.topBlur.setVisibility(8);
             if (this.immersive != null) {
                 this.immersive.setVisibility(0);
-                this.immersive.setItems(new ArrayList());
+                this.immersive.setItems(new ArrayList(this.items));
                 this.immersive.start();
             }
         } else {
@@ -1891,6 +1944,7 @@ final class FeedView extends FrameLayout {
             this.list.scrollToPosition(0);
         }
         this.loading = false;
+        this.resetRetries = 0;
         load(true);
     }
 
