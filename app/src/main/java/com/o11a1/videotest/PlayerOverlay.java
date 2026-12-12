@@ -1378,7 +1378,7 @@ final class PlayerOverlay extends FrameLayout {
             if (this.wheel != null) {
                 this.wheel.setSpacingScale(landscape ? 1.0f : 1.5f);
             }
-            this.videoBackdrop.setDim(1291845632);
+            this.videoBackdrop.setDim(855638016);
             if (landscape || this.portraitFullscreen) {
                 hideSystemBars();
             } else {

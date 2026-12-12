@@ -21,7 +21,7 @@ import androidx.core.view.ViewCompat;
 /* JADX INFO: loaded from: classes3.dex */
 final class LiveVideoBackdropView extends View implements FrostedGlyphView.FrameSource {
     private static final float BLUR_RADIUS_DP = 32.0f;
-    private static final int DIM = 1795162112;
+    private static final int DIM = 855638016;
     private static final long FRAME_INTERVAL_MS = 33;
     private boolean captureEnabled;
     private boolean copyPending;
@@ -90,7 +90,7 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
     void setSourceView(View view) {
         this.sourceView = view;
         this.surfaceView = null;
-        this.textureView = view instanceof TextureView ? (TextureView) view : null;
+        this.textureView = findTexture(view);
         if (this.frame != null && !this.frame.isRecycled()) {
         }
         this.frame = null;
@@ -154,8 +154,8 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
             this.copyPending = false;
         }
         TextureView tv = this.textureView;
-        if (tv == null && this.sourceView instanceof TextureView) {
-            tv = (TextureView) this.sourceView;
+        if (tv == null) {
+            tv = findTexture(this.sourceView);
             this.textureView = tv;
         }
         if (tv != null) {
@@ -230,6 +230,26 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
         }
     }
 
+    private TextureView findTexture(View root) {
+        if (root == null) {
+            return null;
+        }
+        if (root instanceof TextureView) {
+            return (TextureView) root;
+        }
+        if (!(root instanceof ViewGroup)) {
+            return null;
+        }
+        ViewGroup group = (ViewGroup) root;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            TextureView child = findTexture(group.getChildAt(i));
+            if (child != null) {
+                return child;
+            }
+        }
+        return null;
+    }
+
     private SurfaceView findSurface(View root) {
         if (root == null || !root.isShown()) {
             return null;
@@ -271,18 +291,13 @@ final class LiveVideoBackdropView extends View implements FrostedGlyphView.Frame
             return;
         }
 
-        float viewAspect = width / height;
-        float frameAspect = bitmap.getWidth() / bitmap.getHeight();
         Rect src = new Rect(0, 0, bitmap.getWidth(), bitmap.getHeight());
-        if (frameAspect > viewAspect) {
-            int crop = Math.round(bitmap.getHeight() * viewAspect);
-            int left = (bitmap.getWidth() - crop) / 2;
-            src.set(left, 0, left + crop, bitmap.getHeight());
-        } else {
-            int crop2 = Math.round(bitmap.getWidth() / viewAspect);
-            int top = (bitmap.getHeight() - crop2) / 2;
-            src.set(0, top, bitmap.getWidth(), top + crop2);
-        }
+        float zoom = 0.55f;
+        int size = Math.max(1, Math.round(Math.min(bitmap.getWidth(), bitmap.getHeight()) * zoom));
+        int left = Math.max(0, (bitmap.getWidth() - size) / 2);
+        int centerY = Math.round(bitmap.getHeight() * 0.55f);
+        int top = Math.max(0, Math.min(bitmap.getHeight() - size, centerY - (size / 2)));
+        src.set(left, top, left + size, top + size);
         canvas.drawBitmap(bitmap, src, new Rect(0, 0, width, height), this.paint);
         canvas.drawRect(0.0f, 0.0f, width, height, this.dimPaint);
     }

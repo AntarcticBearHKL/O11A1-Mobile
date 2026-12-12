@@ -556,7 +556,7 @@ final class ImmersiveFeedView extends FrameLayout {
         page.mediaHost().addView(this.playerView, feedVideoParams(page));
         this.playerView.setAlpha(1.0f);
         this.playerView.setVisibility(0);
-        page.setLiveVideoSource(this.playerView);
+        page.setLiveVideoSource(this.engine.videoSurface());
         if (this.danmaku.getParent() instanceof ViewGroup) {
             ((ViewGroup) this.danmaku.getParent()).removeView(this.danmaku);
         }
@@ -666,7 +666,7 @@ final class ImmersiveFeedView extends FrameLayout {
         page.mediaHost().addView(this.playerView, feedVideoParams(page));
         this.playerView.setAlpha(0.0f);
         this.playerView.setVisibility(0);
-        page.setLiveVideoSource(this.playerView);
+        page.setLiveVideoSource(this.engine.videoSurface());
         page.attachPlayer(this.playerView);
         page.bindLoading(this.engine);
         ensureDanmaku();
