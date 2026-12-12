@@ -110,8 +110,8 @@ final class CoinStateView extends FrameLayout {
     }
 
     private void updateTint(boolean gold) {
-        int front = gold ? ActionMotion.ACTIVE_GOLD : NativeTheme.tertiary(getContext());
-        int back = gold ? 0xFFFF8F00 : NativeTheme.tertiary(getContext());
+        int front = gold ? ActionMotion.ACTIVE_GOLD : -1;
+        int back = gold ? 0xFFFF8F00 : -1;
         this.backCoin.setColorFilter(back);
         this.frontCoin.setColorFilter(front);
     }
