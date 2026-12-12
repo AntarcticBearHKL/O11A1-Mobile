@@ -36,6 +36,7 @@ final class DanmakuView extends FrameLayout {
     private int failureCount;
     private final List<Item> items;
     private final List<Long> laneFreeAt;
+    private long activePausedAt;
     private long lastPositionMs;
     private long loadStartedAt;
     private int loadToken;
@@ -120,6 +121,7 @@ final class DanmakuView extends FrameLayout {
         this.loadingCid = 0L;
         this.positionMs = 0L;
         this.lastPositionMs = 0L;
+        this.activePausedAt = 0L;
         this.spawnIndex = 0;
         this.laneFreeAt = new ArrayList();
         this.loadToken = 0;
@@ -184,11 +186,22 @@ final class DanmakuView extends FrameLayout {
         if (!this.loaded || !this.enabled || !this.playing) {
             return;
         }
+        if (this.activePausedAt > 0L) {
+            long now = System.currentTimeMillis();
+            long pausedFor = Math.max(0L, now - this.activePausedAt);
+            for (Active active : this.active) {
+                active.startedAt += pausedFor;
+            }
+            this.activePausedAt = 0L;
+        }
         startTicker();
     }
 
     @Override // android.view.ViewGroup, android.view.View
     protected void onDetachedFromWindow() {
+        if (this.playing) {
+            this.activePausedAt = System.currentTimeMillis();
+        }
         removeCallbacks(this.ticker);
         this.ticking = false;
         if (this.retryRunnable != null) {
@@ -504,9 +517,19 @@ final class DanmakuView extends FrameLayout {
         if (value) {
             if (!this.playing) {
                 this.playing = true;
+                long now = System.currentTimeMillis();
+                if (this.activePausedAt > 0L) {
+                    long pausedFor = Math.max(0L, now - this.activePausedAt);
+                    for (Active active : this.active) {
+                        active.startedAt += pausedFor;
+                    }
+                    this.activePausedAt = 0L;
+                }
+                if (this.lastPositionMs > 0L && Math.abs(ms - this.lastPositionMs) > 3000L) {
+                    clearActive();
+                }
                 this.positionMs = ms;
                 this.lastPositionMs = ms;
-                clearActive();
                 this.spawnIndex = lowerBound(ms - 100);
                 if (!this.loaded || !this.enabled || !isAttachedToWindow()) {
                     return;
@@ -519,7 +542,7 @@ final class DanmakuView extends FrameLayout {
         }
         if (this.playing) {
             this.playing = false;
-            clearActive();
+            this.activePausedAt = System.currentTimeMillis();
             removeCallbacks(this.ticker);
             this.ticking = false;
         }
@@ -657,9 +680,8 @@ final class DanmakuView extends FrameLayout {
         if (chosen < 0) {
             return false;
         }
-        if (this.active.size() >= 36) {
-            Active oldest = this.active.remove(0);
-            removeView(oldest.view);
+        if (this.active.size() >= MAX_ACTIVE) {
+            return false;
         }
         TextView view = new TextView(this.context);
         view.setText(item.text);
