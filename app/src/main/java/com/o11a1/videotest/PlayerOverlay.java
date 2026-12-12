@@ -151,6 +151,8 @@ final class PlayerOverlay extends FrameLayout {
     private long lastSaveAt;
     private long lastTapAt;
     private long layoutChangedAt;
+    private int layoutGeneration;
+    private boolean pipMode;
     private boolean live;
     private final LinearLayout liveChat;
     private LiveChatClient liveChatClient;
@@ -1252,16 +1254,18 @@ final class PlayerOverlay extends FrameLayout {
     private int baseVideoHeight() {
         int width = Math.max(1, getWidth());
         int height = Math.max(1, getHeight());
-        float aspect = this.videoAspect;
-        if (aspect <= 0.15f || aspect >= 8.0f) {
-            aspect = 1.7777778f;
-        }
-        int videoHeight = Math.round(width / aspect);
-        if (aspect < 1.05f) {
-            videoHeight = Math.round((width * 9.0f) / 16.0f);
-        }
-        int max = Math.max(1, height - this.statusInset);
+        int videoHeight = Math.round((width * 9.0f) / 16.0f);
+        int reserved = NativeTheme.dp(getContext(), 120.0f);
+        int max = Math.max(1, (height - this.statusInset) - reserved);
         return Math.max(1, Math.min(videoHeight, max));
+    }
+
+    private void updateBackdropCapture(boolean landscape) {
+        if (this.videoBackdrop == null) {
+            return;
+        }
+        boolean needsBlur = this.videoAspect > 0.0f && Math.abs(this.videoAspect - (16.0f / 9.0f)) > 0.02f;
+        this.videoBackdrop.setCaptureEnabled(landscape || needsBlur);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -1278,30 +1282,25 @@ final class PlayerOverlay extends FrameLayout {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void layoutStage() {
+        if (this.pipMode) {
+            return;
+        }
         int width = getWidth();
         int height = getHeight();
-        boolean z = true;
         boolean landscape = width > height;
-        boolean wasLandscape = this.landscapeStage;
+        if (width > 0 && width == height) {
+            landscape = isLandscapeLayout();
+        }
+        Log.d(TAG, "layout w=" + width + " h=" + height + " land=" + landscape + " pf=" + this.portraitFullscreen + " f=" + this.portraitStageFraction);
         if (width > 0 && height > 0) {
             this.landscapeStage = landscape;
         }
         if (width > 0 && height > 0 && !this.openingTransition) {
             if (this.portraitStageAnimating) {
-                if (!landscape) {
-                    return;
-                }
                 cancelPortraitStageAnimation();
             }
             this.landscapeStage = landscape;
-            if (this.videoBackdrop != null) {
-                boolean portraitVideo = this.videoAspect > 0.0f && this.videoAspect < 1.05f;
-                LiveVideoBackdropView liveVideoBackdropView = this.videoBackdrop;
-                if ((!landscape || this.portraitFullscreen) && (landscape || this.portraitFullscreen || !portraitVideo)) {
-                    z = false;
-                }
-                liveVideoBackdropView.setCaptureEnabled(z);
-            }
+            updateBackdropCapture(landscape);
             if (this.wheel != null) {
                 this.wheel.setSpacingScale(landscape ? 1.0f : 1.5f);
             }
@@ -1320,13 +1319,19 @@ final class PlayerOverlay extends FrameLayout {
             if (!landscape) {
                 if (this.portraitFullscreen) {
                     hideSystemBars();
+                    this.videoStage.setTranslationY(0.0f);
+                    stageParams.width = -1;
                     stageParams.topMargin = 0;
                     stageParams.height = -1;
                     this.videoStage.setLayoutParams(stageParams);
+                    contentParams.width = -1;
                     contentParams.topMargin = 0;
                     contentParams.height = 0;
                     this.contentHost.setLayoutParams(contentParams);
+                    this.contentHost.setTranslationY(0.0f);
+                    this.contentHost.setAlpha(1.0f);
                     this.contentHost.setVisibility(8);
+                    this.portraitStageFraction = 1.0f;
                     int panelHeight = NativeTheme.dp(getContext(), 100.0f);
                     int panelBottom = NativeTheme.dp(getContext(), 18.0f) + this.navInset;
                     int panelWidth3 = Math.round(width * 0.9f);
@@ -1357,10 +1362,16 @@ final class PlayerOverlay extends FrameLayout {
                 this.panelBlur.setVisibility(8);
                 this.seekBubble.setVisibility(8);
                 this.contentHost.setVisibility(0);
+                this.contentHost.setTranslationY(0.0f);
+                this.contentHost.setAlpha(1.0f);
+                this.videoStage.setTranslationY(0.0f);
+                this.portraitStageFraction = 0.0f;
                 int videoHeight = baseVideoHeight();
+                stageParams.width = -1;
                 stageParams.topMargin = this.statusInset;
                 stageParams.height = videoHeight;
                 this.videoStage.setLayoutParams(stageParams);
+                contentParams.width = -1;
                 contentParams.topMargin = this.statusInset + videoHeight;
                 contentParams.height = Math.max(0, (height - this.statusInset) - videoHeight);
                 this.contentHost.setLayoutParams(contentParams);
@@ -1388,15 +1399,19 @@ final class PlayerOverlay extends FrameLayout {
                 this.loadingPill.setLayoutParams(loadingParams);
                 return;
             }
+            this.portraitStageFraction = this.portraitFullscreen ? 1.0f : 0.0f;
+            stageParams.width = -1;
             stageParams.topMargin = 0;
             stageParams.height = -1;
             this.videoStage.setLayoutParams(stageParams);
             this.videoStage.setTranslationY(0.0f);
+            contentParams.width = -1;
             contentParams.topMargin = 0;
             contentParams.height = 0;
             this.contentHost.setLayoutParams(contentParams);
             this.contentHost.setVisibility(8);
             this.contentHost.setTranslationY(0.0f);
+            this.contentHost.setAlpha(1.0f);
             this.seekBubble.setVisibility(8);
             int panelHeight3 = NativeTheme.dp(getContext(), 100.0f);
             int panelWidth2 = Math.round(width * 0.5f);
@@ -1424,10 +1439,11 @@ final class PlayerOverlay extends FrameLayout {
     }
 
     void relayoutForConfiguration() {
+        cancelPortraitStageAnimation();
         post(new Runnable() {
             @Override // java.lang.Runnable
             public final void run() {
-                if (PlayerOverlay.this.destroyed || PlayerOverlay.this.closing) {
+                if (PlayerOverlay.this.destroyed || PlayerOverlay.this.closing || PlayerOverlay.this.pipMode) {
                     return;
                 }
                 layoutStage();
@@ -1435,6 +1451,22 @@ final class PlayerOverlay extends FrameLayout {
                 updateGestureExclusion();
             }
         });
+        scheduleLayoutSettle();
+    }
+
+    private void scheduleLayoutSettle() {
+        final int generation = ++this.layoutGeneration;
+        postDelayed(new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                if (generation != PlayerOverlay.this.layoutGeneration || PlayerOverlay.this.destroyed || PlayerOverlay.this.closing || PlayerOverlay.this.pipMode) {
+                    return;
+                }
+                layoutStage();
+                PlayerOverlay.this.layoutChangedAt = System.currentTimeMillis();
+                updateGestureExclusion();
+            }
+        }, 180L);
     }
 
     @Override // android.view.View
@@ -1451,6 +1483,7 @@ final class PlayerOverlay extends FrameLayout {
         layoutStage();
         startOpeningTransition();
         updateGestureExclusion();
+        scheduleLayoutSettle();
     }
 
     private void startOpeningTransition() {
@@ -1923,6 +1956,9 @@ final class PlayerOverlay extends FrameLayout {
     private void applyPortraitStageFraction(float fraction) {
         int width = getWidth();
         int height = getHeight();
+        if (width > height) {
+            return;
+        }
         if (width > 0 && height > 0) {
             float f = Math.max(0.0f, Math.min(1.0f, fraction));
             this.portraitStageFraction = f;
@@ -3783,6 +3819,7 @@ final class PlayerOverlay extends FrameLayout {
 
     void setPipMode(boolean pip) {
         if (pip) {
+            this.pipMode = true;
             FrameLayout.LayoutParams stageParams = (FrameLayout.LayoutParams) this.videoStage.getLayoutParams();
             stageParams.topMargin = 0;
             stageParams.height = -1;
@@ -3804,8 +3841,9 @@ final class PlayerOverlay extends FrameLayout {
             setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
             return;
         }
+        this.pipMode = false;
         layoutStage();
-        this.contentHost.setVisibility(this.portraitFullscreen ? 8 : 0);
+        this.contentHost.setVisibility((this.portraitFullscreen || this.landscapeStage) ? 8 : 0);
         this.bottomPanel.setVisibility(this.controlsVisible ? 0 : 8);
         this.playButton.setVisibility(0);
         this.dim.setVisibility(0);
@@ -3830,6 +3868,20 @@ final class PlayerOverlay extends FrameLayout {
     }
 
     private boolean isLandscapeNow() {
+        return getWidth() > getHeight();
+    }
+
+    private boolean isLandscapeLayout() {
+        Activity host = activity();
+        if (host != null) {
+            int orientation = host.getResources().getConfiguration().orientation;
+            if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                return true;
+            }
+            if (orientation == Configuration.ORIENTATION_PORTRAIT) {
+                return false;
+            }
+        }
         return getWidth() > getHeight();
     }
 
