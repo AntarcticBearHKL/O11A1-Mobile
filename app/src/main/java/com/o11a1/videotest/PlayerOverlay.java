@@ -25,6 +25,7 @@ import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.util.Log;
 import android.view.Choreographer;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.View;
@@ -1274,6 +1275,30 @@ final class PlayerOverlay extends FrameLayout {
         this.coverBackdrop.setVisibility(landscape ? 0 : 8);
     }
 
+    private void layoutVideoDim(int stageWidth, int stageHeight) {
+        if (this.dim == null || stageWidth <= 0 || stageHeight <= 0) {
+            return;
+        }
+        int dimWidth = stageWidth;
+        int dimHeight = stageHeight;
+        float aspect = this.videoAspect;
+        if (aspect > 0.15f && aspect < 8.0f) {
+            float fittedHeight = stageWidth / aspect;
+            if (fittedHeight <= stageHeight) {
+                dimHeight = Math.max(1, Math.round(fittedHeight));
+            } else {
+                dimWidth = Math.max(1, Math.round(stageHeight * aspect));
+            }
+        }
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) this.dim.getLayoutParams();
+        params.width = dimWidth;
+        params.height = dimHeight;
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        params.leftMargin = Math.max(0, (stageWidth - dimWidth) / 2);
+        params.topMargin = Math.max(0, (stageHeight - dimHeight) / 2);
+        this.dim.setLayoutParams(params);
+    }
+
     /* JADX INFO: Access modifiers changed from: private */
     public void applyVideoAspectChange() {
         if (getWidth() <= 0 || getHeight() <= 0 || this.openingTransition || this.portraitStageAnimating) {
@@ -1331,6 +1356,7 @@ final class PlayerOverlay extends FrameLayout {
                     stageParams.topMargin = 0;
                     stageParams.height = -1;
                     this.videoStage.setLayoutParams(stageParams);
+                    layoutVideoDim(width, height);
                     contentParams.width = -1;
                     contentParams.topMargin = 0;
                     contentParams.height = 0;
@@ -1378,6 +1404,7 @@ final class PlayerOverlay extends FrameLayout {
                 stageParams.topMargin = this.statusInset;
                 stageParams.height = videoHeight;
                 this.videoStage.setLayoutParams(stageParams);
+                layoutVideoDim(width, videoHeight);
                 contentParams.width = -1;
                 contentParams.topMargin = this.statusInset + videoHeight;
                 contentParams.height = Math.max(0, (height - this.statusInset) - videoHeight);
@@ -1411,6 +1438,7 @@ final class PlayerOverlay extends FrameLayout {
             stageParams.topMargin = 0;
             stageParams.height = -1;
             this.videoStage.setLayoutParams(stageParams);
+            layoutVideoDim(width, height);
             this.videoStage.setTranslationY(0.0f);
             contentParams.width = -1;
             contentParams.topMargin = 0;
@@ -1976,6 +2004,7 @@ final class PlayerOverlay extends FrameLayout {
             stageParams.topMargin = stageTop;
             stageParams.height = stageHeight;
             this.videoStage.setLayoutParams(stageParams);
+            layoutVideoDim(width, stageHeight);
             int contentTop = this.statusInset + videoHeight;
             int contentHeight = Math.max(0, (height - this.statusInset) - videoHeight);
             FrameLayout.LayoutParams contentParams = (FrameLayout.LayoutParams) this.contentHost.getLayoutParams();
