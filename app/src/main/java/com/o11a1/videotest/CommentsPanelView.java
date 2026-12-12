@@ -2,6 +2,7 @@ package com.o11a1.videotest;
 
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -25,6 +26,7 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -508,6 +510,12 @@ final class CommentsPanelView extends FrameLayout {
             return;
         }
         state.loading = true;
+        if (!prefetch) {
+            RecyclerView.ViewHolder holder = this.list.findViewHolderForItemId(rpid);
+            if (holder instanceof CommentHolder) {
+                ((CommentHolder) holder).row.setReplyLoading(true);
+            }
+        }
         if (state.expanded) {
             this.adapter.notifyMoreChanged(rpid);
         }
@@ -603,6 +611,10 @@ final class CommentsPanelView extends FrameLayout {
     }
 
     private void commitRowChange(long rpid) {
+        RecyclerView.ViewHolder commentHolder = this.list.findViewHolderForItemId(rpid);
+        if (commentHolder instanceof CommentHolder) {
+            ((CommentHolder) commentHolder).row.setReplyLoading(false);
+        }
         LinearLayoutManager manager = (LinearLayoutManager) this.list.getLayoutManager();
         if (manager == null) {
             this.adapter.rebuildRoot(rpid);
@@ -1662,9 +1674,14 @@ final class CommentsPanelView extends FrameLayout {
             boolean noMore = !loading && !showMore;
             this.button.setText(loading ? "加载中…" : noMore ? "没有更多回复" : "加载更多回复");
             int accent = NativeTheme.navBlue(getContext());
-            int base = Color.argb(158, Color.red(accent), Color.green(accent), Color.blue(accent));
+            int gray = NativeTheme.tertiary(getContext());
+            int base = noMore
+                    ? Color.argb(190, Color.red(gray), Color.green(gray), Color.blue(gray))
+                    : Color.argb(158, Color.red(accent), Color.green(accent), Color.blue(accent));
             this.button.setTextColor(base);
-            int border = Color.argb(87, Color.red(accent), Color.green(accent), Color.blue(accent));
+            int border = noMore
+                    ? Color.argb(50, Color.red(gray), Color.green(gray), Color.blue(gray))
+                    : Color.argb(87, Color.red(accent), Color.green(accent), Color.blue(accent));
             GradientDrawable outline = new GradientDrawable();
             outline.setColor(0);
             outline.setCornerRadius(NativeTheme.dp(getContext(), 3.5f));
@@ -1822,6 +1839,7 @@ final class CommentsPanelView extends FrameLayout {
         private RunnableAction onToggle;
         private final LinearLayout repliesStack;
         private final TextView replyCount;
+        private final ProgressBar replyLoading;
         private final View separator;
         private final TextView time;
 
@@ -1876,6 +1894,15 @@ final class CommentsPanelView extends FrameLayout {
             metricRow.addView(this.likes, new LinearLayout.LayoutParams(0, -2, 1.5f));
             this.replyCount = metric(context);
             metricRow.addView(this.replyCount, new LinearLayout.LayoutParams(0, -2, 1.5f));
+            this.replyLoading = new ProgressBar(context, null, android.R.attr.progressBarStyleSmall);
+            this.replyLoading.setIndeterminateTintList(ColorStateList.valueOf(NativeTheme.navBlue(context)));
+            this.replyLoading.setMinimumWidth(0);
+            this.replyLoading.setMinimumHeight(0);
+            this.replyLoading.setPadding(0, 0, 0, 0);
+            this.replyLoading.setVisibility(8);
+            LinearLayout.LayoutParams loadingParams = new LinearLayout.LayoutParams(NativeTheme.dp(context, 13.0f), NativeTheme.dp(context, 13.0f));
+            loadingParams.leftMargin = NativeTheme.dp(context, 3.0f);
+            metricRow.addView(this.replyLoading, loadingParams);
             this.time = metric(context);
             this.time.setGravity(8388627);
             metricRow.addView(this.time, new LinearLayout.LayoutParams(0, -2, 1.0f));
@@ -1891,15 +1918,6 @@ final class CommentsPanelView extends FrameLayout {
             this.message.setLetterSpacing(0.015f);
             this.message.setPadding(0, 0, 0, 0);
             body.addView(this.message, new LinearLayout.LayoutParams(-1, -2));
-            View.OnClickListener bodyToggle = new View.OnClickListener() {
-        final CommentRow f$0 = CommentRow.this; // from class: com.o11a1.videotest.CommentsPanelView$CommentRow$$ExternalSyntheticLambda1
-                @Override // android.view.View.OnClickListener
-                public final void onClick(View view) {
-                    this.f$0.lambda$new$0(view);
-                }
-            };
-            body.setOnClickListener(bodyToggle);
-            this.message.setOnClickListener(bodyToggle);
             this.imageStrip = new ImageStrip(context);
             LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(-1, -2);
             stripParams.topMargin = NativeTheme.dp(context, 31.0f);
@@ -1911,14 +1929,17 @@ final class CommentsPanelView extends FrameLayout {
             this.separator.setBackgroundColor(NativeTheme.commentSeparator(context));
             ViewGroup.LayoutParams separatorParams = new LinearLayout.LayoutParams(-1, Math.max(1, NativeTheme.dp(context, 0.5f)));
             addView(this.separator, 0, separatorParams);
-        }
-
-        /* JADX INFO: Access modifiers changed from: private */
-        public /* synthetic */ void lambda$new$0(View v) {
-        final CommentRow f$0 = CommentRow.this;
-            if (this.onToggle != null) {
-                this.onToggle.run();
-            }
+            View.OnClickListener rowToggle = new View.OnClickListener() {
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    if (CommentRow.this.onToggle != null) {
+                        CommentRow.this.onToggle.run();
+                    }
+                }
+            };
+            setOnClickListener(rowToggle);
+            linearLayout.setOnClickListener(rowToggle);
+            body.setOnClickListener(rowToggle);
         }
 
         static TextView metric(Context context) {
@@ -1932,6 +1953,11 @@ final class CommentsPanelView extends FrameLayout {
             view.setEllipsize(TextUtils.TruncateAt.END);
             view.setCompoundDrawablePadding(NativeTheme.dp(context, 4.0f));
             return view;
+        }
+
+        void setReplyLoading(boolean loading) {
+            this.replyLoading.setVisibility(loading ? 0 : 8);
+            this.replyCount.setAlpha(loading ? 0.45f : 1.0f);
         }
 
         void setItem(CommentItem item, ReplyState state, RunnableAction toggle, ImageAction image, boolean showsTopSeparator) {
@@ -1959,6 +1985,8 @@ final class CommentsPanelView extends FrameLayout {
             this.replyCount.setText(" " + NativeTheme.count(total));
             this.replyCount.setTextColor(NativeTheme.tertiary(getContext()));
             this.replyCount.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(getContext(), R.drawable.ic_comment_bubble, NativeTheme.navBlue(getContext())), (Drawable) null, (Drawable) null, (Drawable) null);
+            boolean loading = state != null && state.loading;
+            setReplyLoading(loading);
             if (item.avatar == null || item.avatar.isEmpty()) {
                 this.avatar.setImageResource(android.R.drawable.sym_def_app_icon);
             } else {
@@ -1966,21 +1994,7 @@ final class CommentsPanelView extends FrameLayout {
             }
             this.imageStrip.setImages(item.images, item.imageRatios, false, image);
             this.repliesStack.setVisibility(8);
-            setOnClickListener(new View.OnClickListener() {
-        final CommentRow f$0 = CommentRow.this; // from class: com.o11a1.videotest.CommentsPanelView$CommentRow$$ExternalSyntheticLambda0
-                @Override // android.view.View.OnClickListener
-                public final void onClick(View view) {
-                    this.f$0.lambda$setItem$1(view);
-                }
-            });
             this.separator.setVisibility(showsTopSeparator ? 0 : 8);
-        }
-
-        /* JADX INFO: Access modifiers changed from: private */
-        public /* synthetic */ void lambda$setItem$1(View v) {
-            if (this.onToggle != null) {
-                this.onToggle.run();
-            }
         }
 
         static String normalizeLocation(String raw) {
