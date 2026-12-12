@@ -18,6 +18,7 @@ import com.google.common.net.HttpHeaders;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import okhttp3.Call;
 import okhttp3.ConnectionPool;
@@ -32,6 +33,7 @@ import okhttp3.Response;
 @GlideModule
 public final class ImageGlideModule extends AppGlideModule {
     private static final String[] IMAGE_HOSTS = {"i0.hdslb.com", "i1.hdslb.com", "i2.hdslb.com"};
+    private static final String PREFERRED_IMAGE_HOST = "i1.hdslb.com";
     private static final String USER_AGENT = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
     private static volatile OkHttpClient imageClient;
 
@@ -99,8 +101,35 @@ public final class ImageGlideModule extends AppGlideModule {
         }
     }
 
-    static void prewarm() {
-        Thread thread = new Thread(new Runnable() {
+    static String imageHost(String url) {
+        if (url == null || url.isEmpty()) {
+            return url;
+        }
+        String out = url;
+        for (String host : IMAGE_HOSTS) {
+            if (out.contains("://" + host + "/")) {
+                return out.replace("://" + host + "/", "://" + PREFERRED_IMAGE_HOST + "/");
+            }
+        }
+        return out;
+    }
+
+    static String commentImageUrl(String url, int size) {
+        String out = imageHost(url);
+        if (out == null || out.isEmpty() || out.contains("@")) {
+            return out;
+        }
+        if (out.toLowerCase(Locale.ROOT).contains(".gif")) {
+            return out;
+        }
+        int query = out.indexOf('?');
+        String base = query >= 0 ? out.substring(0, query) : out;
+        String tail = query >= 0 ? out.substring(query) : "";
+        int safeSize = Math.max(64, Math.min(2048, size));
+        return base + "@" + safeSize + "w_" + safeSize + "h.webp" + tail;
+    }
+
+    static void prewarm() {        Thread thread = new Thread(new Runnable() {
             @Override // java.lang.Runnable
             public final void run() {
                 ImageGlideModule.lambda$prewarm$1();

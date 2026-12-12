@@ -104,7 +104,7 @@ final class CommentText {
         if (cached != null) {
             drawable.setImage(cached);
         } else {
-            Glide.with(context).load(url).override(size, size).into(new CustomTarget<Drawable>(size, size) {
+            Glide.with(context).load(ImageGlideModule.imageHost(url)).override(size, size).into(new CustomTarget<Drawable>(size, size) {
                 @Override // com.bumptech.glide.request.target.Target
                 public void onResourceReady(Drawable resource, Transition<? super Drawable> transition) {
                     CommentText.CACHE.put(url, resource);

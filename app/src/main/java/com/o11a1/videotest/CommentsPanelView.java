@@ -1439,6 +1439,7 @@ final class CommentsPanelView extends FrameLayout {
                 root.addView(close, closeParams);
                 final ArrayList<ZoomImageView> pages = new ArrayList<>();
                 int initial = Math.max(0, Math.min(start, urls.size() - 1));
+                pager.setOffscreenPageLimit(1);
                 pager.setAdapter(new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     @Override // androidx.recyclerview.widget.RecyclerView.Adapter
                     public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
@@ -1446,6 +1447,11 @@ final class CommentsPanelView extends FrameLayout {
                         holder.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
                         ZoomImageView image = new ZoomImageView(parent.getContext());
                         holder.addView(image, new FrameLayout.LayoutParams(-1, -1));
+                        ProgressBar spinner = new ProgressBar(parent.getContext(), null, android.R.attr.progressBarStyleSmall);
+                        spinner.setIndeterminateTintList(ColorStateList.valueOf(-1));
+                        spinner.setVisibility(8);
+                        holder.addView(spinner, new FrameLayout.LayoutParams(NativeTheme.dp(parent.getContext(), 28.0f), NativeTheme.dp(parent.getContext(), 28.0f), 17));
+                        holder.setTag(spinner);
                         pages.add(image);
                         return new RecyclerView.ViewHolder(holder) {
                         };
@@ -1454,14 +1460,24 @@ final class CommentsPanelView extends FrameLayout {
                     @Override // androidx.recyclerview.widget.RecyclerView.Adapter
                     public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
                         final ZoomImageView image = (ZoomImageView) ((ViewGroup) holder.itemView).getChildAt(0);
-                        Glide.with(image).load((String) urls.get(position)).into(new CustomTarget<Drawable>() {
+                        final ProgressBar spinner = (ProgressBar) holder.itemView.getTag();
+                        spinner.setVisibility(0);
+                        Glide.with(image).load((String) urls.get(position)).dontAnimate().into(new CustomTarget<Drawable>() {
                             @Override // com.bumptech.glide.request.target.Target
                             public void onResourceReady(Drawable resource, Transition<? super Drawable> transition) {
                                 image.setDrawable(resource);
+                                spinner.setVisibility(8);
                             }
 
                             @Override // com.bumptech.glide.request.target.Target
                             public void onLoadCleared(Drawable placeholder) {
+                                image.setDrawable(null);
+                                spinner.setVisibility(0);
+                            }
+
+                            @Override // com.bumptech.glide.request.target.Target
+                            public void onLoadFailed(Drawable errorDrawable) {
+                                spinner.setVisibility(8);
                             }
                         });
                     }
@@ -1538,11 +1554,8 @@ final class CommentsPanelView extends FrameLayout {
         }
 
         void setImages(List<String> values, List<Float> sourceRatios, boolean compact, ImageAction imageAction) {
-            removeAllViews();
-            this.tiles.clear();
-            this.urls.clear();
-            this.ratios.clear();
-            this.action = imageAction;
+            List<String> nextUrls = new ArrayList<>();
+            List<Float> nextRatios = new ArrayList<>();
             if (values != null) {
                 int i = 0;
                 while (i < values.size()) {
@@ -1553,12 +1566,22 @@ final class CommentsPanelView extends FrameLayout {
                             ratio = 1.3333334f;
                         }
                         float ratio2 = Math.max(0.2f, Math.min(5.0f, ratio));
-                        this.urls.add(url);
-                        this.ratios.add(Float.valueOf(ratio2));
+                        nextUrls.add(ImageGlideModule.commentImageUrl(url, 1080));
+                        nextRatios.add(Float.valueOf(ratio2));
                     }
                     i++;
                 }
             }
+            this.action = imageAction;
+            if (nextUrls.equals(this.urls) && this.tiles.size() == nextUrls.size()) {
+                return;
+            }
+            removeAllViews();
+            this.tiles.clear();
+            this.urls.clear();
+            this.ratios.clear();
+            this.urls.addAll(nextUrls);
+            this.ratios.addAll(nextRatios);
             if (this.urls.isEmpty()) {
                 setVisibility(8);
                 this.plannedHeight = 0;
@@ -1580,7 +1603,12 @@ final class CommentsPanelView extends FrameLayout {
                         this.f$0.lambda$setImages$0(index, view);
                     }
                 });
-                Glide.with(this).load(this.urls.get(i2)).into(image);
+                Glide.with(this)
+                        .load(this.urls.get(i2))
+                        .override(1080, 720)
+                        .format(com.bumptech.glide.load.DecodeFormat.PREFER_RGB_565)
+                        .dontAnimate()
+                        .into(image);
                 addView(image);
                 this.tiles.add(image);
             }
@@ -1810,7 +1838,7 @@ final class CommentsPanelView extends FrameLayout {
             if (item.avatar == null || item.avatar.isEmpty()) {
                 this.avatar.setImageResource(android.R.drawable.sym_def_app_icon);
             } else {
-                Glide.with(this).load(item.avatar).override(NativeTheme.dp(getContext(), 76.0f), NativeTheme.dp(getContext(), 76.0f)).transform(new CircleCrop()).into(this.avatar);
+                Glide.with(this).load(ImageGlideModule.imageHost(item.avatar)).override(NativeTheme.dp(getContext(), 76.0f), NativeTheme.dp(getContext(), 76.0f)).format(com.bumptech.glide.load.DecodeFormat.PREFER_RGB_565).dontAnimate().transform(new CircleCrop()).into(this.avatar);
             }
             setOnClickListener(new View.OnClickListener() {
         final ReplyRow f$0 = ReplyRow.this; // from class: com.o11a1.videotest.CommentsPanelView$ReplyRow$$ExternalSyntheticLambda0
@@ -1990,7 +2018,7 @@ final class CommentsPanelView extends FrameLayout {
             if (item.avatar == null || item.avatar.isEmpty()) {
                 this.avatar.setImageResource(android.R.drawable.sym_def_app_icon);
             } else {
-                Glide.with(this).load(item.avatar).override(NativeTheme.dp(getContext(), 76.0f), NativeTheme.dp(getContext(), 76.0f)).transform(new CircleCrop()).into(this.avatar);
+                Glide.with(this).load(ImageGlideModule.imageHost(item.avatar)).override(NativeTheme.dp(getContext(), 76.0f), NativeTheme.dp(getContext(), 76.0f)).format(com.bumptech.glide.load.DecodeFormat.PREFER_RGB_565).dontAnimate().transform(new CircleCrop()).into(this.avatar);
             }
             this.imageStrip.setImages(item.images, item.imageRatios, false, image);
             this.repliesStack.setVisibility(8);
